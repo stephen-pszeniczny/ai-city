@@ -9,6 +9,8 @@ import pytest
 
 from aicity import config
 from aicity.db import DbKind, db_path, open_database
+from aicity.flight_store import FlightStore
+from aicity.tasks import TaskStore
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "flight.py"
 spec = importlib.util.spec_from_file_location("flight_cli", SCRIPT)
@@ -45,6 +47,16 @@ def run(argv, stdin="", monkeypatch=None):
     return code, out.getvalue(), err.getvalue()
 
 
+def mark_ready(example_id):
+    """The owner's own step: the helper has no command for it."""
+    conn = open_database(db_path(DbKind.PERSONAL), DbKind.PERSONAL)
+    try:
+        tasks = TaskStore(conn, stale_after_days=7)
+        FlightStore(conn, tasks).set_example_status(example_id, "ready")
+    finally:
+        conn.close()
+
+
 def write(tmp_path, data, name="p.json"):
     f = tmp_path / name
     f.write_text(json.dumps(data))
@@ -70,7 +82,9 @@ def test_propose_pending_decide_status(personal):
     edited = {**EXAMPLE["payload"], "outcome": "Better"}
     assert run(["decide", "2", "edit", write(personal, edited, "e.json")])[0] == 0
     code, out, _ = run(["status", "2026-11"])
-    assert "done" in out and "1 / 34" in out
+    assert "2026-11: done" in out and "Competencies ready: 0 / 34" in out
+    mark_ready(1)
+    assert "Competencies ready: 1 / 34" in run(["status"])[1]
 
 
 def test_bad_proposals_file_saves_nothing(personal):
@@ -127,6 +141,8 @@ def test_context_lists_skills_competencies_and_recommendations(personal):
     run(["propose", "2026-11", write(personal, [SKILL, EXAMPLE, rec])])
     for pid in ("1", "2", "3"):
         run(["decide", pid, "accept"])
+    assert "[empty] 2.1" in run(["context"])[1]  # accepted, but still a draft
+    mark_ready(1)
     code, out, _ = run(["context"])
     assert code == 0
     assert "Design review (category 1, level 2)" in out

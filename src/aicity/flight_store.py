@@ -5,12 +5,15 @@ proposals (checked by flight_proposals.py). Nothing is applied until the owner d
 accept applies the payload, edit applies his edited payload (checked again), reject
 applies nothing. A proposal can be decided once.
 
-Applying: bullet -> fs_bullets; example -> a ready competency example; new_skill -> a
-skill with its links (related skills that don't exist yet are skipped) and a first level
-event; level_change -> the skill's new level and an event; recommendation -> an open
-recommendation; resume_change -> applied to the master resume at once if it has been
-imported, otherwise when it is (flight_resume.py). A month with an applied resume
-change bumps the resume version.
+Applying: bullet -> fs_bullets; example -> a draft competency example (the owner marks
+it ready); new_skill -> a skill with its links (related skills that don't exist yet are
+skipped) and a first level event; level_change -> the skill's new level and an event;
+recommendation -> an open recommendation; resume_change -> applied to the master resume
+at once if it has been imported, otherwise when it is (flight_resume.py). A month with
+an applied resume change bumps the resume version.
+
+Only ready examples count towards coverage. Accepting never makes one ready, only
+set_example_status does, and editing an example's text leaves its status alone.
 
 A month is done when it has a decided proposal and none pending: its progress check is
 saved and its Mission Control to-do is completed, in the same transaction. Skill names
@@ -23,7 +26,7 @@ import sqlite3
 from collections.abc import Callable
 from datetime import UTC, date, datetime
 
-from aicity.competencies import COMPETENCIES
+from aicity.competencies import COMPETENCIES, LIMITS
 from aicity.db import with_transaction
 from aicity.flight_proposals import (
     FlightConflict,
@@ -212,6 +215,26 @@ class FlightStore:
         )
         return [dict(zip(keys, r, strict=True)) for r in rows]
 
+    # --- Examples ---------------------------------------------------------------
+
+    def edit_example(self, example_id: int, situation: str, action: str, outcome: str) -> None:
+        """Replace an example's text. Its status stays as it was."""
+        parts = {"situation": situation, "action": action, "outcome": outcome}
+        texts = [_example_text(part, value) for part, value in parts.items()]
+        self._update_example(
+            "UPDATE fs_examples SET situation = ?, action = ?, outcome = ?, updated_at = ? "
+            "WHERE id = ?",
+            (*texts, self._stamp(), example_id),
+        )
+
+    def set_example_status(self, example_id: int, status: str) -> None:
+        if status not in ("draft", "ready"):
+            raise FlightError("An example is either draft or ready.")
+        self._update_example(
+            "UPDATE fs_examples SET status = ?, updated_at = ? WHERE id = ?",
+            (status, self._stamp(), example_id),
+        )
+
     # --- Study ------------------------------------------------------------------
 
     def study_target(self) -> int:
@@ -274,7 +297,7 @@ class FlightStore:
     def _apply_example(self, month: str, pid: int, p: dict, stamp: str) -> None:
         self._conn.execute(
             "INSERT INTO fs_examples (competency_id, month, situation, action, outcome, status, "
-            "proposal_id, updated_at) VALUES (?, ?, ?, ?, ?, 'ready', ?, ?)",
+            "proposal_id, updated_at) VALUES (?, ?, ?, ?, ?, 'draft', ?, ?)",
             (p["competency"], month, p["situation"], p["action"], p["outcome"], pid, stamp),
         )
 
@@ -410,6 +433,13 @@ class FlightStore:
             raise FlightError("No skill by that name yet; accept its new skill proposal first.")
         return found
 
+    def _update_example(self, sql: str, params: tuple) -> None:
+        changed = with_transaction(
+            self._conn, lambda: self._conn.execute(sql, params).rowcount, immediate=True
+        )
+        if not changed:
+            raise FlightNotFound("No example with that id.")
+
     def _write(self, sql: str, params: tuple) -> None:
         with_transaction(self._conn, lambda: self._conn.execute(sql, params), immediate=True)
 
@@ -428,6 +458,15 @@ _APPLY = {
     "recommendation": FlightStore._apply_recommendation,
     "resume_change": FlightStore._apply_resume_change,
 }
+
+
+def _example_text(part: str, value: str) -> str:
+    if not isinstance(value, str):
+        raise FlightError(f"{part} must be text.")
+    value = value.strip()
+    if not 1 <= len(value) <= LIMITS[part]:
+        raise FlightError(f"{part} needs 1 to {LIMITS[part]} characters.")
+    return value
 
 
 def _check_month(month: str) -> None:
