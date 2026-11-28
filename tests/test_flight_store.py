@@ -283,3 +283,44 @@ def test_send_recommendation_makes_one_todo(store, tasks):
     assert tasks.get(task_id).category == "personal"
     with pytest.raises(FlightConflict):
         store.send_recommendation(rec["id"])
+
+
+def test_recommendation_hours_are_kept(store):
+    ids = propose(
+        store,
+        SKILL,
+        item(
+            "recommendation",
+            skill="Design review",
+            kind="course",
+            title="Basics",
+            provider="",
+            url=None,
+            price="",
+            free=True,
+            hours=6,
+        ),
+    )
+    for pid in ids:
+        store.decide(pid, "accept")
+    assert [r["hours"] for r in store.recommendations()] == [6.0]
+
+
+def test_recommendation_without_hours(store):
+    ids = propose(
+        store,
+        SKILL,
+        item(
+            "recommendation",
+            skill="Design review",
+            kind="task",
+            title="Practice",
+            provider="",
+            url=None,
+            price="",
+            free=True,
+        ),
+    )
+    for pid in ids:
+        store.decide(pid, "accept")
+    assert [r["hours"] for r in store.recommendations()] == [None]

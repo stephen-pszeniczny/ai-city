@@ -194,10 +194,22 @@ class FlightStore:
 
     def recommendations(self) -> list[dict]:
         rows = self._conn.execute(
-            "SELECT r.id, s.name, r.kind, r.title, r.provider, r.url, r.price, r.free, r.status "
+            "SELECT r.id, s.name, r.kind, r.title, r.provider, r.url, r.price, r.free, r.status, "
+            "r.hours "
             "FROM fs_recommendations r JOIN fs_skills s ON s.id = r.skill_id ORDER BY r.id"
         ).fetchall()
-        keys = ("id", "skill", "kind", "title", "provider", "url", "price", "free", "status")
+        keys = (
+            "id",
+            "skill",
+            "kind",
+            "title",
+            "provider",
+            "url",
+            "price",
+            "free",
+            "status",
+            "hours",
+        )
         return [dict(zip(keys, r, strict=True)) for r in rows]
 
     # --- Study ------------------------------------------------------------------
@@ -307,7 +319,7 @@ class FlightStore:
     def _apply_recommendation(self, month: str, pid: int, p: dict, stamp: str) -> None:
         self._conn.execute(
             "INSERT INTO fs_recommendations (skill_id, kind, title, provider, url, price, free, "
-            "status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'open', ?)",
+            "hours, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'open', ?)",
             (
                 self._skill_id(p["skill"]),
                 p["kind"],
@@ -316,6 +328,7 @@ class FlightStore:
                 p["url"],
                 p["price"],
                 int(p["free"]),
+                p.get("hours"),
                 stamp,
             ),
         )
