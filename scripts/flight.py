@@ -192,7 +192,8 @@ def _analyse(store: FlightStore, args, stdin, stdout) -> None:
         raise _Stop(
             'The local model is used only when [career] ai = "local"; otherwise run /flight-log in Claude Code.'
         )
-    with httpx.Client() as client:
+    # trust_env=False: a proxy setting must never carry the month's notes past this Mac.
+    with httpx.Client(trust_env=False) as client:
         items = analyse_local(
             store.draft(args.month), _context_text(store), career.local_model, client
         )
@@ -248,7 +249,9 @@ def _parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="flight.py", description="Flight School helper.")
     sub = p.add_subparsers(required=True)
 
-    s = sub.add_parser("save-draft")
+    # allow_abbrev=False here and on resume-import: "--rep" must not pass for --replace,
+    # because the approval rules in .claude/settings.json look for the whole word.
+    s = sub.add_parser("save-draft", allow_abbrev=False)
     s.add_argument("month")
     s.add_argument("--replace", action="store_true")
     s.set_defaults(run=_save_draft)
@@ -292,7 +295,7 @@ def _parser() -> argparse.ArgumentParser:
     s.add_argument("status", choices=["draft", "ready"])
     s.set_defaults(run=_example_status)
 
-    s = sub.add_parser("resume-import")
+    s = sub.add_parser("resume-import", allow_abbrev=False)
     s.add_argument("path")
     s.add_argument("--confirm", action="store_true")
     s.set_defaults(run=_resume_import)

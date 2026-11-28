@@ -8,7 +8,10 @@ description: Flight School's monthly run. Use when the owner says it's time to l
 You turn the owner's dump of last month into proposals he approves one by one. You never
 apply anything yourself; the helper saves proposals and his decisions apply them.
 
-All commands run from the repo root with `.venv/bin/python scripts/flight.py …`.
+All commands run from the repo root with `.venv/bin/python scripts/flight.py …`. Run each one
+as its own command: nothing chained before or after it and nothing set in front of it. The
+project settings make Claude Code ask him before a command that changes or exports his data;
+don't look for another way to run one.
 
 ## Steps
 

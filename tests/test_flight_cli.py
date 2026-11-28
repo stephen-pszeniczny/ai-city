@@ -392,3 +392,36 @@ def test_example_edit_over_the_limit_does_not_echo_the_text(personal):
     result = run(["example-edit", "1", write(personal, data, "e.json")])
     assert result == (2, "", "action needs 1 to 1650 characters.\n")
     assert run(["examples"])[1] == before
+
+
+def test_the_local_model_client_ignores_proxy_settings(personal, monkeypatch):
+    settings_with(personal, '\n[career]\nai = "local"\nlocal_model = "some-model:8b"\n')
+    run(["save-draft", "2026-11"], "Did a load review.")
+    built = []
+    real = flight.httpx.Client
+
+    def client(*args, **kwargs):
+        built.append(kwargs)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(flight.httpx, "Client", client)
+    monkeypatch.setattr(flight, "analyse_local", lambda *a: [EXAMPLE])
+    assert run(["analyse", "2026-11"])[0] == 0
+    assert built == [{"trust_env": False}]
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["save-draft", "2026-11", "--rep"],
+        ["save-draft", "--r", "2026-11"],
+        ["resume-import", "r.docx", "--c"],
+        ["resume-import", "--conf", "r.docx"],
+    ],
+)
+def test_shortened_options_are_refused(argv, capsys):
+    # The approval rules look for --replace and --confirm spelled out.
+    with pytest.raises(SystemExit) as stopped:
+        flight._parser().parse_args(argv)
+    assert stopped.value.code == 2
+    assert "unrecognized arguments" in capsys.readouterr().err

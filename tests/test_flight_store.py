@@ -8,6 +8,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from aicity import flight_store
 from aicity.competencies import LIMITS
 from aicity.db import DbKind, open_database
 from aicity.flight_store import FlightConflict, FlightError, FlightNotFound, FlightStore
@@ -510,3 +511,36 @@ def test_recommendation_without_hours(store):
     for pid in ids:
         store.decide(pid, "accept")
     assert [r["hours"] for r in store.recommendations()] == [None]
+
+
+@pytest.mark.parametrize(("first", "bullets"), [("reject", 0), ("accept", 1)])
+def test_a_decision_that_loses_the_race_changes_nothing(
+    store, conn, tasks, tmp_path, monkeypatch, first, bullets
+):
+    # Two programs read "pending" at once; the other one decides before this one can write.
+    [_skill, pid] = propose(store, SKILL, BULLET)
+    store.decide(_skill, "accept")
+    other_conn = open_database(tmp_path / "sample.db", DbKind.SAMPLE)
+    other_tasks = TaskStore(other_conn, stale_after_days=7, clock=lambda: NOW)
+    other = FlightStore(other_conn, other_tasks, clock=lambda: NOW)
+    real = flight_store.with_transaction
+    raced = []
+
+    def after_the_other(c, work, **kwargs):
+        if c is conn and not raced:
+            raced.append(True)
+            other.decide(pid, first)
+        return real(c, work, **kwargs)
+
+    monkeypatch.setattr(flight_store, "with_transaction", after_the_other)
+    try:
+        with pytest.raises(FlightConflict, match="already been decided"):
+            store.decide(pid, "accept")
+    finally:
+        other_conn.close()
+    assert raced == [True]
+    assert conn.execute("SELECT count(*) FROM fs_bullets").fetchone()[0] == bullets
+    assert conn.execute("SELECT count(*) FROM fs_progress").fetchone()[0] == 1
+    expected = {"reject": "rejected", "accept": "accepted"}[first]
+    row = conn.execute("SELECT status FROM fs_proposals WHERE id = ?", (pid,)).fetchone()
+    assert row[0] == expected
