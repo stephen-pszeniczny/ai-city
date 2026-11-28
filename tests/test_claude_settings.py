@@ -39,6 +39,11 @@ def asks(command: str) -> bool:
         f"{RUN} save-draft 2026-11 --replace < /tmp/notes.txt",
         f"{RUN} save-draft --replace 2026-11",
         "python3 /somewhere/repo/scripts/flight.py decide 3 accept",
+        '.venv/bin/python "/some where/repo/scripts/flight.py" decide 3 accept',
+        ".venv/bin/python scripts/flight.py  decide 3 accept",
+        ".venv/bin/python scripts/flight.py 'example-status' 1 ready",
+        '.venv/bin/python "/some where/scripts/flight.py" resume-import r.docx --confirm',
+        '.venv/bin/python "/some where/scripts/flight.py" save-draft 2026-11 --replace',
     ],
 )
 def test_changing_commands_ask(command):
@@ -66,4 +71,5 @@ def test_the_hooks_are_still_there_and_nothing_is_allowed():
     commands = [h["command"] for group in settings["hooks"]["PreToolUse"] for h in group["hooks"]]
     assert any("protect-data.py" in c for c in commands)
     assert "format-file.py" in settings["hooks"]["PostToolUse"][0]["hooks"][0]["command"]
+    assert set(settings) == {"permissions", "hooks"}
     assert set(settings["permissions"]) == {"ask"}

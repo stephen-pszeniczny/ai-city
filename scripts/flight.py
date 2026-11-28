@@ -249,7 +249,9 @@ def _parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="flight.py", description="Flight School helper.")
     sub = p.add_subparsers(required=True)
 
-    s = sub.add_parser("save-draft")
+    # allow_abbrev=False here and on resume-import: "--rep" must not pass for --replace,
+    # because the approval rules in .claude/settings.json look for the whole word.
+    s = sub.add_parser("save-draft", allow_abbrev=False)
     s.add_argument("month")
     s.add_argument("--replace", action="store_true")
     s.set_defaults(run=_save_draft)
@@ -293,7 +295,7 @@ def _parser() -> argparse.ArgumentParser:
     s.add_argument("status", choices=["draft", "ready"])
     s.set_defaults(run=_example_status)
 
-    s = sub.add_parser("resume-import")
+    s = sub.add_parser("resume-import", allow_abbrev=False)
     s.add_argument("path")
     s.add_argument("--confirm", action="store_true")
     s.set_defaults(run=_resume_import)

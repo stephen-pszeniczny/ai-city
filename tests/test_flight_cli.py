@@ -408,3 +408,20 @@ def test_the_local_model_client_ignores_proxy_settings(personal, monkeypatch):
     monkeypatch.setattr(flight, "analyse_local", lambda *a: [EXAMPLE])
     assert run(["analyse", "2026-11"])[0] == 0
     assert built == [{"trust_env": False}]
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        ["save-draft", "2026-11", "--rep"],
+        ["save-draft", "--r", "2026-11"],
+        ["resume-import", "r.docx", "--c"],
+        ["resume-import", "--conf", "r.docx"],
+    ],
+)
+def test_shortened_options_are_refused(argv, capsys):
+    # The approval rules look for --replace and --confirm spelled out.
+    with pytest.raises(SystemExit) as stopped:
+        flight._parser().parse_args(argv)
+    assert stopped.value.code == 2
+    assert "unrecognized arguments" in capsys.readouterr().err
