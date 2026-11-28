@@ -26,7 +26,7 @@
 - A proposals file written by an older `/flight-log` run (no `source`, no `hours`) must still validate and apply exactly as before. Pinned in Task 1.
 - An `edit` decision whose edited payload drops or changes `source` must still validate. Pinned in Task 1.
 - Editing a `ready` example keeps it `ready` (coverage and XP don't drop). Pinned in Task 3.
-- The month's progress check still saves when every example in it is a draft (`competencies_new` is 0, not an error). Pinned in Task 3.
+- The month's progress check still saves when every example in it is a draft (not an error). `competencies_new` is the rise in the ready total since the last check made (0 if it didn't rise), so examples marked ready after a month closes count in the next check. Pinned in Task 3.
 - The helper never prints example text to a command it didn't ask for (`examples` shows counts, not text). Pinned in Task 4.
 
 ---

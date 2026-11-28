@@ -16,8 +16,11 @@ Only ready examples count towards coverage. Accepting never makes one ready, onl
 set_example_status does, and editing an example's text leaves its status alone.
 
 A month is done when it has a decided proposal and none pending: its progress check is
-saved and its Mission Control to-do is completed, in the same transaction. Skill names
-match without regard to capitals. Stamps are UTC like 2026-11-29T15:00:00Z.
+saved and its Mission Control to-do is completed, in the same transaction. The check's
+"new" competencies are how far the ready total has risen since the last check made
+(whichever month that was), never below 0, so an example marked ready after its month
+closed counts in the next check. Skill names match without regard to capitals. Stamps
+are UTC like 2026-11-29T15:00:00Z.
 """
 
 import json
@@ -370,12 +373,7 @@ class FlightStore:
         if status["status"] == "done" or status["pending"] or not status["decided"]:
             return
         ready, _total = self.coverage()
-        new = self._conn.execute(
-            "SELECT count(DISTINCT competency_id) FROM fs_examples e WHERE status = 'ready' "
-            "AND month = ? AND NOT EXISTS (SELECT 1 FROM fs_examples o WHERE o.status = 'ready' "
-            "AND o.competency_id = e.competency_id AND (o.month IS NULL OR o.month < ?))",
-            (month, month),
-        ).fetchone()[0]
+        new = max(0, ready - self._last_checked_ready())
         changes = [
             {"skill": r[0], "from": r[1], "to": r[2]}
             for r in self._conn.execute(
@@ -408,6 +406,14 @@ class FlightStore:
             todo = self._tasks.get(status["todo_task_id"])
             if todo.status == "open":
                 self._tasks.complete(todo.id)
+
+    def _last_checked_ready(self) -> int:
+        """The ready total saved by the last check made (not the nearest earlier month)."""
+        # Stamps are to the second; rowid settles a tie (these rows are never deleted).
+        row = self._conn.execute(
+            "SELECT competencies_ready FROM fs_progress ORDER BY made_at DESC, rowid DESC LIMIT 1"
+        ).fetchone()
+        return 0 if row is None else row[0]
 
     def _ensure_open_month(self, month: str) -> None:
         row = self._conn.execute(

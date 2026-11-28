@@ -4,7 +4,7 @@ Every log, skill and example here is made up.
 """
 
 import re
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -322,11 +322,96 @@ def test_changing_an_example_stamps_it(store, conn, tasks, change):
     assert stamp == "2026-12-05T09:30:00Z"
 
 
-def test_a_month_of_only_draft_examples_still_finishes(store, conn):
-    accepted_example(store)
-    assert store.month_status("2026-11")["status"] == "done"
-    row = conn.execute("SELECT competencies_ready, competencies_new FROM fs_progress").fetchone()
-    assert row == (0, 0)
+# --- The progress check's "+N": new since the last check made ----------------------
+
+
+def log_month(store, month, competency="2.2"):
+    """Accept one example, which closes the month. Returns the new (draft) example's id."""
+    payload = {**EXAMPLE["payload"], "competency": competency}
+    [pid] = propose(store, {"kind": "example", "payload": payload}, month=month)
+    store.decide(pid, "accept")
+    assert store.month_status(month)["status"] == "done"
+    return store.examples()[-1]["id"]
+
+
+def check_of(conn, month):
+    """(competencies_ready, competencies_new) saved for that month."""
+    return conn.execute(
+        "SELECT competencies_ready, competencies_new FROM fs_progress WHERE month = ?", (month,)
+    ).fetchone()
+
+
+def test_first_check_with_only_drafts_has_nothing_ready_or_new(store, conn):
+    log_month(store, "2026-11")
+    assert check_of(conn, "2026-11") == (0, 0)
+
+
+def test_first_check_with_one_ready_counts_it_as_new(store, conn):
+    [example, other] = propose(store, EXAMPLE, BULLET)
+    store.decide(example, "accept")
+    store.set_example_status(store.examples()[0]["id"], "ready")
+    store.decide(other, "reject")
+    assert check_of(conn, "2026-11") == (1, 1)
+
+
+def test_ready_after_a_month_closes_counts_in_the_next_check(store, conn):
+    first = log_month(store, "2026-10")
+    store.set_example_status(first, "ready")
+    log_month(store, "2026-11", "1.4")
+    assert check_of(conn, "2026-10") == (0, 0)  # a saved check never changes
+    assert check_of(conn, "2026-11") == (1, 1)
+
+
+def test_nothing_newly_ready_gives_no_new(store, conn):
+    first = log_month(store, "2026-09")
+    store.set_example_status(first, "ready")
+    log_month(store, "2026-10", "1.4")
+    log_month(store, "2026-11", "1.5")
+    assert check_of(conn, "2026-10") == (1, 1)
+    assert check_of(conn, "2026-11") == (1, 0)
+
+
+def test_new_is_never_negative(store, conn):
+    first = log_month(store, "2026-08")
+    second = log_month(store, "2026-09", "1.4")
+    store.set_example_status(first, "ready")
+    store.set_example_status(second, "ready")
+    log_month(store, "2026-10", "1.5")
+    store.set_example_status(second, "draft")
+    log_month(store, "2026-11", "1.6")
+    assert check_of(conn, "2026-10") == (2, 2)
+    assert check_of(conn, "2026-11") == (1, 0)
+    # The lower total is what the following check is measured from.
+    store.set_example_status(second, "ready")
+    log_month(store, "2026-12", "1.7")
+    assert check_of(conn, "2026-12") == (2, 1)
+
+
+@pytest.mark.parametrize("days_apart", [1, 0], ids=["different stamps", "same stamp"])
+def test_months_logged_out_of_order_compare_with_the_last_check_made(conn, tasks, days_apart):
+    made = [NOW]
+    store = FlightStore(conn, tasks, clock=lambda: made[0])
+
+    def log(month, competency):
+        example = log_month(store, month, competency)
+        made[0] += timedelta(days=days_apart)
+        return example
+
+    first = log("2026-07", "1.3")
+    second = log("2026-08", "1.4")
+    third = log("2026-06", "1.5")
+    store.set_example_status(first, "ready")
+    log("2026-11", "1.6")
+    store.set_example_status(second, "ready")
+    log("2026-09", "1.7")  # an earlier month, logged after November
+    log("2026-10", "1.8")
+    store.set_example_status(third, "ready")
+    log("2026-12", "1.9")
+    assert check_of(conn, "2026-11") == (1, 1)
+    assert check_of(conn, "2026-09") == (2, 1)
+    assert check_of(conn, "2026-10") == (2, 0)
+    # October was made last. November, the nearest earlier month, had only 1 ready.
+    assert check_of(conn, "2026-12") == (3, 1)
 
 
 # --- Coverage, study, recommendations ------------------------------------------------
