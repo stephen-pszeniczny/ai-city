@@ -1,0 +1,511 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Skills web: approved mockup (v4)</title>
+<!-- View: from the repo root run `python3 -m http.server 8765 --bind 127.0.0.1`, then open
+     http://127.0.0.1:8765/docs/superpowers/mockups/2026-11-28-flight-school/skills-web-v4.html
+     (needs `npm ci` in frontend/ for three.js). Made-up data only. -->
+<style>
+  :root { --text:#e9eef8; --muted:#8d97ab; --line:rgba(255,255,255,0.10); --accent:#3d6df2; }
+  html,body { margin:0; height:100%; background:#020306; overflow:hidden;
+    font-family:-apple-system, system-ui, "SF Pro Text", "Helvetica Neue", sans-serif; color:var(--text);
+    -webkit-font-smoothing:antialiased; }
+  #frame { position:absolute; inset:18px; border-radius:18px; overflow:hidden;
+    border:1px solid rgba(255,255,255,0.08); box-shadow:0 30px 80px rgba(0,0,0,0.6), inset 0 0 0 1px rgba(255,255,255,0.02);
+    display:flex; background:#03050a; }
+  #apps { width:168px; flex:none; padding:14px 10px; display:flex; flex-direction:column; gap:6px;
+    background:rgba(14,18,28,0.72); border-right:1px solid var(--line); backdrop-filter:blur(18px); z-index:3; }
+  .app { font-size:12.5px; padding:8px 10px; border-radius:10px; color:#c3cad8; border:1px solid transparent; letter-spacing:0.01em; }
+  .app.on { color:#fff; background:linear-gradient(135deg, rgba(61,109,242,0.38), rgba(61,109,242,0.12));
+    border-color:rgba(120,160,255,0.45); position:relative; }
+  .app.on::before { content:""; position:absolute; left:-10px; top:8px; bottom:8px; width:2px; border-radius:2px; background:#5d8bff; }
+  #stage { position:relative; flex:1; }
+  canvas { display:block; }
+  #labels { position:absolute; inset:0; pointer-events:none; overflow:hidden; }
+  .lbl { position:absolute; transform:translate(-50%, 0); white-space:nowrap; font-size:10.5px; font-weight:450;
+    color:rgba(225,232,245,0.82); letter-spacing:0.01em; text-shadow:0 0 3px #000, 0 0 8px #000, 0 0 14px rgba(0,0,0,0.8); transition:opacity 200ms; }
+  .lbl.hub { font-size:11.5px; font-weight:560; color:rgba(240,244,252,0.92); }
+  .lbl.ev { font-size:9.5px; color:rgba(200,208,224,0.75); }
+  #hud { position:absolute; left:18px; top:16px; display:flex; gap:18px; align-items:baseline; z-index:2; pointer-events:none; }
+  .stat { display:flex; flex-direction:column; gap:2px; }
+  .stat b { font-size:20px; font-weight:600; letter-spacing:-0.01em; font-variant-numeric:tabular-nums; }
+  .stat span { font-size:10.5px; color:var(--muted); }
+  .stat b .up { color:#6fdc8c; font-size:13px; font-weight:600; margin-left:4px; }
+  #next { position:absolute; left:18px; bottom:16px; z-index:2; display:flex; align-items:center; gap:10px;
+    padding:9px 14px 9px 10px; border-radius:12px; background:rgba(16,22,36,0.55); border:1px solid rgba(255,255,255,0.09);
+    backdrop-filter:blur(16px); font-size:12px; cursor:pointer; }
+  #next i { width:8px; height:8px; border-radius:50%; border:1.5px solid #fff; display:inline-block; box-shadow:0 0 10px #fff; animation:br 2.4s ease-in-out infinite; }
+  @keyframes br { 50% { opacity:0.35; box-shadow:0 0 2px #fff; } }
+  #next span { color:var(--muted); }
+  #legend { position:absolute; right:16px; bottom:16px; z-index:2; display:flex; flex-direction:column; gap:5px; pointer-events:none; }
+  .lg { display:flex; align-items:center; gap:7px; font-size:10.5px; color:#aab3c5; justify-content:flex-end; }
+  .lg i { width:7px; height:7px; border-radius:50%; display:inline-block; }
+  #panel { position:absolute; right:16px; top:16px; width:236px; z-index:3; padding:14px; border-radius:14px;
+    background:rgba(14,20,34,0.62); border:1px solid rgba(255,255,255,0.10); backdrop-filter:blur(20px);
+    opacity:0; transform:translateX(12px); transition:opacity 220ms, transform 220ms; pointer-events:none; }
+  #panel.show { opacity:1; transform:none; pointer-events:auto; }
+  #panel h3 { margin:0 0 2px; font-size:15px; font-weight:600; }
+  #panel .cat { font-size:11px; color:var(--muted); margin-bottom:12px; }
+  .lv { display:flex; gap:3px; margin:4px 0 12px; }
+  .lv i { flex:1; height:5px; border-radius:3px; background:rgba(255,255,255,0.10); }
+  .lv i.on { background:var(--c); box-shadow:0 0 8px var(--c); }
+  .row { display:flex; justify-content:space-between; font-size:11.5px; padding:6px 0; border-top:1px solid rgba(255,255,255,0.06); }
+  .row span { color:var(--muted); }
+  .send { margin-top:10px; font-size:11.5px; padding:7px 10px; border-radius:9px; text-align:center;
+    background:linear-gradient(135deg, rgba(61,109,242,0.45), rgba(61,109,242,0.18)); border:1px solid rgba(120,160,255,0.45); }
+  #note { position:fixed; left:50%; top:3px; transform:translateX(-50%); font-size:10.5px; color:#6c768a; z-index:5; }
+</style>
+<script type="importmap">{ "imports": { "three": "../../../../frontend/node_modules/three/build/three.module.js" } }</script>
+</head>
+<body>
+<div id="note">Mockup v4 · made-up skills · drag to orbit · scroll to zoom · click a skill, then "Preview level-up"</div>
+<div id="frame">
+  <div id="apps">
+    <div class="app on">Skills</div><div class="app">Monthly log</div><div class="app">Competencies</div>
+    <div class="app">Archive</div><div class="app">Resume</div><div class="app">Study</div>
+  </div>
+  <div id="stage">
+    <div id="labels"></div>
+    <div id="hud">
+      <div class="stat"><b>12<span style="color:#8d97ab;font-size:13px;font-weight:500"> / 34</span></b><span>competencies ready</span></div>
+      <div class="stat"><b>3<span class="up">▲</span></b><span>skills grew in November</span></div>
+      <div class="stat"><b>27</b><span>skills</span></div>
+    </div>
+    <div id="next"><i></i>Next: <b style="font-weight:600">Cost estimating</b><span>· free course, 6 h</span></div>
+    <div id="legend"></div>
+    <div id="panel"></div>
+  </div>
+</div>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from '../../../../frontend/node_modules/three/examples/jsm/controls/OrbitControls.js';
+import { EffectComposer } from '../../../../frontend/node_modules/three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from '../../../../frontend/node_modules/three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from '../../../../frontend/node_modules/three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from '../../../../frontend/node_modules/three/examples/jsm/postprocessing/OutputPass.js';
+
+// ---------- made-up data ----------
+const CATS = [
+  ['Technical competence',        '#2fa8ff'],  // ion blue
+  ['Communication',               '#19f0d2'],  // aqua
+  ['Project & financial mgmt',    '#ffc21a'],  // solar gold
+  ['Team effectiveness',          '#9d5cff'],  // ultraviolet
+  ['Professional accountability', '#ff5a3c'],  // ember
+  ['Social, economic & environmental', '#4cc93a'],  // deeper green
+  ['Continuing learning',         '#e23cf2'],  // magenta
+];
+const COMP_N = [8, 5, 6, 4, 4, 4, 3]; // 34
+// [name, category, level, grewThisMonth]
+const SKILLS = [
+  ['Python',0,4,1],['MATLAB',0,3,0],['Data analysis',0,3,0],['Thermodynamics',0,3,0],['Fluid mechanics',0,2,0],
+  ['Mechanical design',0,3,0],['Codes & standards',0,2,1],['CAD',0,2,0],['Statistics',0,2,0],['AI model evaluation',0,4,0],
+  ['Agent testing',0,3,0],['Technical writing',1,3,0],['Presenting',1,1,0],['Client communication',1,2,0],['Rubric writing',1,3,0],
+  ['Scheduling',2,2,0],['Cost estimating',2,1,0],['Risk assessment',2,1,0],['Teamwork',3,3,0],['Mentoring',3,1,0],
+  ['Ethics',4,2,0],['Quality review',4,3,0],['Safety',4,2,0],['Sustainability',5,1,0],['Self-review',6,2,1],
+  ['Courses',6,2,0],['Time management',6,3,0],
+];
+const NEXT_COMP = { cat: 2, idx: 3, name: 'Cost estimating' };
+
+// rng
+let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+
+const nodes = []; const links = [];
+const add = (n) => { n.id = nodes.length; nodes.push(n); return n; };
+const link = (a, b, s) => links.push({ a: a.id, b: b.id, s });
+
+const core = add({ kind: 'core', name: 'Overview', cat: -1, col: '#ffffff', size: 22 });
+const hubs = CATS.map(([name, col], i) => add({ kind: 'hub', name, cat: i, col, size: 26 }));
+hubs.forEach(h => link(core, h, 0));
+const comps = [];
+CATS.forEach((c, ci) => { for (let k = 0; k < COMP_N[ci]; k++) {
+  const ready = (ci * 5 + k * 3) % 7 < 3 || (ci === 0 && k < 3);
+  const isNext = ci === NEXT_COMP.cat && k === NEXT_COMP.idx;
+  const n = add({ kind: 'comp', name: isNext ? 'Cost estimating (competency)' : `${ci + 1}.${k + 1}`, cat: ci, col: CATS[ci][1], ready: ready && !isNext, next: isNext, size: ready ? 7 : 5.5 });
+  comps.push(n); link(n, hubs[ci], 0.9);
+}});
+const skills = SKILLS.map(([name, ci, lvl, grew]) => {
+  const n = add({ kind: 'skill', name, cat: ci, col: CATS[ci][1], lvl, grew: !!grew, size: 4 + 6 * lvl });
+  link(n, hubs[ci], 0.35);
+  const own = comps.filter(c => c.cat === ci); link(n, own[Math.floor(rnd() * own.length)], 0.6);
+  if (rnd() < 0.6) link(n, own[Math.floor(rnd() * own.length)], 0.4);
+  if (rnd() < 0.35) { const o = comps[Math.floor(rnd() * comps.length)]; link(n, o, 0.25); }
+  return n;
+});
+// skill-skill relations
+[['Python','Data analysis'],['Python','AI model evaluation'],['Python','Agent testing'],['MATLAB','Data analysis'],['Statistics','Data analysis'],
+ ['Thermodynamics','Fluid mechanics'],['Mechanical design','CAD'],['Mechanical design','Codes & standards'],['Codes & standards','Safety'],
+ ['AI model evaluation','Rubric writing'],['Rubric writing','Technical writing'],['Technical writing','Presenting'],['Client communication','Presenting'],
+ ['Scheduling','Cost estimating'],['Cost estimating','Risk assessment'],['Teamwork','Mentoring'],['Ethics','Quality review'],['Quality review','Self-review'],
+ ['Courses','Self-review'],['Time management','Scheduling'],['Sustainability','Mechanical design'],['Agent testing','Quality review'],['Teamwork','Client communication']]
+ .forEach(([a, b]) => link(skills.find(s => s.name === a), skills.find(s => s.name === b), 0.5));
+// evidence: log bullets, examples, assessments, courses — the "second brain" density
+const MONTHS = ['May','Jun','Jul','Aug','Sep','Oct','Nov'];
+const EV_KIND = ['Log bullet','Log bullet','Log bullet','Example','Assessment','Course'];
+skills.forEach(s => {
+  const count = 3 + Math.round(s.lvl * 3.2 + rnd() * 4);
+  for (let k = 0; k < count; k++) {
+    const m = Math.min(6, Math.floor(rnd() * 7 + (s.grew && k < 3 ? 6 : 0)));
+    const kind = EV_KIND[Math.floor(rnd() * EV_KIND.length)];
+    const n = add({ kind: 'ev', evKind: kind, name: `${kind} · ${MONTHS[m]}`, cat: s.cat, col: s.col, month: m, fresh: m === 6, size: kind === 'Example' ? 3.6 : 2.6 });
+    link(n, s, 0.8);
+    if (rnd() < 0.08) link(n, skills[Math.floor(rnd() * skills.length)], 0.2);
+    if (kind === 'Example') link(n, comps.filter(c => c.cat === s.cat)[0], 0.3);
+  }
+});
+
+// ---------- 3D force layout (run up front, then breathe) ----------
+const P = nodes.map((n, i) => {
+  const a = Math.max(0, n.cat) / 7 * Math.PI * 2;
+  return new THREE.Vector3(Math.cos(a) * 140 + (rnd() - .5) * 120, (rnd() - .5) * 120, Math.sin(a) * 140 + (rnd() - .5) * 120);
+});
+const V = nodes.map(() => new THREE.Vector3());
+const adj = nodes.map(() => []);
+links.forEach(l => { adj[l.a].push(l.b); adj[l.b].push(l.a); });
+function step(alpha) {
+  const N = nodes.length;
+  for (let i = 0; i < N; i++) for (let j = i + 1; j < N; j++) {
+    const d = P[i].clone().sub(P[j]); let r2 = d.lengthSq() + 0.01;
+    if (r2 > 160000) continue;
+    const wi = nodes[i].kind === 'ev' ? 0.22 : 1, wj = nodes[j].kind === 'ev' ? 0.22 : 1;
+    const f = (-900 * wi * wj) / r2 * alpha;
+    d.multiplyScalar(f / Math.sqrt(r2)); V[i].sub(d); V[j].add(d);
+  }
+  links.forEach(l => {
+    const A = nodes[l.a], B = nodes[l.b];
+    const rest = (A.kind === 'ev' || B.kind === 'ev') ? 9 : (A.kind === 'hub' || B.kind === 'hub') ? 55 : 65;
+    const d = P[l.b].clone().sub(P[l.a]); const len = d.length() + 1e-6;
+    const ek = (A.kind === 'ev' || B.kind === 'ev') ? 0.09 : 0.06 * l.s; const f = (len - rest) / len * ek * alpha; d.multiplyScalar(f);
+    V[l.a].add(d); V[l.b].sub(d);
+  });
+  hubs.forEach((h, i) => { // hubs gently pinned on a tilted ring
+    const a = i / 7 * Math.PI * 2;
+    const t = new THREE.Vector3(Math.cos(a) * 190, Math.sin(a * 2) * 26, Math.sin(a) * 190);
+    V[h.id].add(t.sub(P[h.id]).multiplyScalar(0.02 * alpha));
+  });
+  P[core.id].set(0, 0, 0); V[core.id].set(0, 0, 0);
+  for (let i = 0; i < nodes.length; i++) { if (i === core.id) continue; V[i].add(P[i].clone().multiplyScalar(-0.0016 * alpha)); V[i].multiplyScalar(0.82); V[i].clampLength(0, 12); P[i].add(V[i]); }
+}
+for (let k = 0; k < 340; k++) step(1 - k / 400);
+const home = P.map(p => p.clone());
+
+// ---------- renderer ----------
+const stage = document.getElementById('stage');
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(2, devicePixelRatio));
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
+stage.prepend(renderer.domElement);
+const scene = new THREE.Scene();
+scene.fog = new THREE.FogExp2(0x020306, 0.0011);
+const camera = new THREE.PerspectiveCamera(42, 1, 1, 5000);
+camera.position.set(80, 170, 560);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true; controls.dampingFactor = 0.06; controls.autoRotate = true; controls.autoRotateSpeed = 0.22;
+controls.minDistance = 120; controls.maxDistance = 1100;
+
+// faint deep-space dust
+{
+  const g = new THREE.BufferGeometry(); const n = 2600; const a = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) { const v = new THREE.Vector3(rnd() - .5, rnd() - .5, rnd() - .5).normalize().multiplyScalar(900 + rnd() * 1600); a.set([v.x, v.y, v.z], i * 3); }
+  g.setAttribute('position', new THREE.BufferAttribute(a, 3));
+  scene.add(new THREE.Points(g, new THREE.PointsMaterial({ color: 0x8090b0, size: 1.3, sizeAttenuation: false, transparent: true, opacity: 0.35, depthWrite: false })));
+}
+
+// nodes: one Points cloud with a physically-ish glow sprite shader
+const N = nodes.length;
+const pos = new Float32Array(N * 3), col = new Float32Array(N * 3), siz = new Float32Array(N), kind = new Float32Array(N), dim = new Float32Array(N).fill(1), born = new Float32Array(N);
+const tmpC = new THREE.Color();
+nodes.forEach((n, i) => {
+  tmpC.set(n.col);
+  if (n.kind === 'ev') tmpC.lerp(new THREE.Color('#ffffff'), 0.45).multiplyScalar(n.fresh ? 1.15 : 0.75);
+  if (n.kind !== 'ev') tmpC.lerp(new THREE.Color('#ffffff'), 0.22);
+  if (n.kind === 'comp' && !n.ready) tmpC.set(n.next ? '#ffffff' : '#5a6376');
+  if (n.next) siz[i] = 0;
+  
+  col.set([tmpC.r, tmpC.g, tmpC.b], i * 3);
+  siz[i] = n.next ? 16 : n.size; kind[i] = ({ core: 0, hub: 0, comp: 1, skill: 2, ev: 3 }[n.kind]) + (n.kind === 'comp' && !n.ready ? (n.next ? 0.8 : 0.5) : 0);
+  born[i] = n.kind === 'ev' ? 0.6 + n.month * 0.22 + rnd() * 0.2 : n.kind === 'skill' ? 0.3 + rnd() * 0.3 : rnd() * 0.25;
+});
+const ng = new THREE.BufferGeometry();
+ng.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+ng.setAttribute('color', new THREE.BufferAttribute(col, 3));
+ng.setAttribute('size', new THREE.BufferAttribute(siz, 1));
+ng.setAttribute('kind', new THREE.BufferAttribute(kind, 1));
+ng.setAttribute('dim', new THREE.BufferAttribute(dim, 1));
+ng.setAttribute('born', new THREE.BufferAttribute(born, 1));
+const nodeMat = new THREE.ShaderMaterial({
+  transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+  uniforms: { uTime: { value: 0 }, uScale: { value: 1 } },
+  vertexShader: `
+    attribute float size; attribute float kind; attribute float dim; attribute float born;
+    varying vec3 vCol; varying float vKind; varying float vA; varying float vDepth;
+    uniform float uTime; uniform float uScale;
+    void main(){
+      vCol = color; vKind = kind;
+      float grow = smoothstep(born, born + 0.5, uTime);
+      vA = dim * grow;
+      vec4 mv = modelViewMatrix * vec4(position,1.0);
+      vDepth = -mv.z;
+      float pulse = 1.0 + 0.025 * sin(uTime * 1.3 + position.x * 0.05);
+      float room = kind > 2.5 ? 1.5 : 2.2;
+      gl_PointSize = size * room * pulse * uScale * (1250.0 / -mv.z) * (0.6 + 0.4 * grow);
+      gl_Position = projectionMatrix * mv;
+    }`,
+  fragmentShader: `
+    varying vec3 vCol; varying float vKind; varying float vA; varying float vDepth;
+    uniform float uTime;
+    void main(){
+      vec2 p = gl_PointCoord - 0.5; float d = length(p) * 2.0;
+      if (d > 1.0) discard;
+      float a; vec3 c = vCol;
+      if (vKind > 1.7 && vKind < 1.9) {          // the suggested next competency: slow white breath
+        float breath = 0.25 + 0.75 * (0.5 + 0.5 * sin(uTime * 6.2832 / 5.0));
+        float body = 1.0 - smoothstep(0.08, 0.2, d);
+        float glow = exp(-d * d * 6.0) * 0.8;
+        c = vec3(1.0);
+        a = max(body * 0.9, glow) * breath;
+      } else if (vKind > 1.4 && vKind < 1.6) {          // competency still to do: hollow dashed ring
+        float ring = smoothstep(0.62, 0.70, d) * (1.0 - smoothstep(0.80, 0.88, d));
+        float ang = atan(p.y, p.x);
+        ring *= step(0.0, sin(ang * 8.0 + uTime * 0.6));
+        a = ring * 0.85 + exp(-d * d * 9.0) * 0.06;
+      } else {
+        bool ev = vKind > 2.5;
+        float bodyR = ev ? 0.36 : 0.30;
+        float hot  = 1.0 - smoothstep(0.0, bodyR * 0.45, d);                 // white-hot centre
+        float body = 1.0 - smoothstep(bodyR * 0.55, bodyR, d);               // the orb itself
+        float glow = exp(-d * d * (ev ? 12.0 : 10.0)) * (ev ? 0.32 : 0.42);   // light spilling out
+        float haze = 0.0;                  // wide faint haze
+        c = mix(c, vec3(1.0), hot * 0.4);
+        a = max(max(body, glow), haze);
+      }
+      gl_FragColor = vec4(c * (vKind > 2.5 ? 0.95 : 1.1), a * vA);
+    }`,
+  vertexColors: true,
+});
+const points = new THREE.Points(ng, nodeMat); scene.add(points);
+
+// links: hair-thin additive lines, brightness by strength, colour blended from both ends
+const lpos = new Float32Array(links.length * 6), lcol = new Float32Array(links.length * 6), lalpha = new Float32Array(links.length * 2), lborn = new Float32Array(links.length * 2);
+links.forEach((l, i) => {
+  const ca = new THREE.Color(nodes[l.a].col), cb = new THREE.Color(nodes[l.b].col);
+  const w = new THREE.Color('#ffffff');
+  ca.lerp(w, 0.25); cb.lerp(w, 0.25);
+  lcol.set([ca.r, ca.g, ca.b, cb.r, cb.g, cb.b], i * 6);
+  const ev = nodes[l.a].kind === 'ev' || nodes[l.b].kind === 'ev';
+  const base = (ev ? 0.07 : 0.10) + l.s * 0.10; lalpha[i * 2] = lalpha[i * 2 + 1] = base;
+  lborn[i * 2] = lborn[i * 2 + 1] = Math.max(born[l.a], born[l.b]);
+});
+const lg = new THREE.BufferGeometry();
+lg.setAttribute('position', new THREE.BufferAttribute(lpos, 3));
+lg.setAttribute('color', new THREE.BufferAttribute(lcol, 3));
+lg.setAttribute('alpha', new THREE.BufferAttribute(lalpha, 1));
+lg.setAttribute('born', new THREE.BufferAttribute(lborn, 1));
+const lineMat = new THREE.ShaderMaterial({
+  transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, vertexColors: true,
+  uniforms: { uTime: { value: 0 } },
+  vertexShader: `attribute float alpha; attribute float born; varying vec3 vC; varying float vA; uniform float uTime;
+    void main(){ vC = color; vA = alpha * smoothstep(born + 0.2, born + 0.8, uTime); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
+  fragmentShader: `varying vec3 vC; varying float vA; void main(){ gl_FragColor = vec4(vC, vA); }`,
+});
+const lines = new THREE.LineSegments(lg, lineMat); scene.add(lines);
+
+// evidence flowing along skill -> competency links
+const flowLinks = links.filter(l => (nodes[l.a].kind === 'skill' && nodes[l.b].kind === 'comp') || (nodes[l.a].kind === 'ev' && nodes[l.b].kind === 'skill' && nodes[l.a].fresh));
+const FN = flowLinks.length * 2;
+const fpos = new Float32Array(FN * 3); const fphase = Array.from({ length: FN }, () => rnd());
+const fg = new THREE.BufferGeometry(); fg.setAttribute('position', new THREE.BufferAttribute(fpos, 3));
+const flow = new THREE.Points(fg, new THREE.PointsMaterial({ color: 0xcfe0ff, size: 1.6, transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.AdditiveBlending }));
+scene.add(flow);
+
+// ---------- post: bloom ----------
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.7, 0.45, 0.3);
+composer.addPass(bloom); composer.addPass(new OutputPass());
+
+// ---------- labels (only hubs + skills; evidence on hover) ----------
+const labelsEl = document.getElementById('labels');
+const labelOf = new Map();
+nodes.forEach(n => {
+  if (n.kind === 'hub' || n.kind === 'skill' || n.next || n.kind === 'core') {
+    const el = document.createElement('div'); el.className = 'lbl' + (n.kind === 'hub' ? ' hub' : '');
+    el.textContent = n.kind === 'skill' ? n.name : n.next ? 'Next · Cost estimating' : n.name;
+    labelsEl.appendChild(el); labelOf.set(n.id, el);
+  }
+});
+const hoverLbl = document.createElement('div'); hoverLbl.className = 'lbl ev'; hoverLbl.style.opacity = 0; labelsEl.appendChild(hoverLbl);
+const legend = document.getElementById('legend');
+CATS.forEach(([n, c]) => { const d = document.createElement('div'); d.className = 'lg'; d.innerHTML = `${n}<i style="background:${c};box-shadow:0 0 8px ${c}"></i>`; legend.appendChild(d); });
+
+// category membership and cross-category links (non-evidence)
+const isEv = (i) => nodes[i].kind === 'ev';
+const crossOf = CATS.map(() => new Set());
+links.forEach(l => { const A = nodes[l.a], B = nodes[l.b];
+  if (isEv(l.a) || isEv(l.b) || A.cat < 0 || B.cat < 0 || A.cat === B.cat) return;
+  crossOf[A.cat].add(l.b); crossOf[B.cat].add(l.a); });
+// ---------- interaction ----------
+let hover = -1, focus = -1; const mouse = new THREE.Vector2(-9, -9); const scr = new THREE.Vector3();
+renderer.domElement.addEventListener('pointermove', e => { const r = renderer.domElement.getBoundingClientRect(); mouse.set(e.clientX - r.left, e.clientY - r.top); });
+renderer.domElement.addEventListener('pointerleave', () => mouse.set(-9, -9));
+let downAt = null;
+renderer.domElement.addEventListener('pointerdown', e => downAt = [e.clientX, e.clientY]);
+renderer.domElement.addEventListener('pointerup', e => {
+  if (!downAt || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 4) return;
+  if (hover >= 0) select(hover); else { focus = -1; panel.classList.remove('show'); }
+});
+document.getElementById('next').onclick = () => select(comps.find(c => c.next).id);
+const panel = document.getElementById('panel');
+const camGoal = { t: null, p: null };
+function select(i) {
+  focus = i; const n = nodes[i];
+  const dir = camera.position.clone().sub(controls.target).normalize();
+  camGoal.t = P[i].clone(); camGoal.p = P[i].clone().add(dir.multiplyScalar(n.kind === 'ev' ? 150 : 230));
+  controls.autoRotate = false;
+  const nb = adj[i].map(j => nodes[j]);
+  const ev = nb.filter(x => x.kind === 'ev'); const fresh = ev.filter(x => x.fresh).length;
+  const lvl = n.lvl ?? (n.ready ? 5 : 0);
+  if (n.kind === 'core') {
+    panel.innerHTML = `<h3>Overview</h3><div class="cat">Flight School · all months</div>
+      <div class="row"><span>Competencies ready</span>12 / 34</div>
+      <div class="row"><span>Skills</span>27 · 9 levels gained this year</div>
+      <div class="row"><span>Months logged</span>7 · last: November</div>
+      <div class="row"><span>Next log due</span>1 December</div>
+      <div class="row"><span>Study this month</span>2 h 10 min</div>
+      <div class="row"><span>Resume</span>v5 Nov 2026</div>
+      <div class="row"><span>Strongest category</span>Technical · 6 / 8</div>
+      <div class="row"><span>Thinnest category</span>Project & financial · 1 / 6</div>`;
+    panel.classList.add('show'); return;
+  }
+  const catName = CATS[n.cat][0];
+  if (n.kind === 'skill') panel.innerHTML = `<h3>${n.name}</h3><div class="cat">${catName}</div>
+    <div style="font-size:11px;color:#8d97ab">Level ${n.lvl} of 5${n.grew ? ' · <span style="color:#6fdc8c">▲ up in November</span>' : ''}</div>
+    <div class="lv" style="--c:${n.col}">${[1,2,3,4,5].map(k => `<i class="${k <= n.lvl ? 'on' : ''}"></i>`).join('')}</div>
+    <div class="row"><span>Evidence</span>${ev.length}</div><div class="row"><span>New this month</span>${fresh}</div>
+    <div class="row"><span>Supports</span>${nb.filter(x => x.kind === 'comp').length} competencies</div>
+    <div class="row"><span>Next step</span>Free course · 4 h</div><div class="send">Send to to-dos</div>
+    ${n.lvl < 5 ? '<div class="send" id="lvup" style="background:rgba(120,140,180,0.14);border-color:rgba(255,255,255,0.14)">Preview level-up</div>' : ''}`;
+  const b = document.getElementById('lvup'); if (b) b.onclick = (e) => { e.stopPropagation(); levelUp(i); };
+  else if (n.kind === 'comp') panel.innerHTML = `<h3>${n.next ? 'Cost estimating' : 'Competency ' + n.name}</h3><div class="cat">${catName}</div>
+    <div class="row"><span>Status</span>${n.ready ? 'Ready' : 'Still to do'}</div><div class="row"><span>Skills feeding it</span>${nb.filter(x => x.kind === 'skill').length}</div>
+    ${n.next ? '<div class="row"><span>Suggested</span>Free course · 6 h</div><div class="send">Send to to-dos</div>' : ''}`;
+  else if (n.kind === 'hub') panel.innerHTML = `<h3>${n.name}</h3><div class="cat">Competency category</div>
+    <div class="row"><span>Ready</span>${nb.filter(x => x.kind === 'comp' && x.ready).length} / ${nb.filter(x => x.kind === 'comp').length}</div>
+    <div class="row"><span>Skills</span>${nb.filter(x => x.kind === 'skill').length}</div>`;
+  else panel.innerHTML = `<h3>${n.evKind}</h3><div class="cat">${n.name.split(' · ')[1]} · ${catName}</div><div class="row"><span>Linked skill</span>${nb[0]?.name ?? ''}</div>`;
+  panel.classList.add('show');
+}
+
+// ---------- level-up: the orb swells, flashes and settles bigger ----------
+const tweens = [];
+function levelUp(i) {
+  const n = nodes[i]; if (n.lvl >= 5) return;
+  const from = n.size; n.lvl += 1; n.size = 4 + 6 * n.lvl; n.grew = true;
+  tweens.push({ i, from, to: n.size, t0: performance.now() });
+  select(i);
+}
+function runTweens() {
+  const now = performance.now();
+  for (let k = tweens.length - 1; k >= 0; k--) {
+    const tw = tweens[k]; const u = Math.min(1, (now - tw.t0) / 900);
+    const ease = 1 - Math.pow(1 - u, 3); const flash = Math.sin(u * Math.PI) * 0.35;
+    siz[tw.i] = (tw.from + (tw.to - tw.from) * ease) * (1 + flash);
+    ng.attributes.size.needsUpdate = true;
+    if (u >= 1) { siz[tw.i] = tw.to; tweens.splice(k, 1); }
+  }
+}
+
+// ---------- loop ----------
+function resize() { const w = stage.clientWidth, h = stage.clientHeight; renderer.setSize(w, h); composer.setSize(w, h); bloom.resolution.set(w, h); camera.aspect = w / h; camera.updateProjectionMatrix(); nodeMat.uniforms.uScale.value = h / 900; }
+addEventListener('resize', resize); resize();
+const t0 = performance.now(); const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+function frame() {
+  const t = reduce ? 99 : (performance.now() - t0) / 1000;
+  nodeMat.uniforms.uTime.value = t; lineMat.uniforms.uTime.value = t;
+  // breathe: tiny drift around the settled layout
+  for (let i = 0; i < N; i++) {
+    const h = home[i]; const k = reduce ? 0 : 1.6;
+    P[i].set(h.x + Math.sin(t * 0.21 + i) * k, h.y + Math.cos(t * 0.17 + i * 1.3) * k, h.z + Math.sin(t * 0.19 + i * 0.7) * k);
+    pos[i * 3] = P[i].x; pos[i * 3 + 1] = P[i].y; pos[i * 3 + 2] = P[i].z;
+  }
+  ng.attributes.position.needsUpdate = true;
+  links.forEach((l, i) => { lpos.set([P[l.a].x, P[l.a].y, P[l.a].z, P[l.b].x, P[l.b].y, P[l.b].z], i * 6); });
+  lg.attributes.position.needsUpdate = true;
+  flowLinks.forEach((l, i) => for2(i, l, t));
+  fg.attributes.position.needsUpdate = true;
+  // hover: nearest node on screen
+  let best = -1, bd = 14;
+  for (let i = 0; i < N; i++) {
+    scr.copy(P[i]).project(camera); if (scr.z > 1) continue;
+    const x = (scr.x * .5 + .5) * stage.clientWidth, y = (-scr.y * .5 + .5) * stage.clientHeight;
+    const d = Math.hypot(x - mouse.x, y - mouse.y); const r = Math.max(6, nodes[i].size * 0.9);
+    if (d < Math.max(bd, r) && d < bd + r) { bd = d; best = i; }
+  }
+  hover = best; renderer.domElement.style.cursor = hover >= 0 ? 'pointer' : 'grab';
+  const lit = hover >= 0 ? hover : focus;
+  const nb = lit >= 0 ? new Set([lit, ...adj[lit]]) : null;
+  const litCat = lit >= 0 ? nodes[lit].cat : -2;
+  const IDLE = 0.4;  // nothing hovered: orbs at 40%
+  for (let i = 0; i < N; i++) {
+    let target = IDLE;
+    if (nb) {
+      const n = nodes[i];
+      if (nb.has(i)) target = 0.95;                                           // the orb and its direct links
+      else if (litCat >= 0 && n.cat === litCat) target = isEv(i) ? 0.22 : 0.55; // the rest of its category
+      else if (litCat >= 0 && crossOf[litCat].has(i)) target = 0.38;          // other categories it reaches
+      else target = 0.03;
+    }
+    dim[i] += (target - dim[i]) * 0.12;
+  }
+  ng.attributes.dim.needsUpdate = true;
+  links.forEach((l, i) => {
+    const ev = isEv(l.a) || isEv(l.b);
+    let a = (ev ? 0.07 : 0.10) + l.s * 0.10;
+    if (nb) {
+      const A = nodes[l.a], B = nodes[l.b];
+      if (l.a === lit || l.b === lit) a = 0.6;
+      else if (litCat >= 0 && !ev && A.cat >= 0 && B.cat >= 0 && A.cat !== B.cat && (A.cat === litCat || B.cat === litCat)) a = 0.32;  // cross-category
+      else if (litCat >= 0 && A.cat === litCat && B.cat === litCat) a = ev ? 0.05 : 0.16;
+      else a = 0.008;
+    }
+    lalpha[i * 2] = lalpha[i * 2 + 1] = a;
+  });
+  lg.attributes.alpha.needsUpdate = true;
+  // camera ease to selection
+  if (camGoal.t) { controls.target.lerp(camGoal.t, 0.06); camera.position.lerp(camGoal.p, 0.06); if (camera.position.distanceTo(camGoal.p) < 1) camGoal.t = null; }
+  controls.update();
+  // labels
+  const w = stage.clientWidth, hh = stage.clientHeight;
+  labelOf.forEach((el, i) => {
+    scr.copy(P[i]).project(camera); const n = nodes[i];
+    const dist = camera.position.distanceTo(P[i]);
+    let o = 0;
+    if (n.kind === 'hub' || n.kind === 'core') o = nb ? (n.cat === litCat || nb.has(i) ? 1 : 0.45) : 0.9;   // always shown
+    else if (nb && (nb.has(i) || (litCat >= 0 && n.cat === litCat))) o = nb.has(i) ? 1 : 0.75;
+    if (scr.z > 1) o = 0;
+    o *= THREE.MathUtils.smoothstep(t, born[i] + 0.3, born[i] + 0.9);
+    el.style.opacity = o.toFixed(2);
+    el.style.left = ((scr.x * .5 + .5) * w) + 'px';
+    el.style.top = ((-scr.y * .5 + .5) * hh + n.size * 0.42 * (1250 / dist) * (hh / 900) + 4) + 'px';
+  });
+  if (hover >= 0 && !labelOf.has(hover)) {
+    const n = nodes[hover]; scr.copy(P[hover]).project(camera);
+    hoverLbl.textContent = n.kind === 'comp' ? `Competency ${n.name} · ${n.ready ? 'ready' : 'still to do'}` : n.name;
+    hoverLbl.style.left = ((scr.x * .5 + .5) * w) + 'px'; hoverLbl.style.top = ((-scr.y * .5 + .5) * hh + 10) + 'px'; hoverLbl.style.opacity = 1;
+  } else hoverLbl.style.opacity = 0;
+  runTweens();
+  composer.render();
+  requestAnimationFrame(frame);
+}
+function for2(i, l, t) {
+  for (let k = 0; k < 2; k++) {
+    const idx = i * 2 + k; const f = (fphase[idx] + t * 0.12) % 1;
+    const a = P[l.a], b = P[l.b];
+    fpos[idx * 3] = a.x + (b.x - a.x) * f; fpos[idx * 3 + 1] = a.y + (b.y - a.y) * f; fpos[idx * 3 + 2] = a.z + (b.z - a.z) * f;
+  }
+}
+frame();
+</script>
+</body>
+</html>

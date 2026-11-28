@@ -70,3 +70,6 @@ logs/
 # Test fixtures: generated FAKE statement CSVs only. Never real data.
 !tests/fixtures/**/*.csv
 graphify-out/
+
+# brainstorming mockups (local only)
+.superpowers/

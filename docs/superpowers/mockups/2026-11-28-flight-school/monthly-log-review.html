@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Monthly log: review mockups</title>
+<style>
+  :root { --bg:#05070c; --glass:rgba(120,140,180,0.12); --glass2:rgba(140,160,200,0.2); --line:rgba(255,255,255,0.10);
+    --text:#e9eef8; --muted:#8d97ab; --accent:#3d6df2; --good:#34c759; --warn:#ffb340;
+    --tech:#2fa8ff; --comm:#19f0d2; --proj:#ffc21a; --team:#9d5cff; --prof:#ff5a3c; --soc:#4cc93a; --learn:#e23cf2; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:#020306; color:var(--text); font-family:-apple-system, system-ui, "SF Pro Text", sans-serif;
+    -webkit-font-smoothing:antialiased; padding:28px 28px 60px; }
+  h1 { font-size:18px; font-weight:600; margin:0 0 4px; } .sub { color:var(--muted); font-size:12.5px; margin:0 0 22px; }
+  .pick { display:grid; grid-template-columns:1fr 1fr; gap:22px; }
+  .opt { border:1px solid var(--line); border-radius:18px; padding:14px; cursor:pointer; transition:border-color 150ms, box-shadow 150ms; }
+  .opt.selected { border-color:rgba(120,160,255,0.7); box-shadow:0 0 0 1px rgba(120,160,255,0.4), 0 10px 40px rgba(61,109,242,0.18); }
+  .optHead { display:flex; align-items:baseline; gap:10px; margin:0 4px 12px; }
+  .optHead b { font-size:14px; } .optHead span { font-size:12px; color:var(--muted); }
+  .letter { width:22px; height:22px; border-radius:7px; display:grid; place-items:center; font-size:12px; font-weight:700; background:var(--glass2); }
+
+  /* the computer window */
+  .win { display:flex; height:560px; border-radius:14px; overflow:hidden; border:1px solid rgba(255,255,255,0.08);
+    background:radial-gradient(ellipse 70% 50% at 65% 30%, #1d2b5555 0%, transparent 70%), linear-gradient(160deg,#0d1528 0%,#05070c 70%); }
+  .apps { width:118px; flex:none; padding:10px 8px; display:flex; flex-direction:column; gap:5px; background:rgba(14,18,28,0.7); border-right:1px solid var(--line); }
+  .app { font-size:11px; padding:7px 8px; border-radius:9px; color:#b9c1d0; }
+  .app.on { color:#fff; background:linear-gradient(135deg, rgba(61,109,242,0.38), rgba(61,109,242,0.12)); border:1px solid rgba(120,160,255,0.45); }
+  .main { flex:1; padding:14px; display:flex; flex-direction:column; gap:10px; min-width:0; }
+  .top { display:flex; align-items:center; gap:8px; }
+  .top h2 { font-size:14px; font-weight:600; margin:0 auto 0 0; }
+  .chip { display:inline-flex; align-items:center; gap:5px; padding:4px 9px; border-radius:999px; font-size:10.5px;
+    background:var(--glass); border:1px solid var(--line); color:#d6dcea; white-space:nowrap; }
+  .chip i { width:6px; height:6px; border-radius:50%; display:inline-block; }
+  .bar { height:6px; border-radius:3px; background:rgba(255,255,255,0.08); overflow:hidden; }
+  .bar > div { height:100%; background:var(--accent); border-radius:3px; }
+  .card { border-radius:14px; background:var(--glass); border:1px solid var(--line); backdrop-filter:blur(18px); }
+  .btn { font-size:11.5px; padding:7px 12px; border-radius:10px; border:1px solid var(--line); background:var(--glass); color:var(--text); text-align:center; }
+  .btn.pri { background:linear-gradient(135deg, rgba(61,109,242,0.55), rgba(61,109,242,0.22)); border-color:rgba(120,160,255,0.55); }
+  .btn.good { background:rgba(52,199,89,0.18); border-color:rgba(52,199,89,0.45); }
+  .kbd { font-size:9.5px; color:var(--muted); border:1px solid var(--line); border-radius:4px; padding:0 4px; margin-left:5px; }
+  .muted { color:var(--muted); }
+
+  /* A: one at a time */
+  .stack { position:relative; flex:1; display:flex; align-items:center; justify-content:center; }
+  .ghost { position:absolute; width:86%; height:240px; border-radius:16px; border:1px solid var(--line); background:rgba(120,140,180,0.06); }
+  .focus { position:relative; width:90%; padding:18px; border-radius:16px; background:rgba(22,30,50,0.72);
+    border:1px solid rgba(255,255,255,0.14); box-shadow:0 20px 50px rgba(0,0,0,0.5); }
+  .kind { display:flex; align-items:center; gap:8px; margin-bottom:12px; }
+  .kind .k { font-size:11px; color:var(--muted); }
+  .big { font-size:16px; line-height:1.35; font-weight:500; margin:0 0 14px; }
+  .src { display:flex; gap:8px; align-items:flex-start; padding:9px 10px; border-radius:10px; background:rgba(0,0,0,0.25); border:1px solid rgba(255,255,255,0.06); font-size:11px; color:#aab3c5; margin-bottom:14px; }
+  .src b { color:#cfd6e4; font-weight:500; }
+  .acts { display:grid; grid-template-columns:1fr 1fr 1fr; gap:8px; }
+
+  /* B: grouped list */
+  .groups { flex:1; overflow:hidden; display:flex; flex-direction:column; gap:8px; }
+  .grp { padding:10px 12px; }
+  .grpH { display:flex; align-items:center; gap:8px; margin-bottom:6px; }
+  .grpH b { font-size:12px; font-weight:600; } .grpH .n { font-size:10.5px; color:var(--muted); margin-right:auto; }
+  .item { display:flex; align-items:center; gap:8px; padding:6px 0; border-top:1px solid rgba(255,255,255,0.05); font-size:11.5px; }
+  .item .t { flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .tick { width:16px; height:16px; border-radius:5px; border:1px solid rgba(255,255,255,0.25); flex:none; display:grid; place-items:center; font-size:10px; }
+  .tick.on { background:var(--good); border-color:var(--good); color:#04110a; font-weight:800; }
+  .mini { font-size:10px; color:var(--muted); padding:2px 7px; border-radius:6px; border:1px solid var(--line); }
+  .collapsed { display:flex; align-items:center; gap:8px; padding:9px 12px; font-size:12px; }
+</style>
+</head>
+<body>
+<h1>Monthly log: reviewing what Opus proposes</h1>
+<p class="sub">Made-up month. After your dump is analysed, each proposal is accepted, edited or rejected. Which way of reviewing feels right? Click one.</p>
+
+<div class="pick">
+  <!-- A -->
+  <div class="opt" data-choice="a" onclick="toggleSelect(this)">
+    <div class="optHead"><div class="letter">A</div><b>One at a time</b><span>A card per proposal, with where it came from. Fast with keys.</span></div>
+    <div class="win">
+      <div class="apps"><div class="app">Skills</div><div class="app on">Monthly log</div><div class="app">Competencies</div><div class="app">Archive</div><div class="app">Resume</div><div class="app">Study</div></div>
+      <div class="main">
+        <div class="top"><h2>November</h2><span class="chip">7 of 22</span><span class="chip" style="border-color:rgba(52,199,89,0.4)">5 accepted</span><span class="chip">1 edited</span></div>
+        <div class="bar"><div style="width:32%"></div></div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap">
+          <span class="chip">Bullets 4/6</span><span class="chip">Examples 1/3</span><span class="chip">Levels 1/4</span><span class="chip" style="opacity:.6">Resume 0/3</span><span class="chip" style="opacity:.6">Courses 0/6</span>
+        </div>
+        <div class="stack">
+          <div class="ghost" style="transform:translateY(18px) scale(0.94)"></div>
+          <div class="ghost" style="transform:translateY(9px) scale(0.97)"></div>
+          <div class="focus">
+            <div class="kind"><span class="chip"><i style="background:var(--tech);box-shadow:0 0 6px var(--tech)"></i>Level change</span><span class="k">Codes &amp; standards</span></div>
+            <p class="big">Codes &amp; standards &nbsp;<span class="muted">2</span> → <span style="color:#6fdc8c">3</span></p>
+            <div class="src"><span>❝</span><div><b>From your dump:</b> “checked two equipment selections against the code tables myself this month”</div></div>
+            <div class="acts">
+              <div class="btn">Reject<span class="kbd">R</span></div>
+              <div class="btn">Edit<span class="kbd">E</span></div>
+              <div class="btn good">Accept<span class="kbd">A</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- B -->
+  <div class="opt" data-choice="b" onclick="toggleSelect(this)">
+    <div class="optHead"><div class="letter">B</div><b>Grouped list</b><span>All proposals at once, grouped by kind. Tick through, accept a group in one go.</span></div>
+    <div class="win">
+      <div class="apps"><div class="app">Skills</div><div class="app on">Monthly log</div><div class="app">Competencies</div><div class="app">Archive</div><div class="app">Resume</div><div class="app">Study</div></div>
+      <div class="main">
+        <div class="top"><h2>November</h2><span class="chip">22 proposals</span><div class="btn pri" style="padding:5px 10px">Accept ticked</div></div>
+        <div class="groups">
+          <div class="card grp">
+            <div class="grpH"><b>Log bullets</b><span class="n">6</span><span class="mini">Tick all</span></div>
+            <div class="item"><span class="tick on">✓</span><span class="t">Checked equipment selections against code tables</span><span class="mini">Edit</span></div>
+            <div class="item"><span class="tick on">✓</span><span class="t">Wrote evaluation rubrics for an AI coding project</span><span class="mini">Edit</span></div>
+            <div class="item"><span class="tick">&nbsp;</span><span class="t">Reviewed a teammate's calculation package</span><span class="mini">Edit</span></div>
+            <div class="item muted" style="font-size:10.5px;border:none">+ 3 more</div>
+          </div>
+          <div class="card grp">
+            <div class="grpH"><b>Level changes</b><span class="n">4</span><span class="mini">Tick all</span></div>
+            <div class="item"><span class="tick on">✓</span><span class="t">Codes &amp; standards 2 → 3</span><span class="mini">Why?</span></div>
+            <div class="item"><span class="tick">&nbsp;</span><span class="t">Python 4 → 5</span><span class="mini">Why?</span></div>
+            <div class="item muted" style="font-size:10.5px;border:none">+ 2 more</div>
+          </div>
+          <div class="card collapsed"><b style="font-weight:600">Competency examples</b><span class="muted" style="font-size:10.5px;margin-right:auto">3</span><span class="mini">Open</span></div>
+          <div class="card collapsed"><b style="font-weight:600">Resume changes</b><span class="muted" style="font-size:10.5px;margin-right:auto">3</span><span class="mini">Open</span></div>
+          <div class="card collapsed"><b style="font-weight:600">Courses and tasks</b><span class="muted" style="font-size:10.5px;margin-right:auto">6</span><span class="mini">Open</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+</body>
+</html>
