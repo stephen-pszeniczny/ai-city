@@ -48,7 +48,7 @@ def run(argv, stdin="", monkeypatch=None):
 
 
 def mark_ready(example_id):
-    """The owner's own step: the helper has no command for it."""
+    """The owner's own step, done on the store so these tests don't lean on the command."""
     conn = open_database(db_path(DbKind.PERSONAL), DbKind.PERSONAL)
     try:
         tasks = TaskStore(conn, stale_after_days=7)
@@ -141,13 +141,13 @@ def test_context_lists_skills_competencies_and_recommendations(personal):
     run(["propose", "2026-11", write(personal, [SKILL, EXAMPLE, rec])])
     for pid in ("1", "2", "3"):
         run(["decide", pid, "accept"])
-    assert "[empty] 2.1" in run(["context"])[1]  # accepted, but still a draft
+    assert "[draft] 2.1" in run(["context"])[1]  # accepted, but still a draft
     mark_ready(1)
     code, out, _ = run(["context"])
     assert code == 0
     assert "Design review (category 1, level 2)" in out
     assert "[ready] 2.1" in out and "[empty] 2.2" in out
-    assert out.count("[ready]") + out.count("[empty]") == 34
+    assert sum(out.count(m) for m in ("[ready]", "[draft]", "[empty]")) == 34
     assert "Shadow a peer review" in out
 
 
@@ -229,3 +229,97 @@ def test_resume_import_preview_hides_the_name(personal):
     doc.save(src)
     out = run(["resume-import", str(src)])[1]
     assert "Made-up Person" not in out and "Header (name and contact details): 1 item" in out
+
+
+def accept_example(tmp_path, month="2026-11", **payload):
+    """Propose one made-up example and accept it (it's saved as a draft)."""
+    item = {"kind": "example", "payload": {**EXAMPLE["payload"], **payload}}
+    assert run(["propose", month, write(tmp_path, [item])])[0] == 0
+    pid = run(["pending", month])[1].split()[0]
+    assert run(["decide", pid, "accept"])[0] == 0
+
+
+def test_examples_list_mark_ready_and_edit(personal):
+    accept_example(personal)
+    code, out, _ = run(["examples"])
+    assert code == 0
+    ex_id = out.split()[0]
+    assert out == f"{ex_id} 2.1 draft 2026-11 S 1/300 A 1/1650 O 1/300\n"
+    assert run(["example-status", ex_id, "ready"]) == (0, f"Example {ex_id}: ready.\n", "")
+    f = write(personal, {"situation": "S2", "action": "I did", "outcome": "O2"}, "e.json")
+    assert run(["example-edit", ex_id, f]) == (0, f"Example {ex_id}: edited.\n", "")
+    assert run(["examples"])[1] == f"{ex_id} 2.1 ready 2026-11 S 2/300 A 5/1650 O 2/300\n"
+    assert run(["example-status", ex_id, "draft"]) == (0, f"Example {ex_id}: draft.\n", "")
+    assert run(["examples"])[1] == f"{ex_id} 2.1 draft 2026-11 S 2/300 A 5/1650 O 2/300\n"
+
+
+def test_examples_show_a_dash_without_a_month(personal):
+    accept_example(personal)
+    conn = open_database(db_path(DbKind.PERSONAL), DbKind.PERSONAL)
+    try:
+        conn.execute("UPDATE fs_examples SET month = NULL")
+        conn.commit()
+    finally:
+        conn.close()
+    assert run(["examples"])[1] == "1 2.1 draft - S 1/300 A 1/1650 O 1/300\n"
+
+
+def test_examples_never_print_the_text(personal):
+    accept_example(
+        personal,
+        situation="A made-up situation phrase",
+        action="I wrote a unique sentence",
+        outcome="A made-up outcome phrase",
+    )
+    code, out, err = run(["examples"])
+    assert code == 0 and out == "1 2.1 draft 2026-11 S 26/300 A 25/1650 O 24/300\n"
+    assert err == ""
+
+
+def test_context_marks_draft_competencies(personal):
+    accept_example(personal, competency="2.2")
+    out = run(["context"])[1]
+    assert "[draft] 2.2 " in out and "[empty] 2.1 " in out
+
+
+def test_context_ready_wins_over_a_second_draft(personal):
+    accept_example(personal)
+    mark_ready(1)
+    accept_example(personal, month="2026-12")  # a second one for 2.1, still a draft
+    assert [line.split()[2] for line in run(["examples"])[1].splitlines()] == ["ready", "draft"]
+    out = run(["context"])[1]
+    assert "[ready] 2.1 " in out and "[draft] 2.1 " not in out
+
+
+@pytest.mark.parametrize("command", ["example-status", "example-edit"])
+def test_example_commands_exit_2_on_an_unknown_id(personal, command):
+    good = {"situation": "S", "action": "A", "outcome": "O"}
+    last = "ready" if command == "example-status" else write(personal, good, "e.json")
+    assert run([command, "999", last]) == (2, "", "No example with that id.\n")
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        ["a unique sentence"],
+        {"situation": "S", "action": "a unique sentence"},
+        {"situation": "S", "action": "A", "outcome": "O", "a unique sentence": "x"},
+    ],
+)
+def test_example_edit_needs_exactly_the_three_parts(personal, data):
+    accept_example(personal)
+    before = run(["examples"])[1]
+    code, out, err = run(["example-edit", "1", write(personal, data, "e.json")])
+    assert (code, out) == (2, "")
+    assert err == "The file needs exactly situation, action and outcome.\n"
+    assert run(["examples"])[1] == before
+
+
+def test_example_edit_over_the_limit_does_not_echo_the_text(personal):
+    accept_example(personal)
+    before = run(["examples"])[1]
+    long = "a unique sentence " * 100
+    data = {"situation": "S", "action": long, "outcome": "O"}
+    result = run(["example-edit", "1", write(personal, data, "e.json")])
+    assert result == (2, "", "action needs 1 to 1650 characters.\n")
+    assert run(["examples"])[1] == before

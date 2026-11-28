@@ -27,6 +27,9 @@ bullet {{text, skills, competencies}}, example {{competency, situation, action, 
 new_skill {{name, category 1-7, level 1-5, related, competencies}}, level_change {{skill, to,
 evidence}}, recommendation {{skill, kind task|course, title, provider, url or null, price,
 free}}, resume_change {{section, action add|replace|remove, item id or null, text}}.
+Every payload may include "source": the exact words from the notes it came from, at most 300
+characters. Copy them exactly; never invent a quote.
+A recommendation may include "hours": a number from 0.25 to 500.
 Use existing skill names exactly; add a new_skill before naming a new skill elsewhere."""
 
 _UNUSABLE = "The local model's answer couldn't be used. Nothing was saved."

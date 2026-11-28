@@ -5,7 +5,7 @@ import json
 import httpx
 import pytest
 
-from aicity.flight_local import OLLAMA_URL, analyse_local
+from aicity.flight_local import OLLAMA_URL, RULES, analyse_local
 from aicity.flight_proposals import FlightError
 
 GOOD = [
@@ -39,6 +39,15 @@ def test_a_good_answer_becomes_validated_proposals():
     assert body["model"] == "some-model:8b" and body["stream"] is False
     assert "Did things." in json.dumps(body) and "CONTEXT" in json.dumps(body)
     assert "Only what" in body["messages"][0]["content"]  # the rules go in the system prompt
+
+
+def test_rules_ask_for_source_and_hours():
+    rules = " ".join(RULES.split())
+    assert (
+        'Every payload may include "source": the exact words from the notes it came from, '
+        "at most 300 characters. Copy them exactly; never invent a quote."
+    ) in rules
+    assert 'A recommendation may include "hours": a number from 0.25 to 500.' in rules
 
 
 def test_an_object_wrapping_the_list_is_accepted():
