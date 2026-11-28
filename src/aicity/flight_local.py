@@ -28,7 +28,8 @@ new_skill {{name, category 1-7, level 1-5, related, competencies}}, level_change
 evidence}}, recommendation {{skill, kind task|course, title, provider, url or null, price,
 free}}, resume_change {{section, action add|replace|remove, item id or null, text}}.
 Every payload may include "source": the exact words from the notes it came from, at most 300
-characters. Copy them exactly; never invent a quote.
+characters. Copy them exactly; never invent a quote. Pick words with no names or
+identifiers; if none fit, leave source out. Never alter a quote to make it fit.
 A recommendation may include "hours": a number from 0.25 to 500.
 Leave source or hours out entirely when there is none; never send them as null or empty.
 Use existing skill names exactly; add a new_skill before naming a new skill elsewhere."""
@@ -57,7 +58,7 @@ def analyse_local(draft: str, context: str, model: str, client: httpx.Client) ->
     try:
         content = response.json()["message"]["content"]
         data = json.loads(content)
-    except (ValueError, KeyError, TypeError):
+    except (ValueError, KeyError, TypeError, RecursionError):  # RecursionError: too deep
         raise FlightError(_UNUSABLE) from None
     if isinstance(data, dict) and set(data) == {"proposals"}:
         data = data["proposals"]

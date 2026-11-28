@@ -45,7 +45,9 @@ def test_rules_ask_for_source_and_hours():
     rules = " ".join(RULES.split())
     assert (
         'Every payload may include "source": the exact words from the notes it came from, '
-        "at most 300 characters. Copy them exactly; never invent a quote."
+        "at most 300 characters. Copy them exactly; never invent a quote. "
+        "Pick words with no names or identifiers; if none fit, leave source out. "
+        "Never alter a quote to make it fit."
     ) in rules
     assert 'A recommendation may include "hours": a number from 0.25 to 500.' in rules
     assert (
@@ -64,6 +66,38 @@ def test_an_object_wrapping_the_list_is_accepted():
 def test_an_unusable_answer_saves_nothing(content):
     with pytest.raises(FlightError, match="couldn't be used. Nothing was saved."):
         analyse_local("x", "", "m", client_answering(content))
+
+
+UNUSABLE = "The local model's answer couldn't be used. Nothing was saved."
+
+
+def bullet_answer(text, *, ensure_ascii=True):
+    payload = {"text": text, "skills": [], "competencies": []}
+    return json.dumps([{"kind": "bullet", "payload": payload}], ensure_ascii=ensure_ascii)
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        "[" * 200_000,
+        '{"a":' * 200_000,
+        bullet_answer("a unique sentence \ud83d"),
+    ],
+    ids=["deep-list", "deep-object", "lone-surrogate"],
+)
+def test_deep_nesting_or_a_lone_surrogate_is_unusable(content):
+    with pytest.raises(FlightError) as err:
+        analyse_local("x", "", "m", client_answering(content))
+    assert str(err.value) == UNUSABLE
+
+
+@pytest.mark.parametrize("ensure_ascii", [True, False], ids=["escaped-pair", "raw"])
+def test_emoji_and_non_ascii_text_are_accepted(ensure_ascii):
+    text = "Caf\u00e9 \u2014 done \U0001f600"
+    content = bullet_answer(text, ensure_ascii=ensure_ascii)
+    assert ("\\ud83d\\ude00" in content) is ensure_ascii
+    [item] = analyse_local("x", "", "m", client_answering(content))
+    assert item["payload"]["text"] == text
 
 
 def test_ollama_not_running():

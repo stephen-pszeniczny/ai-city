@@ -15,6 +15,8 @@ owner's text). Kinds and their payloads:
 Every kind may also carry source (optional): the quote it came from, up to 300 characters.
 """
 
+import json
+
 from aicity.competencies import LIMITS, competency
 
 KINDS = ("bullet", "example", "new_skill", "level_change", "recommendation", "resume_change")
@@ -56,6 +58,7 @@ def validate_payload(kind: str, payload: object) -> dict:
         raise FlightError(f"kind must be one of: {', '.join(KINDS)}.")
     if not isinstance(payload, dict):
         raise FlightError("payload must be an object.")
+    _check_encodable(payload)  # first: later messages may repeat a field's name
     rest = dict(payload)
     quote = {}
     if "source" in rest:
@@ -161,6 +164,19 @@ _CHECKS = {
 
 
 # --- Helpers -------------------------------------------------------------------
+
+
+def _check_encodable(payload: dict) -> None:
+    """Every string in it, keys included and at any depth, must be savable as UTF-8."""
+    try:
+        json.dumps(payload, ensure_ascii=False).encode()
+    except UnicodeEncodeError:
+        # JSON can spell half of a surrogate pair ("\\ud800"), which isn't a character.
+        raise FlightError(
+            "payload has a broken character (half of an emoji or symbol pair)."
+        ) from None
+    except RecursionError:
+        raise FlightError("payload is nested too deeply.") from None
 
 
 def _fields(p: dict, wanted: set[str]) -> None:

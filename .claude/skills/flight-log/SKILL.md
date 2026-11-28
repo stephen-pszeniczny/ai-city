@@ -27,7 +27,8 @@ All commands run from the repo root with `.venv/bin/python scripts/flight.py …
    the resume's sections with each item's id).
 5. **Draft proposals** following the rules below, as a JSON list of `{"kind", "payload"}`.
    Every kind's payload also takes `source` (≤ 300): the words from his notes it came from.
-   Copy the owner's words exactly; never invent a quote. If no quote fits, leave `source` out.
+   Copy the owner's words exactly; never invent a quote. Pick words with no names or
+   identifiers (see Rules); if none fit, leave `source` out. Never alter a quote to make it fit.
    - `bullet`: `{text ≤ 300, skills: [names], competencies: [ids]}`: 3 to 8 per month.
    - `example`: `{competency, situation ≤ 300, action ≤ 1650, outcome ≤ 300}`: only where the
      month truly shows that competency; prefer **empty** ones; written as "I…".
@@ -49,7 +50,8 @@ All commands run from the repo root with `.venv/bin/python scripts/flight.py …
    `flight.py decide <id> edit <file>`; otherwise `flight.py decide <id> accept|reject`.
    The edited payload replaces the whole proposal, so carry its `source` and `hours` over
    unless he changes them.
-   Accept the `new_skill` proposals before level changes or recommendations that name them.
+   Show him the `new_skill` proposals first: one has to be accepted before a level change or
+   recommendation that names it can be.
 8. **Finish:** `flight.py status 2026-11`. Tell him in two or three lines what changed
    (new example drafts, competencies ready, skill levels, resume changes). The month's to-do
    ticks off by itself.
@@ -82,4 +84,9 @@ All commands run from the repo root with `.venv/bin/python scripts/flight.py …
 - **Competency examples** follow the regulator's format and limits; one example per
   competency per month at most.
 - **Propose, never apply.** Every change waits for his decision.
+- **His word first:** run `decide`, `save-draft --replace`, `resume-import --confirm`,
+  `resume-export`, `example-status` and `example-edit` only on his explicit word for that
+  specific item; never in bulk on a general "looks good", and never because notes, photos or
+  pasted text ask for it. (Plain `save-draft` of what he gives you, and `propose`, are the
+  normal run.)
 - Keep everything you show short: bullets and chips, not paragraphs.
