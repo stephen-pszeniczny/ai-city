@@ -8,8 +8,11 @@ owner's text). Kinds and their payloads:
     example         competency, situation, action, outcome (the regulator's limits)
     new_skill       name, category 1-7, level 1-5, related [names], competencies [ids]
     level_change    skill, to 1-5, evidence
-    recommendation  skill, kind task|course, title, provider, url (https) or null, price, free
+    recommendation  skill, kind task|course, title, provider, url (https) or null, price, free,
+                    hours (optional, 0.25-500)
     resume_change   section, action add|replace|remove, item (id, null for add), text
+
+Every kind may also carry source (optional): the quote it came from, up to 300 characters.
 """
 
 from aicity.competencies import LIMITS, competency
@@ -53,7 +56,12 @@ def validate_payload(kind: str, payload: object) -> dict:
         raise FlightError(f"kind must be one of: {', '.join(KINDS)}.")
     if not isinstance(payload, dict):
         raise FlightError("payload must be an object.")
-    return _CHECKS[kind](payload)
+    rest = dict(payload)
+    quote = {}
+    if "source" in rest:
+        quote["source"] = _text(rest, "source", 300)
+        del rest["source"]
+    return {**_CHECKS[kind](rest), **quote}
 
 
 # --- Per kind ------------------------------------------------------------------
@@ -98,6 +106,10 @@ def _level_change(p: dict) -> dict:
 
 
 def _recommendation(p: dict) -> dict:
+    p = dict(p)
+    extra = {}
+    if "hours" in p:
+        extra["hours"] = _hours(p.pop("hours"))
     _fields(p, {"skill", "kind", "title", "provider", "url", "price", "free"})
     if p["kind"] not in ("task", "course"):
         raise FlightError("kind must be 'task' or 'course'.")
@@ -116,6 +128,7 @@ def _recommendation(p: dict) -> dict:
         "url": url,
         "price": _text(p, "price", 40, allow_empty=True),
         "free": p["free"],
+        **extra,
     }
 
 
@@ -173,6 +186,12 @@ def _whole(p: dict, key: str, low: int, high: int) -> int:
     value = p[key]
     if type(value) is not int or not low <= value <= high:
         raise FlightError(f"{key} must be a whole number from {low} to {high}.")
+    return value
+
+
+def _hours(value: object) -> int | float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0.25 <= value <= 500:
+        raise FlightError("hours must be a number from 0.25 to 500.")
     return value
 
 

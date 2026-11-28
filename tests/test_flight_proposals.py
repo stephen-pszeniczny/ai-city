@@ -99,3 +99,39 @@ def test_bad_file_shapes(data):
 def test_empty_file_is_refused():
     with pytest.raises(FlightError, match="no proposals"):
         validate_proposals([])
+
+
+@pytest.mark.parametrize("kind", list(GOOD))
+def test_source_quote_is_optional_on_every_kind(kind):
+    with_source = {**GOOD[kind], "source": "  finished a statistics course  "}
+    assert validate_payload(kind, with_source)["source"] == "finished a statistics course"
+    assert "source" not in validate_payload(kind, GOOD[kind])
+
+
+@pytest.mark.parametrize("bad", ["", "   ", "x" * 301, 7, None])
+def test_bad_source_is_refused(bad):
+    with pytest.raises(FlightError, match="source"):
+        validate_payload("bullet", {**GOOD["bullet"], "source": bad})
+
+
+def test_recommendation_hours_are_optional():
+    good = GOOD["recommendation"]
+    assert validate_payload("recommendation", {**good, "hours": 6})["hours"] == 6
+    assert validate_payload("recommendation", {**good, "hours": 0.25})["hours"] == 0.25
+    assert "hours" not in validate_payload("recommendation", good)
+
+
+@pytest.mark.parametrize("bad", [0, 0.2, 501, True, "6", None])
+def test_bad_hours_are_refused(bad):
+    with pytest.raises(FlightError, match="hours"):
+        validate_payload("recommendation", {**GOOD["recommendation"], "hours": bad})
+
+
+def test_hours_only_on_recommendations():
+    with pytest.raises(FlightError, match="unknown field"):
+        validate_payload("bullet", {**GOOD["bullet"], "hours": 2})
+
+
+def test_an_older_file_without_source_or_hours_still_validates():
+    data = [{"kind": k, "payload": p} for k, p in GOOD.items()]
+    assert [i["payload"] for i in validate_proposals(data)] == list(GOOD.values())
