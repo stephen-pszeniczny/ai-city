@@ -5,16 +5,22 @@ proposals (checked by flight_proposals.py). Nothing is applied until the owner d
 accept applies the payload, edit applies his edited payload (checked again), reject
 applies nothing. A proposal can be decided once.
 
-Applying: bullet -> fs_bullets; example -> a ready competency example; new_skill -> a
-skill with its links (related skills that don't exist yet are skipped) and a first level
-event; level_change -> the skill's new level and an event; recommendation -> an open
-recommendation; resume_change -> applied to the master resume at once if it has been
-imported, otherwise when it is (flight_resume.py). A month with an applied resume
-change bumps the resume version.
+Applying: bullet -> fs_bullets; example -> a draft competency example (the owner marks
+it ready); new_skill -> a skill with its links (related skills that don't exist yet are
+skipped) and a first level event; level_change -> the skill's new level and an event;
+recommendation -> an open recommendation; resume_change -> applied to the master resume
+at once if it has been imported, otherwise when it is (flight_resume.py). A month with
+an applied resume change bumps the resume version.
+
+Only ready examples count towards coverage. Accepting never makes one ready, only
+set_example_status does, and editing an example's text leaves its status alone.
 
 A month is done when it has a decided proposal and none pending: its progress check is
-saved and its Mission Control to-do is completed, in the same transaction. Skill names
-match without regard to capitals. Stamps are UTC like 2026-11-29T15:00:00Z.
+saved and its Mission Control to-do is completed, in the same transaction. The check's
+"new" competencies are how far the ready total has risen since the last check made
+(whichever month that was), never below 0, so an example marked ready after its month
+closed counts in the next check. Skill names match without regard to capitals. Stamps
+are UTC like 2026-11-29T15:00:00Z.
 """
 
 import json
@@ -23,7 +29,7 @@ import sqlite3
 from collections.abc import Callable
 from datetime import UTC, date, datetime
 
-from aicity.competencies import COMPETENCIES
+from aicity.competencies import COMPETENCIES, LIMITS
 from aicity.db import with_transaction
 from aicity.flight_proposals import (
     FlightConflict,
@@ -194,11 +200,43 @@ class FlightStore:
 
     def recommendations(self) -> list[dict]:
         rows = self._conn.execute(
-            "SELECT r.id, s.name, r.kind, r.title, r.provider, r.url, r.price, r.free, r.status "
+            "SELECT r.id, s.name, r.kind, r.title, r.provider, r.url, r.price, r.free, r.status, "
+            "r.hours "
             "FROM fs_recommendations r JOIN fs_skills s ON s.id = r.skill_id ORDER BY r.id"
         ).fetchall()
-        keys = ("id", "skill", "kind", "title", "provider", "url", "price", "free", "status")
+        keys = (
+            "id",
+            "skill",
+            "kind",
+            "title",
+            "provider",
+            "url",
+            "price",
+            "free",
+            "status",
+            "hours",
+        )
         return [dict(zip(keys, r, strict=True)) for r in rows]
+
+    # --- Examples ---------------------------------------------------------------
+
+    def edit_example(self, example_id: int, situation: str, action: str, outcome: str) -> None:
+        """Replace an example's text. Its status stays as it was."""
+        parts = {"situation": situation, "action": action, "outcome": outcome}
+        texts = [_example_text(part, value) for part, value in parts.items()]
+        self._update_example(
+            "UPDATE fs_examples SET situation = ?, action = ?, outcome = ?, updated_at = ? "
+            "WHERE id = ?",
+            (*texts, self._stamp(), example_id),
+        )
+
+    def set_example_status(self, example_id: int, status: str) -> None:
+        if status not in ("draft", "ready"):
+            raise FlightError("An example is either draft or ready.")
+        self._update_example(
+            "UPDATE fs_examples SET status = ?, updated_at = ? WHERE id = ?",
+            (status, self._stamp(), example_id),
+        )
 
     # --- Study ------------------------------------------------------------------
 
@@ -262,7 +300,7 @@ class FlightStore:
     def _apply_example(self, month: str, pid: int, p: dict, stamp: str) -> None:
         self._conn.execute(
             "INSERT INTO fs_examples (competency_id, month, situation, action, outcome, status, "
-            "proposal_id, updated_at) VALUES (?, ?, ?, ?, ?, 'ready', ?, ?)",
+            "proposal_id, updated_at) VALUES (?, ?, ?, ?, ?, 'draft', ?, ?)",
             (p["competency"], month, p["situation"], p["action"], p["outcome"], pid, stamp),
         )
 
@@ -307,7 +345,7 @@ class FlightStore:
     def _apply_recommendation(self, month: str, pid: int, p: dict, stamp: str) -> None:
         self._conn.execute(
             "INSERT INTO fs_recommendations (skill_id, kind, title, provider, url, price, free, "
-            "status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'open', ?)",
+            "hours, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'open', ?)",
             (
                 self._skill_id(p["skill"]),
                 p["kind"],
@@ -316,6 +354,7 @@ class FlightStore:
                 p["url"],
                 p["price"],
                 int(p["free"]),
+                p.get("hours"),
                 stamp,
             ),
         )
@@ -334,12 +373,7 @@ class FlightStore:
         if status["status"] == "done" or status["pending"] or not status["decided"]:
             return
         ready, _total = self.coverage()
-        new = self._conn.execute(
-            "SELECT count(DISTINCT competency_id) FROM fs_examples e WHERE status = 'ready' "
-            "AND month = ? AND NOT EXISTS (SELECT 1 FROM fs_examples o WHERE o.status = 'ready' "
-            "AND o.competency_id = e.competency_id AND (o.month IS NULL OR o.month < ?))",
-            (month, month),
-        ).fetchone()[0]
+        new = max(0, ready - self._last_checked_ready())
         changes = [
             {"skill": r[0], "from": r[1], "to": r[2]}
             for r in self._conn.execute(
@@ -373,6 +407,14 @@ class FlightStore:
             if todo.status == "open":
                 self._tasks.complete(todo.id)
 
+    def _last_checked_ready(self) -> int:
+        """The ready total saved by the last check made (not the nearest earlier month)."""
+        # Stamps are to the second; rowid settles a tie (these rows are never deleted).
+        row = self._conn.execute(
+            "SELECT competencies_ready FROM fs_progress ORDER BY made_at DESC, rowid DESC LIMIT 1"
+        ).fetchone()
+        return 0 if row is None else row[0]
+
     def _ensure_open_month(self, month: str) -> None:
         row = self._conn.execute(
             "SELECT status FROM fs_months WHERE month = ?", (month,)
@@ -397,6 +439,13 @@ class FlightStore:
             raise FlightError("No skill by that name yet; accept its new skill proposal first.")
         return found
 
+    def _update_example(self, sql: str, params: tuple) -> None:
+        changed = with_transaction(
+            self._conn, lambda: self._conn.execute(sql, params).rowcount, immediate=True
+        )
+        if not changed:
+            raise FlightNotFound("No example with that id.")
+
     def _write(self, sql: str, params: tuple) -> None:
         with_transaction(self._conn, lambda: self._conn.execute(sql, params), immediate=True)
 
@@ -415,6 +464,15 @@ _APPLY = {
     "recommendation": FlightStore._apply_recommendation,
     "resume_change": FlightStore._apply_resume_change,
 }
+
+
+def _example_text(part: str, value: str) -> str:
+    if not isinstance(value, str):
+        raise FlightError(f"{part} must be text.")
+    value = value.strip()
+    if not 1 <= len(value) <= LIMITS[part]:
+        raise FlightError(f"{part} needs 1 to {LIMITS[part]} characters.")
+    return value
 
 
 def _check_month(month: str) -> None:

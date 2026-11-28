@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Flight School apps: drafts</title>
+<style>
+  :root { --bg:#05070c; --glass:rgba(120,140,180,0.12); --glass2:rgba(140,160,200,0.2); --line:rgba(255,255,255,0.10);
+    --text:#e9eef8; --muted:#8d97ab; --accent:#3d6df2; --good:#34c759; --warn:#ffb340;
+    --tech:#2fa8ff; --comm:#19f0d2; --proj:#ffc21a; --team:#9d5cff; --prof:#ff5a3c; --soc:#4cc93a; --learn:#e23cf2; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:#020306; color:var(--text); font-family:-apple-system, system-ui, "SF Pro Text", sans-serif;
+    -webkit-font-smoothing:antialiased; padding:28px 28px 60px; }
+  h1 { font-size:18px; font-weight:600; margin:0 0 4px; } .sub { color:var(--muted); font-size:12.5px; margin:0 0 22px; }
+  .pick { display:grid; grid-template-columns:1fr 1fr; gap:22px; }
+  .opt { border:1px solid var(--line); border-radius:18px; padding:14px; cursor:pointer; transition:border-color 150ms, box-shadow 150ms; }
+  .opt.selected { border-color:rgba(120,160,255,0.7); box-shadow:0 0 0 1px rgba(120,160,255,0.4), 0 10px 40px rgba(61,109,242,0.18); }
+  .optHead { display:flex; align-items:baseline; gap:10px; margin:0 4px 12px; }
+  .optHead b { font-size:14px; } .optHead span { font-size:12px; color:var(--muted); }
+  .letter { width:22px; height:22px; border-radius:7px; display:grid; place-items:center; font-size:12px; font-weight:700; background:var(--glass2); }
+
+  /* the computer window */
+  .win { display:flex; height:560px; border-radius:14px; overflow:hidden; border:1px solid rgba(255,255,255,0.08);
+    background:radial-gradient(ellipse 70% 50% at 65% 30%, #1d2b5555 0%, transparent 70%), linear-gradient(160deg,#0d1528 0%,#05070c 70%); }
+  .apps { width:118px; flex:none; padding:10px 8px; display:flex; flex-direction:column; gap:5px; background:rgba(14,18,28,0.7); border-right:1px solid var(--line); }
+  .app { font-size:11px; padding:7px 8px; border-radius:9px; color:#b9c1d0; }
+  .app.on { color:#fff; background:linear-gradient(135deg, rgba(61,109,242,0.38), rgba(61,109,242,0.12)); border:1px solid rgba(120,160,255,0.45); }
+  .main { flex:1; padding:14px; display:flex; flex-direction:column; gap:10px; min-width:0; }
+  .top { display:flex; align-items:center; gap:8px; }
+  .top h2 { font-size:14px; font-weight:600; margin:0 auto 0 0; }
+  .chip { display:inline-flex; align-items:center; gap:5px; padding:4px 9px; border-radius:999px; font-size:10.5px;
+    background:var(--glass); border:1px solid var(--line); color:#d6dcea; white-space:nowrap; }
+  .chip i { width:6px; height:6px; border-radius:50%; display:inline-block; }
+  .bar { height:6px; border-radius:3px; background:rgba(255,255,255,0.08); overflow:hidden; }
+  .bar > div { height:100%; background:var(--accent); border-radius:3px; }
+  .card { border-radius:14px; background:var(--glass); border:1px solid var(--line); backdrop-filter:blur(18px); }
+  .btn { font-size:11.5px; padding:7px 12px; border-radius:10px; border:1px solid var(--line); background:var(--glass); color:var(--text); text-align:center; }
+  .btn.pri { background:linear-gradient(135deg, rgba(61,109,242,0.55), rgba(61,109,242,0.22)); border-color:rgba(120,160,255,0.55); }
+  .btn.good { background:rgba(52,199,89,0.18); border-color:rgba(52,199,89,0.45); }
+  .kbd { font-size:9.5px; color:var(--muted); border:1px solid var(--line); border-radius:4px; padding:0 4px; margin-left:5px; }
+  .muted { color:var(--muted); }
+
+  /* A: one at a time */
+  .stack { position:relative; flex:1; display:flex; align-items:center; justify-content:center; }
+  .ghost { position:absolute; width:86%; height:240px; border-radius:16px; border:1px solid var(--line); background:rgba(120,140,180,0.06); }
+  .focus { position:relative; width:90%; padding:18px; border-radius:16px; background:rgba(22,30,50,0.72);
+    border:1px solid rgba(255,255,255,0.14); box-shadow:0 20px 50px rgba(0,0,0,0.5); }
+  .kind { display:flex; align-items:center; gap:8px; margin-bottom:12px; }
+  .kind .k { font-size:11px; color:var(--muted); }
+  .big { font-size:16px; line-height:1.35; font-weight:500; margin:0 0 14px; }
+  .src { display:flex; gap:8px; align-items:flex-start; padding:9px 10px; border-radius:10px; background:rgba(0,0,0,0.25); border:1px solid rgba(255,255,255,0.06); font-size:11px; color:#aab3c5; margin-bottom:14px; }
+  .src b { color:#cfd6e4; font-weight:500; }
+  .acts { display:grid; grid-template-columns:1fr 1fr 1fr; gap:8px; }
+
+  /* B: grouped list */
+  .groups { flex:1; overflow:hidden; display:flex; flex-direction:column; gap:8px; }
+  .grp { padding:10px 12px; }
+  .grpH { display:flex; align-items:center; gap:8px; margin-bottom:6px; }
+  .grpH b { font-size:12px; font-weight:600; } .grpH .n { font-size:10.5px; color:var(--muted); margin-right:auto; }
+  .item { display:flex; align-items:center; gap:8px; padding:6px 0; border-top:1px solid rgba(255,255,255,0.05); font-size:11.5px; }
+  .item .t { flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .tick { width:16px; height:16px; border-radius:5px; border:1px solid rgba(255,255,255,0.25); flex:none; display:grid; place-items:center; font-size:10px; }
+  .tick.on { background:var(--good); border-color:var(--good); color:#04110a; font-weight:800; }
+  .mini { font-size:10px; color:var(--muted); padding:2px 7px; border-radius:6px; border:1px solid var(--line); }
+  .collapsed { display:flex; align-items:center; gap:8px; padding:9px 12px; font-size:12px; }
+</style>
+</head><body>
+<style>
+  .grid4 { display:grid; grid-template-columns:1fr 1fr; gap:22px; }
+  .panel { border:1px solid var(--line); border-radius:18px; padding:14px; }
+  .panel .optHead { margin-bottom:10px; }
+  .win { height:430px; }
+  .row2 { display:flex; align-items:center; gap:8px; font-size:11.5px; padding:6px 0; border-top:1px solid rgba(255,255,255,0.05); }
+  .dots { display:flex; gap:4px; flex-wrap:wrap; }
+  .dot { width:14px; height:14px; border-radius:50%; border:1.5px dashed #5a6376; }
+  .dot.on { border:none; background:var(--c); box-shadow:0 0 8px var(--c); }
+  .dot.draft { border:1.5px solid var(--c); background:transparent; }
+  .lim { height:4px; border-radius:2px; background:rgba(255,255,255,0.08); flex:1; overflow:hidden; } .lim>div { height:100%; border-radius:2px; }
+  .tl { display:flex; align-items:flex-end; gap:10px; height:150px; padding:0 4px; }
+  .col { flex:1; display:flex; flex-direction:column; align-items:center; gap:4px; }
+  .seg { width:100%; border-radius:4px; }
+  .mo { font-size:10px; color:var(--muted); }
+  textarea { width:100%; height:150px; resize:none; border-radius:12px; border:1px solid var(--line); background:rgba(0,0,0,0.3); color:var(--text);
+    font:12px/1.5 -apple-system, system-ui, sans-serif; padding:10px; }
+  .wk { display:flex; gap:6px; align-items:flex-end; height:90px; }
+  .wk div { flex:1; border-radius:4px 4px 2px 2px; background:linear-gradient(180deg, rgba(61,109,242,0.9), rgba(61,109,242,0.35)); }
+  .sec { display:flex; align-items:center; gap:8px; padding:8px 10px; border-radius:10px; background:var(--glass); border:1px solid var(--line); font-size:11.5px; }
+  .diff { font-size:11px; padding:7px 10px; border-radius:9px; border-left:2px solid var(--good); background:rgba(52,199,89,0.08); }
+</style>
+<h1>The other Flight School apps: first drafts</h1>
+<p class="sub">Made-up data, in the computer's design kit. Correct anything; nothing here is decided yet.</p>
+<div class="grid4">
+
+  <!-- Write-up -->
+  <div class="panel">
+    <div class="optHead"><div class="letter">1</div><b>Monthly log: write-up</b><span>Before the review (A). Rules as chips, draft saves itself.</span></div>
+    <div class="win"><div class="apps"><div class="app">Skills</div><div class="app on">Monthly log</div><div class="app">Competencies</div><div class="app">Archive</div><div class="app">Resume</div><div class="app">Study</div></div>
+      <div class="main">
+        <div class="top"><h2>November</h2><span class="chip">Draft · saved 2 min ago</span></div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap">
+          <span class="chip">General level only</span><span class="chip">No names</span><span class="chip">No documents or IDs</span><span class="chip">No meeting details</span><span class="chip">Side work: no project names</span>
+        </div>
+        <textarea>- finished a statistics course and used it on a practice dataset
+- wrote rubrics for an AI coding project, 14 h
+- presented a short demo to a study group</textarea>
+        <div style="display:flex;gap:8px;align-items:center">
+          <span class="chip">⌘ Paste iPad notes</span><span class="muted" style="font-size:11px;margin-right:auto">Photos: show them to Opus in Claude Code</span>
+          <div class="btn pri">Ready for analysis</div>
+        </div>
+        <div class="card" style="padding:9px 12px;font-size:11.5px;display:flex;gap:8px;align-items:center">
+          <span class="chip">Next step</span>Run <b>/flight-log</b> in Claude Code
+        </div>
+      </div></div>
+  </div>
+
+  <!-- Competencies -->
+  <div class="panel">
+    <div class="optHead"><div class="letter">2</div><b>Competencies</b><span>34 dots in 7 rows. Click a row to see its examples.</span></div>
+    <div class="win"><div class="apps"><div class="app">Skills</div><div class="app">Monthly log</div><div class="app on">Competencies</div><div class="app">Archive</div><div class="app">Resume</div><div class="app">Study</div></div>
+      <div class="main">
+        <div class="top"><h2>12 / 34 ready</h2><span class="chip">3 drafts</span></div>
+        <div class="bar"><div style="width:35%"></div></div>
+        <div>
+          <div class="row2"><span style="width:150px">Technical</span><div class="dots" style="--c:var(--tech)"><i class="dot on"></i><i class="dot on"></i><i class="dot on"></i><i class="dot on"></i><i class="dot on"></i><i class="dot on"></i><i class="dot draft"></i><i class="dot"></i></div></div>
+          <div class="row2"><span style="width:150px">Communication</span><div class="dots" style="--c:var(--comm)"><i class="dot on"></i><i class="dot on"></i><i class="dot"></i><i class="dot"></i><i class="dot"></i></div></div>
+          <div class="row2"><span style="width:150px">Project &amp; financial</span><div class="dots" style="--c:var(--proj)"><i class="dot on"></i><i class="dot"></i><i class="dot"></i><i class="dot"></i><i class="dot"></i><i class="dot"></i></div></div>
+          <div class="row2"><span style="width:150px">Team</span><div class="dots" style="--c:var(--team)"><i class="dot on"></i><i class="dot draft"></i><i class="dot"></i><i class="dot"></i></div></div>
+          <div class="row2"><span style="width:150px">Professional</span><div class="dots" style="--c:var(--prof)"><i class="dot on"></i><i class="dot"></i><i class="dot"></i><i class="dot"></i></div></div>
+          <div class="row2"><span style="width:150px">Social &amp; economic</span><div class="dots" style="--c:var(--soc)"><i class="dot draft"></i><i class="dot"></i><i class="dot"></i><i class="dot"></i></div></div>
+          <div class="row2"><span style="width:150px">Continuing learning</span><div class="dots" style="--c:var(--learn)"><i class="dot on"></i><i class="dot"></i><i class="dot"></i></div></div>
+        </div>
+        <div class="card" style="padding:10px 12px">
+          <div style="font-size:11.5px;margin-bottom:8px"><b style="font-weight:600">1.3 Example</b> <span class="muted">· draft · from October</span></div>
+          <div class="row2" style="border:none"><span style="width:70px" class="muted">Situation</span><div class="lim"><div style="width:62%;background:var(--tech)"></div></div><span class="muted" style="font-size:10px">310/500</span></div>
+          <div class="row2" style="border:none"><span style="width:70px" class="muted">Action</span><div class="lim"><div style="width:88%;background:var(--warn)"></div></div><span class="muted" style="font-size:10px">880/1000</span></div>
+          <div class="row2" style="border:none"><span style="width:70px" class="muted">Outcome</span><div class="lim"><div style="width:40%;background:var(--tech)"></div></div><span class="muted" style="font-size:10px">200/500</span></div>
+          <div style="display:flex;gap:6px;margin-top:6px"><div class="btn" style="flex:1">Open to edit</div><div class="btn good" style="flex:1">Mark ready</div></div>
+        </div>
+      </div></div>
+  </div>
+
+  <!-- Archive -->
+  <div class="panel">
+    <div class="optHead"><div class="letter">3</div><b>Archive</b><span>The growth timeline: a column per month. Click one to reopen it.</span></div>
+    <div class="win"><div class="apps"><div class="app">Skills</div><div class="app">Monthly log</div><div class="app">Competencies</div><div class="app on">Archive</div><div class="app">Resume</div><div class="app">Study</div></div>
+      <div class="main">
+        <div class="top"><h2>7 months logged</h2><span class="chip"><i style="background:#3d6df2"></i>Competencies ready</span><span class="chip"><i style="background:#34c759"></i>Levels gained</span></div>
+        <div class="card" style="padding:14px 10px 8px">
+          <div class="tl">
+            <div class="col"><div class="seg" style="height:12px;background:#34c759aa"></div><div class="seg" style="height:20px;background:#3d6df2"></div><span class="mo">May</span></div>
+            <div class="col"><div class="seg" style="height:8px;background:#34c759aa"></div><div class="seg" style="height:30px;background:#3d6df2"></div><span class="mo">Jun</span></div>
+            <div class="col"><div class="seg" style="height:16px;background:#34c759aa"></div><div class="seg" style="height:38px;background:#3d6df2"></div><span class="mo">Jul</span></div>
+            <div class="col"><div class="seg" style="height:4px;background:#34c759aa"></div><div class="seg" style="height:44px;background:#3d6df2"></div><span class="mo">Aug</span></div>
+            <div class="col"><div class="seg" style="height:12px;background:#34c759aa"></div><div class="seg" style="height:62px;background:#3d6df2"></div><span class="mo">Sep</span></div>
+            <div class="col"><div class="seg" style="height:20px;background:#34c759aa"></div><div class="seg" style="height:74px;background:#3d6df2"></div><span class="mo">Oct</span></div>
+            <div class="col" style="outline:1px solid rgba(120,160,255,0.5);outline-offset:4px;border-radius:6px"><div class="seg" style="height:12px;background:#34c759"></div><div class="seg" style="height:90px;background:#5d8bff;box-shadow:0 0 12px rgba(93,139,255,0.6)"></div><span class="mo" style="color:#fff">Nov</span></div>
+          </div>
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap">
+          <span class="chip">November</span><span class="chip" style="border-color:rgba(52,199,89,0.4)">+2 ready</span><span class="chip">3 levels up</span><span class="chip">6 bullets</span><span class="chip">2 h 10 study</span><span class="chip">Resume v5</span>
+        </div>
+        <div class="card" style="padding:8px 12px">
+          <div class="row2" style="border:none">• Applied statistics to a practice dataset</div>
+          <div class="row2">• Wrote evaluation rubrics for an AI coding project</div>
+          <div class="row2 muted">+ 4 more bullets · 1 example</div>
+        </div>
+      </div></div>
+  </div>
+
+  <!-- Resume -->
+  <div class="panel">
+    <div class="optHead"><div class="letter">4</div><b>Resume</b><span>Sections as cards, what changed this version, one export button.</span></div>
+    <div class="win"><div class="apps"><div class="app">Skills</div><div class="app">Monthly log</div><div class="app">Competencies</div><div class="app">Archive</div><div class="app on">Resume</div><div class="app">Study</div></div>
+      <div class="main">
+        <div class="top"><h2>v5 · Nov 2026</h2><span class="chip">5 versions</span><div class="btn pri" style="padding:5px 10px">Export Word file</div></div>
+        <div style="display:flex;flex-direction:column;gap:6px">
+          <div class="sec"><b style="font-weight:600;margin-right:auto">Experience</b><span class="chip">4 roles</span><span class="chip" style="border-color:rgba(52,199,89,0.4)">+2 this version</span></div>
+          <div class="sec"><b style="font-weight:600;margin-right:auto">Skills</b><span class="chip">18 items</span><span class="chip" style="border-color:rgba(52,199,89,0.4)">+1</span></div>
+          <div class="sec"><b style="font-weight:600;margin-right:auto">Education</b><span class="chip">2</span></div>
+          <div class="sec"><b style="font-weight:600;margin-right:auto">Certifications</b><span class="chip">1</span></div>
+        </div>
+        <div class="muted" style="font-size:11px">Changed in v5</div>
+        <div class="diff">+ Wrote evaluation rubrics for AI coding projects</div>
+        <div class="diff">+ Applied statistics to a practice dataset</div>
+        <div class="diff">+ Skills: Rubric writing</div>
+        <div style="display:flex;gap:6px;margin-top:auto"><span class="chip">Platforms to update: 2</span><span class="chip">Platform A · Platform B</span></div>
+      </div></div>
+  </div>
+
+  <!-- Study -->
+  <div class="panel">
+    <div class="optHead"><div class="letter">5</div><b>Study</b><span>Weeks as bars, log minutes, recommendations to send to to-dos.</span></div>
+    <div class="win"><div class="apps"><div class="app">Skills</div><div class="app">Monthly log</div><div class="app">Competencies</div><div class="app">Archive</div><div class="app">Resume</div><div class="app on">Study</div></div>
+      <div class="main">
+        <div class="top"><h2>2 h 10 this month</h2><span class="chip">Weekly target: none</span><span class="chip">Change</span></div>
+        <div class="card" style="padding:12px">
+          <div class="wk"><div style="height:20%"></div><div style="height:0%"></div><div style="height:55%"></div><div style="height:35%"></div><div style="height:8%;opacity:.5"></div></div>
+          <div style="display:flex;justify-content:space-between;margin-top:5px"><span class="mo">Nov 3</span><span class="mo">Nov 10</span><span class="mo">Nov 17</span><span class="mo">Nov 24</span><span class="mo">This week</span></div>
+        </div>
+        <div style="display:flex;gap:6px;align-items:center"><span class="chip">+ 15 min</span><span class="chip">+ 30 min</span><span class="chip">+ 1 h</span><span class="chip">Skill: Cost estimating ▾</span></div>
+        <div class="muted" style="font-size:11px">Recommended</div>
+        <div class="sec"><span class="chip"><i style="background:var(--proj)"></i>Cost estimating</span><span style="margin-right:auto">Intro course</span><span class="chip">Free · 6 h</span><span class="mini">→ To-dos</span></div>
+        <div class="sec"><span class="chip"><i style="background:var(--comm)"></i>Presenting</span><span style="margin-right:auto">Practice talk</span><span class="chip">Task</span><span class="mini">→ To-dos</span></div>
+        <div class="sec"><span class="chip"><i style="background:var(--prof)"></i>Ethics</span><span style="margin-right:auto">Law &amp; ethics prep</span><span class="chip">$ · 20 h</span><span class="mini">→ To-dos</span></div>
+      </div></div>
+  </div>
+
+  <!-- Belt & check-in -->
+  <div class="panel">
+    <div class="optHead"><div class="letter">6</div><b>Outside the computer</b><span>Belt badge and the Sunday check-in chip.</span></div>
+    <div style="display:flex;flex-direction:column;gap:14px;padding:10px">
+      <div class="card" style="padding:14px;display:flex;gap:12px;align-items:center"><span class="chip" style="background:rgba(255,179,64,0.18);border-color:rgba(255,179,64,0.5)">Log due</span><span class="muted" style="font-size:12px">Flight School's belt badge, only when last month isn't done. Count-style, no details.</span></div>
+      <div class="card" style="padding:14px"><div style="font-size:12px;margin-bottom:8px">Sunday check-in · events</div><div style="display:flex;gap:6px;flex-wrap:wrap"><span class="chip">Event A</span><span class="chip">Event B</span><span class="chip">Event C</span><span class="chip" style="border-color:rgba(226,60,242,0.55)"><i style="background:var(--learn)"></i>+ Study</span></div><div class="muted" style="font-size:11px;margin-top:8px">Added only when tapped. Never placed for you.</div></div>
+      <div class="card" style="padding:14px;display:flex;gap:12px;align-items:center"><span class="chip">🔒 Touch ID</span><span class="muted" style="font-size:12px">Once per app session in Personal mode, like the Vault.</span></div>
+    </div>
+  </div>
+</div>
+</body></html>

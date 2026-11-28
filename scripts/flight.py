@@ -7,8 +7,14 @@
     flight.py decide ID accept|reject          decide one proposal
     flight.py decide ID edit FILE              accept it with your edited payload (JSON file)
     flight.py status [YYYY-MM]                 the month's status and competency coverage
-    flight.py context                          existing skills, the 34 competencies (ready or
-                                               empty), open recommendations and the resume
+    flight.py context                          existing skills, the 34 competencies (ready,
+                                               draft or empty), open recommendations and
+                                               the resume
+    flight.py examples                         one line per example: id, competency, status,
+                                               month and text lengths (never the text)
+    flight.py example-edit ID FILE             replace an example's text (JSON file with
+                                               situation, action and outcome)
+    flight.py example-status ID draft|ready    mark an example (only ready ones count)
     flight.py resume-import PATH [--confirm]   preview a Word resume; --confirm saves it (once)
     flight.py resume-export PATH               write the current resume as a Word file
     flight.py analyse YYYY-MM                  run the local model (when [career] ai = "local")
@@ -30,7 +36,7 @@ sys.path.insert(0, str(REPO_ROOT / "src"))
 
 import httpx
 
-from aicity.competencies import CATEGORIES, COMPETENCIES
+from aicity.competencies import CATEGORIES, COMPETENCIES, LIMITS
 from aicity.db import DbKind, db_path, open_database
 from aicity.flight_local import analyse_local
 from aicity.flight_proposals import validate_proposals
@@ -137,10 +143,12 @@ def _context_text(store: FlightStore) -> str:
     lines += [
         f"- {s['name']} (category {s['category']}, level {s['level']})" for s in store.skills()
     ]
-    ready = {e["competency_id"] for e in store.examples() if e["status"] == "ready"}
+    examples = store.examples()
+    ready = {e["competency_id"] for e in examples if e["status"] == "ready"}
+    started = {e["competency_id"] for e in examples}
     lines.append("COMPETENCIES")
     for c in COMPETENCIES:
-        mark = "ready" if c.id in ready else "empty"
+        mark = "ready" if c.id in ready else "draft" if c.id in started else "empty"
         lines.append(f"[{mark}] {c.id} {CATEGORIES[c.category]}: {c.name}")
     lines.append("OPEN RECOMMENDATIONS")
     lines += [
@@ -151,6 +159,28 @@ def _context_text(store: FlightStore) -> str:
         lines.append(f"## {s['title']}")
         lines += [f"{item['id']}: {item['text']}" for item in s["items"]]
     return "\n".join(lines)
+
+
+def _examples(store: FlightStore, args, stdin, stdout) -> None:
+    for e in store.examples():
+        sizes = " ".join(
+            f"{part[0].upper()} {len(e[part])}/{limit}" for part, limit in LIMITS.items()
+        )
+        month = e["month"] or "-"
+        print(f"{e['id']} {e['competency_id']} {e['status']} {month} {sizes}", file=stdout)
+
+
+def _example_edit(store: FlightStore, args, stdin, stdout) -> None:
+    data = _read_json(args.file)
+    if not isinstance(data, dict) or set(data) != set(LIMITS):
+        raise _Stop("The file needs exactly situation, action and outcome.")
+    store.edit_example(args.id, **data)
+    print(f"Example {args.id}: edited.", file=stdout)
+
+
+def _example_status(store: FlightStore, args, stdin, stdout) -> None:
+    store.set_example_status(args.id, args.status)
+    print(f"Example {args.id}: {args.status}.", file=stdout)
 
 
 def _analyse(store: FlightStore, args, stdin, stdout) -> None:
@@ -195,11 +225,16 @@ def _resume_export(store: FlightStore, args, stdin, stdout) -> None:
 
 def _read_json(file: str):
     try:
-        return json.loads(Path(file).read_text())
+        data = json.loads(Path(file).read_text())
+        # JSON can spell half of a surrogate pair ("\\ud800"), which can't be saved as text.
+        json.dumps(data, ensure_ascii=False).encode()
     except OSError:
         raise _Stop("That file couldn't be read.") from None
-    except ValueError:
+    except UnicodeEncodeError:
+        raise _Stop("That file has a broken character (half of an emoji or symbol pair).") from None
+    except (ValueError, RecursionError):  # RecursionError: nested too deeply
         raise _Stop("That file isn't valid JSON.") from None
+    return data
 
 
 def _stale_days() -> int:
@@ -243,6 +278,19 @@ def _parser() -> argparse.ArgumentParser:
 
     s = sub.add_parser("context")
     s.set_defaults(run=_context)
+
+    s = sub.add_parser("examples")
+    s.set_defaults(run=_examples)
+
+    s = sub.add_parser("example-edit")
+    s.add_argument("id", type=int)
+    s.add_argument("file")
+    s.set_defaults(run=_example_edit)
+
+    s = sub.add_parser("example-status")
+    s.add_argument("id", type=int)
+    s.add_argument("status", choices=["draft", "ready"])
+    s.set_defaults(run=_example_status)
 
     s = sub.add_parser("resume-import")
     s.add_argument("path")

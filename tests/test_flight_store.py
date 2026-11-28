@@ -3,10 +3,12 @@
 Every log, skill and example here is made up.
 """
 
-from datetime import UTC, datetime
+import re
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from aicity.competencies import LIMITS
 from aicity.db import DbKind, open_database
 from aicity.flight_store import FlightConflict, FlightError, FlightNotFound, FlightStore
 from aicity.tasks import TaskStore
@@ -108,7 +110,7 @@ def test_accept_applies_each_kind(store, conn):
     [skill] = store.skills()
     assert (skill["name"], skill["level"], skill["category"]) == ("Design review", 3, 1)
     assert conn.execute("SELECT text FROM fs_bullets").fetchone()[0].startswith("Reviewed")
-    assert [(e["competency_id"], e["status"]) for e in store.examples()] == [("2.2", "ready")]
+    assert [(e["competency_id"], e["status"]) for e in store.examples()] == [("2.2", "draft")]
     assert conn.execute("SELECT count(*) FROM fs_level_events").fetchone()[0] == 2
     assert conn.execute("SELECT status FROM fs_recommendations").fetchone()[0] == "open"
 
@@ -212,6 +214,9 @@ def test_month_done_saves_progress_and_completes_the_todo(store, tasks, conn):
     for pid in ids[:-1]:
         store.decide(pid, "accept")
     assert store.month_status("2026-11")["status"] == "proposed"
+    # Marked ready before the last decision, so the month's progress check counts it.
+    [ex] = store.examples()
+    store.set_example_status(ex["id"], "ready")
     store.decide(ids[-1], "accept")
     assert store.month_status("2026-11")["status"] == "done"
     row = conn.execute(
@@ -230,6 +235,185 @@ def test_all_rejected_still_finishes_the_month(store):
     assert store.month_status("2026-11")["status"] == "done"
 
 
+# --- Examples: drafts until the owner marks them ready -----------------------------
+
+
+def accepted_example(store):
+    [pid] = propose(store, EXAMPLE)
+    store.decide(pid, "accept")
+    [ex] = store.examples()
+    return ex
+
+
+def test_an_accepted_example_is_a_draft_and_doesnt_count(store):
+    accepted_example(store)
+    assert [e["status"] for e in store.examples()] == ["draft"]
+    assert store.coverage() == (0, 34)
+
+
+def test_an_edited_then_accepted_example_is_a_draft(store):
+    [pid] = propose(store, EXAMPLE)
+    store.decide(pid, "edit", {**EXAMPLE["payload"], "outcome": "Better outcome"})
+    assert [e["status"] for e in store.examples()] == ["draft"]
+
+
+def test_marking_an_example_ready_counts_it(store):
+    ex = accepted_example(store)
+    store.set_example_status(ex["id"], "ready")
+    assert store.coverage() == (1, 34)
+    store.set_example_status(ex["id"], "draft")
+    assert store.coverage() == (0, 34)
+
+
+@pytest.mark.parametrize("status", ["draft", "ready"])
+def test_editing_keeps_the_status(store, status):
+    ex = accepted_example(store)
+    store.set_example_status(ex["id"], status)
+    store.edit_example(ex["id"], " New S ", "I did more\n", "\tBetter O")
+    [after] = store.examples()
+    assert (after["situation"], after["action"], after["outcome"], after["status"]) == (
+        "New S",
+        "I did more",
+        "Better O",
+        status,
+    )
+
+
+@pytest.mark.parametrize("part", ["situation", "action", "outcome"])
+def test_edit_limits(store, part):
+    ex = accepted_example(store)
+    parts = {"situation": "S", "action": "I", "outcome": "O"}
+    limit = LIMITS[part]
+    message = re.escape(f"{part} needs 1 to {limit} characters.")
+    for bad in ("x" * (limit + 1), " "):
+        with pytest.raises(FlightError, match=message):
+            store.edit_example(ex["id"], **{**parts, part: bad})
+    with pytest.raises(FlightError, match=re.escape(f"{part} must be text.")):
+        store.edit_example(ex["id"], **{**parts, part: None})
+    assert store.examples() == [ex]  # a refused edit changes nothing
+    store.edit_example(ex["id"], **{**parts, part: f" {'x' * limit} "})
+    assert store.examples()[0][part] == "x" * limit
+
+
+def test_unknown_example_status_is_refused(store):
+    ex = accepted_example(store)
+    with pytest.raises(FlightError, match=re.escape("An example is either draft or ready.")):
+        store.set_example_status(ex["id"], "done")
+    assert store.examples() == [ex]
+
+
+def test_unknown_example(store):
+    message = re.escape("No example with that id.")
+    with pytest.raises(FlightNotFound, match=message):
+        store.edit_example(999, "S", "I", "O")
+    with pytest.raises(FlightNotFound, match=message):
+        store.set_example_status(999, "ready")
+
+
+@pytest.mark.parametrize("change", ["edit", "status"])
+def test_changing_an_example_stamps_it(store, conn, tasks, change):
+    ex = accepted_example(store)
+    later = FlightStore(conn, tasks, clock=lambda: datetime(2026, 12, 5, 9, 30, tzinfo=UTC))
+    if change == "edit":
+        later.edit_example(ex["id"], "S", "I", "O")
+    else:
+        later.set_example_status(ex["id"], "ready")
+    stamp = conn.execute("SELECT updated_at FROM fs_examples").fetchone()[0]
+    assert stamp == "2026-12-05T09:30:00Z"
+
+
+# --- The progress check's "+N": new since the last check made ----------------------
+
+
+def log_month(store, month, competency="2.2"):
+    """Accept one example, which closes the month. Returns the new (draft) example's id."""
+    payload = {**EXAMPLE["payload"], "competency": competency}
+    [pid] = propose(store, {"kind": "example", "payload": payload}, month=month)
+    store.decide(pid, "accept")
+    assert store.month_status(month)["status"] == "done"
+    return store.examples()[-1]["id"]
+
+
+def check_of(conn, month):
+    """(competencies_ready, competencies_new) saved for that month."""
+    return conn.execute(
+        "SELECT competencies_ready, competencies_new FROM fs_progress WHERE month = ?", (month,)
+    ).fetchone()
+
+
+def test_first_check_with_only_drafts_has_nothing_ready_or_new(store, conn):
+    log_month(store, "2026-11")
+    assert check_of(conn, "2026-11") == (0, 0)
+
+
+def test_first_check_with_one_ready_counts_it_as_new(store, conn):
+    [example, other] = propose(store, EXAMPLE, BULLET)
+    store.decide(example, "accept")
+    store.set_example_status(store.examples()[0]["id"], "ready")
+    store.decide(other, "reject")
+    assert check_of(conn, "2026-11") == (1, 1)
+
+
+def test_ready_after_a_month_closes_counts_in_the_next_check(store, conn):
+    first = log_month(store, "2026-10")
+    store.set_example_status(first, "ready")
+    log_month(store, "2026-11", "1.4")
+    assert check_of(conn, "2026-10") == (0, 0)  # a saved check never changes
+    assert check_of(conn, "2026-11") == (1, 1)
+
+
+def test_nothing_newly_ready_gives_no_new(store, conn):
+    first = log_month(store, "2026-09")
+    store.set_example_status(first, "ready")
+    log_month(store, "2026-10", "1.4")
+    log_month(store, "2026-11", "1.5")
+    assert check_of(conn, "2026-10") == (1, 1)
+    assert check_of(conn, "2026-11") == (1, 0)
+
+
+def test_new_is_never_negative(store, conn):
+    first = log_month(store, "2026-08")
+    second = log_month(store, "2026-09", "1.4")
+    store.set_example_status(first, "ready")
+    store.set_example_status(second, "ready")
+    log_month(store, "2026-10", "1.5")
+    store.set_example_status(second, "draft")
+    log_month(store, "2026-11", "1.6")
+    assert check_of(conn, "2026-10") == (2, 2)
+    assert check_of(conn, "2026-11") == (1, 0)
+    # The lower total is what the following check is measured from.
+    store.set_example_status(second, "ready")
+    log_month(store, "2026-12", "1.7")
+    assert check_of(conn, "2026-12") == (2, 1)
+
+
+@pytest.mark.parametrize("days_apart", [1, 0], ids=["different stamps", "same stamp"])
+def test_months_logged_out_of_order_compare_with_the_last_check_made(conn, tasks, days_apart):
+    made = [NOW]
+    store = FlightStore(conn, tasks, clock=lambda: made[0])
+
+    def log(month, competency):
+        example = log_month(store, month, competency)
+        made[0] += timedelta(days=days_apart)
+        return example
+
+    first = log("2026-07", "1.3")
+    second = log("2026-08", "1.4")
+    third = log("2026-06", "1.5")
+    store.set_example_status(first, "ready")
+    log("2026-11", "1.6")
+    store.set_example_status(second, "ready")
+    log("2026-09", "1.7")  # an earlier month, logged after November
+    log("2026-10", "1.8")
+    store.set_example_status(third, "ready")
+    log("2026-12", "1.9")
+    assert check_of(conn, "2026-11") == (1, 1)
+    assert check_of(conn, "2026-09") == (2, 1)
+    assert check_of(conn, "2026-10") == (2, 0)
+    # October was made last. November, the nearest earlier month, had only 1 ready.
+    assert check_of(conn, "2026-12") == (3, 1)
+
+
 # --- Coverage, study, recommendations ------------------------------------------------
 
 
@@ -242,6 +426,8 @@ def test_coverage_counts_each_competency_once(store):
     )
     for pid in ids:
         store.decide(pid, "accept")
+    for ex in store.examples():
+        store.set_example_status(ex["id"], "ready")
     assert store.coverage() == (2, 34)
 
 
@@ -283,3 +469,44 @@ def test_send_recommendation_makes_one_todo(store, tasks):
     assert tasks.get(task_id).category == "personal"
     with pytest.raises(FlightConflict):
         store.send_recommendation(rec["id"])
+
+
+def test_recommendation_hours_are_kept(store):
+    ids = propose(
+        store,
+        SKILL,
+        item(
+            "recommendation",
+            skill="Design review",
+            kind="course",
+            title="Basics",
+            provider="",
+            url=None,
+            price="",
+            free=True,
+            hours=6,
+        ),
+    )
+    for pid in ids:
+        store.decide(pid, "accept")
+    assert [r["hours"] for r in store.recommendations()] == [6.0]
+
+
+def test_recommendation_without_hours(store):
+    ids = propose(
+        store,
+        SKILL,
+        item(
+            "recommendation",
+            skill="Design review",
+            kind="task",
+            title="Practice",
+            provider="",
+            url=None,
+            price="",
+            free=True,
+        ),
+    )
+    for pid in ids:
+        store.decide(pid, "accept")
+    assert [r["hours"] for r in store.recommendations()] == [None]
