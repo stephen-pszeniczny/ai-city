@@ -48,6 +48,7 @@ def test_career_refusal_names_flight_school():
     with pytest.raises(SwitchRefused, match="Flight School stays locked"):
         VaultLock(lambda: OwnerCheck.DECLINED, place="Flight School").unlock()
 
+
 def test_career_key_is_its_own(tmp_path, monkeypatch):
     monkeypatch.setenv(config.DATA_DIR_ENV, str(tmp_path))
     app = create_app(dev=False, ask=confirmed)
@@ -57,6 +58,7 @@ def test_career_key_is_its_own(tmp_path, monkeypatch):
     assert not app.state.career_lock.allows(vault)
     assert not app.state.career_lock.allows(jobs)
     assert not app.state.vault_lock.allows(career)
+
 
 def test_switching_mode_shuts_the_career_lock(tmp_path, monkeypatch):
     # same shape as test_switching_mode_shuts_the_jobs_lock

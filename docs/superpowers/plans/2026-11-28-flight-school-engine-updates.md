@@ -49,24 +49,32 @@ def test_source_quote_is_optional_on_every_kind(kind):
     assert validate_payload(kind, with_source)["source"] == "finished a statistics course"
     assert "source" not in validate_payload(kind, GOOD[kind])
 
+
 @pytest.mark.parametrize("bad", ["", "   ", "x" * 301, 7, None])
 def test_bad_source_is_refused(bad):
     with pytest.raises(FlightError, match="source"):
         validate_payload("bullet", {**GOOD["bullet"], "source": bad})
 
+
 def test_recommendation_hours_are_optional():
     assert validate_payload("recommendation", {**GOOD["recommendation"], "hours": 6})["hours"] == 6
-    assert validate_payload("recommendation", {**GOOD["recommendation"], "hours": 0.25})["hours"] == 0.25
+    assert (
+        validate_payload("recommendation", {**GOOD["recommendation"], "hours": 0.25})["hours"]
+        == 0.25
+    )
     assert "hours" not in validate_payload("recommendation", GOOD["recommendation"])
+
 
 @pytest.mark.parametrize("bad", [0, 0.2, 501, True, "6", None])
 def test_bad_hours_are_refused(bad):
     with pytest.raises(FlightError, match="hours"):
         validate_payload("recommendation", {**GOOD["recommendation"], "hours": bad})
 
+
 def test_hours_only_on_recommendations():
     with pytest.raises(FlightError, match="unknown field"):
         validate_payload("bullet", {**GOOD["bullet"], "hours": 2})
+
 
 def test_an_older_file_without_source_or_hours_still_validates():
     data = [{"kind": k, "payload": p} for k, p in GOOD.items()]
@@ -115,15 +123,41 @@ In `tests/test_flight_store.py`:
 
 ```python
 def test_recommendation_hours_are_kept(store):
-    ids = propose(store, SKILL, item("recommendation", skill="Design review", kind="course",
-        title="Basics", provider="", url=None, price="", free=True, hours=6))
+    ids = propose(
+        store,
+        SKILL,
+        item(
+            "recommendation",
+            skill="Design review",
+            kind="course",
+            title="Basics",
+            provider="",
+            url=None,
+            price="",
+            free=True,
+            hours=6,
+        ),
+    )
     for pid in ids:
         store.decide(pid, "accept")
     assert [r["hours"] for r in store.recommendations()] == [6.0]
 
+
 def test_recommendation_without_hours(store):
-    ids = propose(store, SKILL, item("recommendation", skill="Design review", kind="task",
-        title="Practice", provider="", url=None, price="", free=True))
+    ids = propose(
+        store,
+        SKILL,
+        item(
+            "recommendation",
+            skill="Design review",
+            kind="task",
+            title="Practice",
+            provider="",
+            url=None,
+            price="",
+            free=True,
+        ),
+    )
     for pid in ids:
         store.decide(pid, "accept")
     assert [r["hours"] for r in store.recommendations()] == [None]
@@ -179,6 +213,7 @@ def test_an_accepted_example_is_a_draft_and_doesnt_count(store):
     assert [e["status"] for e in store.examples()] == ["draft"]
     assert store.coverage() == (0, 34)
 
+
 def test_marking_an_example_ready_counts_it(store):
     [pid] = propose(store, EXAMPLE)
     store.decide(pid, "accept")
@@ -188,6 +223,7 @@ def test_marking_an_example_ready_counts_it(store):
     store.set_example_status(ex["id"], "draft")
     assert store.coverage() == (0, 34)
 
+
 def test_editing_keeps_the_status(store):
     [pid] = propose(store, EXAMPLE)
     store.decide(pid, "accept")
@@ -196,6 +232,7 @@ def test_editing_keeps_the_status(store):
     store.edit_example(ex["id"], " New S ", "I did more", "Better O")
     [after] = store.examples()
     assert (after["situation"], after["status"]) == ("New S", "ready")
+
 
 def test_edit_limits_and_unknowns(store):
     [pid] = propose(store, EXAMPLE)
@@ -211,6 +248,7 @@ def test_edit_limits_and_unknowns(store):
         store.edit_example(999, "S", "I", "O")
     with pytest.raises(FlightNotFound):
         store.set_example_status(999, "ready")
+
 
 def test_a_month_of_only_draft_examples_still_finishes(store, conn):
     [pid] = propose(store, EXAMPLE)
@@ -273,13 +311,16 @@ def test_examples_list_mark_ready_and_edit(personal, tmp_path):
     assert run(["example-edit", ex_id, str(f)])[1].strip() == f"Example {ex_id}: edited."
     assert " ready " in run(["examples"])[1]
 
+
 def test_examples_never_print_the_text(personal):
     # accept an example whose action is "I wrote a unique sentence"
     assert "unique sentence" not in run(["examples"])[1]
 
+
 def test_context_marks_draft_competencies(personal):
     # accept an example for 2.2 (draft): context shows "[draft] 2.2"
     assert "[draft] 2.2" in run(["context"])[1]
+
 
 def test_example_commands_exit_2_on_bad_input(personal):
     assert run(["example-status", "999", "ready"])[0] == 2
