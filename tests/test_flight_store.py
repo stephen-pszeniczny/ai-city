@@ -8,8 +8,8 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from aicity.competencies import LIMITS
 from aicity import flight_store
+from aicity.competencies import LIMITS
 from aicity.db import DbKind, open_database
 from aicity.flight_store import FlightConflict, FlightError, FlightNotFound, FlightStore
 from aicity.tasks import TaskStore
