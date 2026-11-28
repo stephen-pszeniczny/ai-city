@@ -165,11 +165,14 @@ class FlightStore:
         def work() -> None:
             stamp = self._stamp()
             new_status = {"accept": "accepted", "edit": "edited", "reject": "rejected"}[action]
-            self._conn.execute(
+            updated = self._conn.execute(
                 "UPDATE fs_proposals SET status = ?, decided_at = ?, payload_json = ? "
                 "WHERE id = ? AND status = 'pending'",
                 (new_status, stamp, json.dumps(applied), proposal_id),
             )
+            if updated.rowcount != 1:
+                # Another program decided it between the check above and this write.
+                raise FlightConflict("That proposal has already been decided.")
             if action != "reject":
                 _APPLY[kind](self, month, proposal_id, applied, stamp)
             self._finish_if_done(month, stamp)

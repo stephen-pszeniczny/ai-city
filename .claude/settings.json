@@ -1,4 +1,14 @@
 {
+  "permissions": {
+    "ask": [
+      "Bash(*flight.py decide *)",
+      "Bash(*flight.py example-status *)",
+      "Bash(*flight.py example-edit *)",
+      "Bash(*flight.py resume-export *)",
+      "Bash(*flight.py resume-import*--confirm*)",
+      "Bash(*flight.py save-draft*--replace*)"
+    ]
+  },
   "hooks": {
     "PreToolUse": [
       {
