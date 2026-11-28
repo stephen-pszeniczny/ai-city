@@ -108,9 +108,14 @@ def test_source_quote_is_optional_on_every_kind(kind):
     assert "source" not in validate_payload(kind, GOOD[kind])
 
 
+@pytest.mark.parametrize("quote", ["x" * 300, "  " + "x" * 300 + "  "])
+def test_source_may_be_300_characters_after_stripping(quote):
+    assert validate_payload("bullet", {**GOOD["bullet"], "source": quote})["source"] == "x" * 300
+
+
 @pytest.mark.parametrize("bad", ["", "   ", "x" * 301, 7, None])
 def test_bad_source_is_refused(bad):
-    with pytest.raises(FlightError, match="source"):
+    with pytest.raises(FlightError, match=r"^source (must be text|needs 1 to 300 characters)"):
         validate_payload("bullet", {**GOOD["bullet"], "source": bad})
 
 
@@ -118,12 +123,13 @@ def test_recommendation_hours_are_optional():
     good = GOOD["recommendation"]
     assert validate_payload("recommendation", {**good, "hours": 6})["hours"] == 6
     assert validate_payload("recommendation", {**good, "hours": 0.25})["hours"] == 0.25
+    assert validate_payload("recommendation", {**good, "hours": 500})["hours"] == 500
     assert "hours" not in validate_payload("recommendation", good)
 
 
 @pytest.mark.parametrize("bad", [0, 0.2, 501, True, "6", None])
 def test_bad_hours_are_refused(bad):
-    with pytest.raises(FlightError, match="hours"):
+    with pytest.raises(FlightError, match=r"^hours must be a number from 0\.25 to 500"):
         validate_payload("recommendation", {**GOOD["recommendation"], "hours": bad})
 
 
