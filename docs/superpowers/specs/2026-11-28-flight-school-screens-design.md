@@ -205,7 +205,8 @@ Free/price · hours chip, **→ To-dos**). No red, no streaks, no reminders.
 - **Belt badge:** "Log due" when last month isn't done (from the reminder day on), else nothing.
 - **Sunday check-in:** a **Study** chip beside the usual event chips, added only when tapped.
 - **Robot monitor:** counts only, like the other buildings ("12 / 34 ready").
-- **Belt XP:** Flight School's rules switch on (they're already in `xp_rules.py`).
+- **Belt XP:** Flight School's rules switch on in PR 5, when the building is finished (they're
+  already in `xp_rules.py`).
 - **Sample mode:** made-up skills, months, examples, a resume and study entries (generic titles,
   nothing from the owner's real data or main job), enough to make the web dense.
 
@@ -223,8 +224,9 @@ other locks. All inputs validated strictly; the server enforces the key on every
 - **Platform assessments are not evidence on the web for now.** They are free-text tags on
   Opportunity Office's profiles with no skill link and no month; matching by name would be fragile
   and a link table is new scope. Evidence is bullets, examples and courses/tasks. Revisit with Data Core.
-- **Recommendation hours:** an optional `hours` number (0.25 to 500) joins the recommendation payload
-  JSON (no migration), allowed by `validate_proposals` and asked for in `/flight-log` and the local
+- **Recommendation hours:** an optional `hours` number (0.25 to 500) joins the recommendation payload,
+  stored in a new nullable `fs_recommendations.hours` column (migration 019; the table keeps no
+  payload JSON), allowed by `validate_proposals` and asked for in `/flight-log` and the local
   prompt. Chips show hours only when present ("Free" alone otherwise).
 - **"This month" means the most recently finished log month** (the month whose review finished last,
   e.g. the October log reviewed in November). Captions name it ("3 skills grew in the October log");
@@ -250,12 +252,15 @@ other locks. All inputs validated strictly; the server enforces the key on every
    as `draft`; the optional `source` and `hours` payload fields in `validate_proposals`; the
    `/flight-log` skill and local prompt asking for them; edit-example and set-status store methods.
    Otherwise the first run would use the old rules.
-1. Routes, the `career` lock, Sample data, the "Log due" badge, robot monitor counts, apps
-   registered (Skills first) with under-construction placeholders; Belt XP rules on.
+1. The `career` lock, unlock and badge routes, Sample data, the "Log due" badge, robot monitor
+   counts, apps registered (Skills first) as "coming later". Each later PR adds the routes its
+   screens use.
 2. The skills web and the Overview panel.
 3. Monthly log: write-up and one-at-a-time review (plus the proposal `source` quote if needed).
 4. Competencies and Archive.
-5. Resume, Study and the check-in Study chip; README/runbook notes; security audit checkpoint.
+5. Resume, Study and the check-in Study chip; Flight School marked built on the belt
+   (`BUILT`, its sign comes down and the spaceship landmark shows) and joins Belt XP
+   (`EARNING_BUILDINGS`); README/runbook notes; security audit checkpoint.
 
 ## Left to the builder
 
