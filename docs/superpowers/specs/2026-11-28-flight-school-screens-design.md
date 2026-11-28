@@ -93,7 +93,7 @@ folder are the approved Monthly log review (option A) and the drafts of the othe
 | Competency | The 34 competencies | Ready (has a ready example): small lit orb. Still to do: hollow grey dashed ring, slowly rotating. |
 | Next | The suggested next competency (see below) | No ring: a soft white orb whose glow rises and fades over about 5 s (0.25 → 1.0). |
 | Skill | `fs_skills` | Glowing orb in its primary category colour: white-hot centre fading into the colour, then soft spill. **No outer ring.** Size grows strongly with level: `size = 4 + 6 × level` (level 5 ≈ 3.4 × level 1). |
-| Evidence | Accepted bullets, examples, platform assessments (from Opportunity Office), courses/tasks | Small points clustered tightly around their skill, tinted toward white; this month's are brighter. They give the web its density and grow it month by month. |
+| Evidence | Accepted bullets (around the skills they name), examples (around their competency), courses/tasks (around their skill) | Small points clustered tightly around their anchor, tinted toward white; the latest log month's are brighter. They give the web its density and grow it month by month. |
 
 **Colours** (category hues, softened ~22 % toward white for orbs, as the owner preferred the
 first mockup's brightness with the later hues): Technical `#2fa8ff` ion blue · Communication
@@ -105,13 +105,13 @@ are the builder's call, the hues are not.
 **Links:** hair-thin additive lines coloured from both ends (blended 25 % toward white), brightness
 by link strength: skill↔hub, skill↔competency (`fs_skill_links` supports), skill↔skill (related),
 evidence↔skill, example↔competency, Overview↔hub (drawn, no physics). Faint particles drift along
-skill→competency links and this month's evidence links.
+skill→competency links and the latest log's evidence links.
 
 **Layout:** a 3D force simulation run once on open (links pull, nodes push apart, evidence pulled
 tightly to its skill, hubs gently pinned on a tilted ring, Overview pinned at the centre, speeds
 capped so it never explodes), then a slow drift (±1.6 units) and a 1–2 % glow pulse. Slow
 auto-rotate; drag to orbit, scroll to zoom. On open the web **builds in by month**: older evidence
-fades in first, this month's last (about 3 s).
+fades in first, the latest log's last (about 3 s).
 
 **Brightness and hover (exact behaviour the owner asked for):**
 - Nothing hovered: every orb at **40 %** brightness; only the 7 hub labels and "Overview" shown.
@@ -121,8 +121,8 @@ fades in first, this month's last (about 3 s).
   cross-category links drawn brighter; everything else fades to about 3 %. Links touching the
   hovered node brightest. Hub labels of other categories stay visible but dimmed.
 - Click: the camera eases to the node and a Liquid Glass side panel opens:
-  - Skill: name, category, level bar (5 segments) and "up this month" if so, evidence count, new
-    this month, competencies supported, its top recommendation, **Send to to-dos**.
+  - Skill: name, category, level bar (5 segments) and "up in the October log" if so, evidence count, new
+    in the latest log, competencies supported, its top recommendation, **Send to to-dos**.
   - Competency: status, skills feeding it; for Next, the suggested course or task and **Send to to-dos**.
   - Hub: ready / total in the category, skill count.
   - Evidence: its kind, month and linked skill (its text is not shown on the web).
@@ -136,7 +136,7 @@ competency id. Shown as the breathing orb and a small glass bar bottom-left ("Ne
 course, 6 h") that flies the camera there.
 
 **On-screen numbers:** top-left, three large numbers with small captions: competencies ready
-(N / 34), skills grown this month (with ▲), skill count. Colour key bottom-right. Nothing else.
+(N / 34), skills grown in the latest finished log (with ▲, captioned "in the October log"), skill count. Colour key bottom-right. Nothing else.
 
 **Moments:** an approved level-up (seen on next open after the month's review) swells the orb,
 flashes and settles at its new size over about 0.9 s; a new skill fades in and is pulled into place.
@@ -228,7 +228,7 @@ other locks. All inputs validated strictly; the server enforces the key on every
   prompt. Chips show hours only when present ("Free" alone otherwise).
 - **"This month" means the most recently finished log month** (the month whose review finished last,
   e.g. the October log reviewed in November). Captions name it ("3 skills grew in the October log");
-  brighter evidence, "up this month" and "new this month" all use that same month, so the numbers
+  brighter evidence, "up in the … log" and "new in the latest log" all use that same month, so the numbers
   and the build-in order agree. Level events count toward the log month they came from.
 - **"Ready for analysis" is not stored.** It only shows the next-step chip; the dump stays editable
   until proposals exist (the engine's `proposed` status), then the review view takes over.
@@ -244,8 +244,12 @@ other locks. All inputs validated strictly; the server enforces the key on every
   normalising whitespace and case. A quote not found doesn't reject the proposal; its card shows a
   "Not found in your write-up" warning chip so the owner looks closer.
 
-## Build order (about five pull requests)
+## Build order (about five pull requests, plus one before 1 December)
 
+0. **Engine changes, merged before the first monthly run on 1 December:** accepted examples saved
+   as `draft`; the optional `source` and `hours` payload fields in `validate_proposals`; the
+   `/flight-log` skill and local prompt asking for them; edit-example and set-status store methods.
+   Otherwise the first run would use the old rules.
 1. Routes, the `career` lock, Sample data, the "Log due" badge, robot monitor counts, apps
    registered (Skills first) with under-construction placeholders; Belt XP rules on.
 2. The skills web and the Overview panel.
