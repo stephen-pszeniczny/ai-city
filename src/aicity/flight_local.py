@@ -30,6 +30,7 @@ free}}, resume_change {{section, action add|replace|remove, item id or null, tex
 Every payload may include "source": the exact words from the notes it came from, at most 300
 characters. Copy them exactly; never invent a quote.
 A recommendation may include "hours": a number from 0.25 to 500.
+Leave source or hours out entirely when there is none; never send them as null or empty.
 Use existing skill names exactly; add a new_skill before naming a new skill elsewhere."""
 
 _UNUSABLE = "The local model's answer couldn't be used. Nothing was saved."

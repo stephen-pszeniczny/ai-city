@@ -225,11 +225,16 @@ def _resume_export(store: FlightStore, args, stdin, stdout) -> None:
 
 def _read_json(file: str):
     try:
-        return json.loads(Path(file).read_text())
+        data = json.loads(Path(file).read_text())
+        # JSON can spell half of a surrogate pair ("\\ud800"), which can't be saved as text.
+        json.dumps(data, ensure_ascii=False).encode()
     except OSError:
         raise _Stop("That file couldn't be read.") from None
-    except ValueError:
+    except UnicodeEncodeError:
+        raise _Stop("That file has a broken character (half of an emoji or symbol pair).") from None
+    except (ValueError, RecursionError):  # RecursionError: nested too deeply
         raise _Stop("That file isn't valid JSON.") from None
+    return data
 
 
 def _stale_days() -> int:

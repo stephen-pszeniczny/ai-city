@@ -48,6 +48,9 @@ def test_rules_ask_for_source_and_hours():
         "at most 300 characters. Copy them exactly; never invent a quote."
     ) in rules
     assert 'A recommendation may include "hours": a number from 0.25 to 500.' in rules
+    assert (
+        "Leave source or hours out entirely when there is none; never send them as null or empty."
+    ) in rules
 
 
 def test_an_object_wrapping_the_list_is_accepted():

@@ -57,6 +57,14 @@ def mark_ready(example_id):
         conn.close()
 
 
+def stored_examples():
+    conn = open_database(db_path(DbKind.PERSONAL), DbKind.PERSONAL)
+    try:
+        return FlightStore(conn, TaskStore(conn, stale_after_days=7)).examples()
+    finally:
+        conn.close()
+
+
 def write(tmp_path, data, name="p.json"):
     f = tmp_path / name
     f.write_text(json.dumps(data))
@@ -298,21 +306,82 @@ def test_example_commands_exit_2_on_an_unknown_id(personal, command):
     assert run([command, "999", last]) == (2, "", "No example with that id.\n")
 
 
+WRONG_KEYS = "The file needs exactly situation, action and outcome."
+BROKEN = "That file has a broken character (half of an emoji or symbol pair)."
+PARTS = {"situation": "S", "action": "A", "outcome": "O"}
+
+
 @pytest.mark.parametrize(
-    "data",
+    ("content", "message"),
     [
-        ["a unique sentence"],
-        {"situation": "S", "action": "a unique sentence"},
-        {"situation": "S", "action": "A", "outcome": "O", "a unique sentence": "x"},
+        (None, "That file couldn't be read."),
+        ("not json, a unique sentence", "That file isn't valid JSON."),
+        (json.dumps(["a unique sentence"]), WRONG_KEYS),
+        (json.dumps("a unique sentence"), WRONG_KEYS),
+        (json.dumps({"situation": "S", "action": "a unique sentence"}), WRONG_KEYS),
+        (json.dumps({**PARTS, "a unique sentence": "x"}), WRONG_KEYS),
+        (json.dumps({**PARTS, "action": ["a unique sentence"]}), "action must be text."),
+        (json.dumps({**PARTS, "action": "a unique sentence \ud800"}), BROKEN),
+    ],
+    ids=[
+        "missing-file",
+        "invalid-json",
+        "list",
+        "string",
+        "missing-key",
+        "extra-key",
+        "non-string-value",
+        "lone-surrogate",
     ],
 )
-def test_example_edit_needs_exactly_the_three_parts(personal, data):
+def test_a_bad_example_edit_file_changes_nothing(personal, content, message):
     accept_example(personal)
-    before = run(["examples"])[1]
-    code, out, err = run(["example-edit", "1", write(personal, data, "e.json")])
-    assert (code, out) == (2, "")
-    assert err == "The file needs exactly situation, action and outcome.\n"
-    assert run(["examples"])[1] == before
+    before = stored_examples()
+    f = personal / "e.json"
+    if content is not None:
+        f.write_text(content)
+    assert run(["example-edit", "1", str(f)]) == (2, "", f"{message}\n")
+    assert stored_examples() == before
+
+
+@pytest.mark.parametrize("opener", ["[", '{"a":'])
+def test_deeply_nested_json_is_not_a_traceback(personal, opener):
+    f = personal / "deep.json"
+    f.write_text(opener * 200_000)
+    assert run(["propose", "2026-11", str(f)]) == (2, "", "That file isn't valid JSON.\n")
+    assert run(["pending"])[1] == ""
+
+
+@pytest.mark.parametrize(
+    "item",
+    [
+        {"kind": "example", "payload": {**PARTS, "competency": "2.1", "action": "\ud800"}},
+        {"kind": "bullet", "payload": {"text": "T", "skills": ["\udfff"], "competencies": []}},
+        {"kind": "example", "payload": {**PARTS, "competency": "2.1", "\ud800": "x"}},
+    ],
+    ids=["value", "name-in-a-list", "key"],
+)
+def test_propose_refuses_a_lone_surrogate(personal, item):
+    result = run(["propose", "2026-11", write(personal, [item])])
+    assert result == (2, "", f"{BROKEN}\n")
+    assert run(["pending"])[1] == ""
+
+
+def test_an_edit_decision_refuses_a_lone_surrogate(personal):
+    run(["propose", "2026-11", write(personal, [EXAMPLE])])
+    before = run(["pending"])[1]
+    bad = {**EXAMPLE["payload"], "outcome": "\ud800"}
+    result = run(["decide", "1", "edit", write(personal, bad, "e.json")])
+    assert result == (2, "", f"{BROKEN}\n")
+    assert run(["pending"])[1] == before and stored_examples() == []
+
+
+def test_a_whole_emoji_is_still_accepted(personal):
+    accept_example(personal)
+    f = write(personal, {**PARTS, "action": "Done \U0001f600"}, "e.json")
+    assert "\\ud83d\\ude00" in Path(f).read_text()  # written as an escaped pair
+    assert run(["example-edit", "1", f])[0] == 0
+    assert stored_examples()[0]["action"] == "Done \U0001f600"
 
 
 def test_example_edit_over_the_limit_does_not_echo_the_text(personal):
