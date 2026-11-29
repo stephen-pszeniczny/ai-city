@@ -603,3 +603,16 @@ def test_send_in_personal_needs_the_key(personal_client):
     response = personal_client.post(SEND.format(rid), headers=_career_key(personal_client))
     assert response.status_code == 200
     assert _tasks_titled(DbKind.PERSONAL, title) == [response.json()["task_id"]]
+
+
+def test_send_works_when_the_settings_path_cant_be_read(tmp_path, monkeypatch):
+    c = _client(_app(tmp_path, monkeypatch))
+    headers = _career_key(c)
+    title = "Fold an imaginary map"
+    rid = _open_recommendation(DbKind.PERSONAL, title)
+    target = tmp_path / "settings" / "settings.toml"
+    target.unlink()
+    target.mkdir()  # reading it raises an OSError, not a SettingsError
+    response = c.post(SEND.format(rid), headers=headers)
+    assert response.status_code == 200
+    assert _tasks_titled(DbKind.PERSONAL, title) == [response.json()["task_id"]]

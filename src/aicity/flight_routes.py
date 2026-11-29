@@ -21,10 +21,12 @@ settings. Sample mode uses an invented start six months back.
 
 The overview's next log date uses the settings' reminder day, or the 1st in Sample mode,
 with no [career] section or with unreadable settings. The web and the overview don't
-need the settings file to be readable.
+need the settings file to be readable. Sending uses the default stale days if the file
+can't be read from disk.
 
 Answers: 403 locked or Touch ID didn't confirm, 404 no such recommendation, 409 already
-waiting for Touch ID or the recommendation isn't open, 503 Touch ID can't run.
+waiting for Touch ID or the recommendation isn't open, 503 Touch ID can't run, or (from
+the app's handler, when sending) a missing or invalid settings file.
 """
 
 import sqlite3
@@ -46,8 +48,9 @@ from aicity.tasks import TaskStore
 
 KEY_HEADER = "X-Career-Key"
 _DEFAULT_REMINDER_DAY = 1  # Sample mode, and when [career] can't be read
-# Only changes how old tasks read, never what's saved; Sample doesn't read the settings.
-_SAMPLE_STALE_DAYS = 7
+# Only changes how old tasks read, never what's saved. Used in Sample mode (which doesn't
+# read the settings) and when the settings file can't be read from disk.
+_DEFAULT_STALE_DAYS = 7
 
 
 def _require_key(request: Request) -> None:
@@ -107,16 +110,15 @@ def _experience(request: Request, today: date) -> dict[str, int | None]:
 @contextmanager
 def _open(request: Request) -> Iterator[FlightStore]:
     clock = request.app.state.clock
-    kind = _kind(request)
-    stale_days = (
-        _SAMPLE_STALE_DAYS if kind == DbKind.SAMPLE else load_settings().tasks.stale_after_days
-    )
-    conn = open_database(db_path(kind), kind)
-    try:
+    stale_days = _DEFAULT_STALE_DAYS
+    if _kind(request) != DbKind.SAMPLE:
+        try:
+            stale_days = load_settings().tasks.stale_after_days
+        except OSError:  # a SettingsError still goes to the app's handler (503)
+            pass
+    with _database(request) as conn:
         tasks = TaskStore(conn, stale_after_days=stale_days, clock=clock)
         yield FlightStore(conn, tasks, clock=clock)
-    finally:
-        conn.close()
 
 
 # --- Routes ------------------------------------------------------------------------------
