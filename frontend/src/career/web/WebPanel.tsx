@@ -62,7 +62,7 @@ function Body({ node, graph, overview }: Pick<Props, "node" | "graph" | "overvie
     case "hub":
       return (
         <>
-          <Heading title={node.name} sub="Competency category" />
+          <Heading title={CATEGORY_SHORT[node.category as Category]} sub="Competency category" />
           <Rows rows={hubRows(node, graph)} />
         </>
       );
@@ -87,7 +87,10 @@ function Body({ node, graph, overview }: Pick<Props, "node" | "graph" | "overvie
     case "competency":
       return (
         <>
-          <Heading title={node.name} sub={`Competency ${node.id.slice(1)}`} />
+          <Heading
+            title={`Competency ${node.id.slice(1)}`}
+            sub={CATEGORY_SHORT[node.category as Category]}
+          />
           <Rows rows={competencyRows(node, graph)} />
         </>
       );

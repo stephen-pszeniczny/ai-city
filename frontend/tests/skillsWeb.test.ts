@@ -199,7 +199,7 @@ test("only the Overview, hubs, skills and Next carry a label", () => {
   assert.equal(node(s, "h3").label, CATEGORY_SHORT[3]);
   assert.equal(node(s, "h3").label, "Project & financial mgmt");
   assert.equal(node(s, "s1").label, "Skill 1");
-  assert.equal(node(s, "c3.2").label, "Next · Competency c3.2");
+  assert.equal(node(s, "c3.2").label, "Next · 3.2");
   assert.equal(node(s, "c3.1").label, null);
   assert.equal(node(s, "b1-1").label, null);
 });
