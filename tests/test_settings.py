@@ -44,6 +44,17 @@ def error_for(data: dict) -> str:
     return str(exc.value)
 
 
+# --- Unreadable content ----------------------------------------------------
+
+
+def test_a_number_too_long_to_read_is_a_settings_error(tmp_path):
+    f = tmp_path / "settings.toml"
+    f.write_text("x = " + "7" * 5000)  # over Python's 4,300-digit limit: a plain ValueError
+    with pytest.raises(SettingsError) as exc:
+        load_settings(f)
+    assert str(exc.value) == "Settings file has a value that can't be read."
+
+
 # --- The example file ------------------------------------------------------
 
 

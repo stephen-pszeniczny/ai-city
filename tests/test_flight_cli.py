@@ -3,7 +3,8 @@
 import importlib.util
 import io
 import json
-from datetime import date
+import time
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 import pytest
@@ -204,6 +205,28 @@ def test_experience_prints_months_only_never_the_date(personal, monkeypatch, ext
     settings_with(personal, "\n[career]\nexperience_start = 2020-03-10\n" + extra)
     monkeypatch.setattr(flight, "_today", lambda: date(2021, 9, 10))
     assert run(["experience"]) == (0, line, "")
+
+
+@pytest.fixture
+def toronto_clock():
+    """Put the process on Toronto time, then back, so a UTC machine tells the two apart."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("TZ", "America/Toronto")
+        time.tzset()
+        yield
+    time.tzset()  # after the context has put TZ back
+
+
+def test_today_is_the_macs_local_date(toronto_clock, monkeypatch):
+    now = datetime(2026, 11, 10, 3, 0, tzinfo=UTC)  # still the 9th in Toronto
+
+    class FixedNow(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return now.astimezone(tz) if tz else now.astimezone().replace(tzinfo=None)
+
+    monkeypatch.setattr(flight, "datetime", FixedNow)
+    assert flight._today() == date(2026, 11, 9)
 
 
 @pytest.mark.parametrize("career", ["", "\n[career]\n"], ids=["no-section", "no-date"])

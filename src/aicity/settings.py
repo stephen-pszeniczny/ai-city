@@ -206,6 +206,8 @@ def load_settings(path: Path | None = None) -> Settings:
     except tomllib.TOMLDecodeError as exc:
         # The parser's message gives line and column; it doesn't quote values.
         raise SettingsError(f"Settings file isn't valid TOML: {exc}") from None
+    except ValueError:  # e.g. a number too long to convert; after its subclass above
+        raise SettingsError("Settings file has a value that can't be read.") from None
     except RecursionError:
         raise SettingsError("Settings file is nested too deeply to read.") from None
 

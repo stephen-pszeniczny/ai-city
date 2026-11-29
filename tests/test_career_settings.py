@@ -95,6 +95,17 @@ def test_the_commented_example_section_parses_once_uncommented():
     assert (s.experience_months, s.experience_paused_months) == (24, 0)
 
 
+def test_the_start_date_never_shows_when_settings_are_printed(tmp_path):
+    f = tmp_path / "settings.toml"
+    f.write_text(EXAMPLE.read_text() + "\n[career]\nexperience_start = 2020-03-10\n")
+    s = load_settings(f)
+    assert s.career.experience_start == date(2020, 3, 10)
+    for printed in (repr(s.career), str(s.career), repr(s)):
+        assert "experience_start" not in printed
+        assert "2020" not in printed
+    assert "experience_months=24" in repr(s.career)
+
+
 def test_a_career_section_loads(tmp_path):
     f = tmp_path / "settings.toml"
     f.write_text(EXAMPLE.read_text() + "\n[career]\nreminder_day = 2\n")

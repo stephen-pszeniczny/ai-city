@@ -6,6 +6,7 @@ section), a fake clock and a fake Touch ID.
 
 import shutil
 import sqlite3
+import time
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -176,10 +177,11 @@ def test_experience_without_a_start_date(tmp_path, monkeypatch, career):
         b"this is [not toml",
         b"# caf\xe9\n",
         b"x = " + b"[" * 100_000 + b"]" * 100_000,
+        b"x = " + b"1" * 5000,
         None,
         "a-folder",
     ],
-    ids=["not-toml", "not-utf8", "too-deep", "missing", "not-a-file"],
+    ids=["not-toml", "not-utf8", "too-deep", "huge-number", "missing", "not-a-file"],
 )
 def test_experience_never_fails_on_unreadable_settings(tmp_path, monkeypatch, content):
     c = _client(_app(tmp_path, monkeypatch, career=EXPERIENCE_BLOCK))
@@ -193,6 +195,26 @@ def test_experience_never_fails_on_unreadable_settings(tmp_path, monkeypatch, co
     response = c.get(EXPERIENCE, headers={"X-Career-Key": key})
     assert response.status_code == 200
     assert response.json() == NO_EXPERIENCE
+
+
+@pytest.fixture
+def toronto_clock():
+    """Put the process on Toronto time, then back, so a UTC machine tells the two apart."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("TZ", "America/Toronto")
+        time.tzset()
+        yield
+    time.tzset()  # after the context has put TZ back
+
+
+def test_experience_counts_by_the_macs_local_date(tmp_path, monkeypatch, toronto_clock):
+    app = _app(tmp_path, monkeypatch, career=EXPERIENCE_BLOCK)
+    # 03:00 UTC on the due day (the 10th) is still the 9th in Toronto.
+    app.state.clock = lambda: datetime(2026, 11, 10, 3, 0, tzinfo=UTC)
+    c = _client(app)
+    key = c.post("/api/career/unlock").json()["key"]
+    response = c.get(EXPERIENCE, headers={"X-Career-Key": key})
+    assert response.json() == {"months": 16, "target": 36}  # 19 whole months, less 3 paused
 
 
 def _career_routes(app) -> set[tuple[str, str]]:
@@ -398,8 +420,8 @@ def test_badge_never_fails_on_broken_settings(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize(
     "content",
-    [b"# caf\xe9\n", b"x = " + b"[" * 100_000 + b"]" * 100_000],
-    ids=["not-utf8", "too-deep"],
+    [b"# caf\xe9\n", b"x = " + b"[" * 100_000 + b"]" * 100_000, b"x = " + b"1" * 5000],
+    ids=["not-utf8", "too-deep", "huge-number"],
 )
 def test_badge_never_fails_on_unreadable_settings_content(tmp_path, monkeypatch, content):
     app = _app(tmp_path, monkeypatch)

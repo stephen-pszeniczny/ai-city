@@ -10,7 +10,7 @@ date, private), experience_months (the target, 1 to 120, default 24) and
 experience_paused_months (whole months of gaps to take out, 0 to 600, default 0).
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 
 from aicity.experience import DEFAULT_TARGET
@@ -25,7 +25,7 @@ class CareerSettings:
     ai: str
     local_model: str | None
     reminder_day: int
-    experience_start: date | None = None
+    experience_start: date | None = field(default=None, repr=False)  # private
     experience_months: int = DEFAULT_TARGET
     experience_paused_months: int = 0
 
