@@ -2,7 +2,7 @@
 // (shared query keys, so nothing is fetched twice). Errors leave the screen neutral.
 import { useQuery } from "@tanstack/react-query";
 
-import { getJobsBadge, getVaultBadge, listTasks, type BuildingId } from "../api";
+import { getCareerBadge, getJobsBadge, getVaultBadge, listTasks, type BuildingId } from "../api";
 import { localDateString } from "../todo/dates";
 import { liveStat, type LiveStat } from "./liveStat";
 
@@ -26,6 +26,13 @@ export function useLiveStat(id: BuildingId): LiveStat | null {
     refetchInterval: 60_000,
     retry: false,
   });
+  const career = useQuery({
+    queryKey: ["career-badge"],
+    queryFn: getCareerBadge,
+    enabled: id === "career",
+    refetchInterval: 60_000,
+    retry: false,
+  });
   const today = localDateString(new Date());
   const open = tasks.data?.filter((t) => t.status === "open");
   return liveStat(id, {
@@ -33,5 +40,6 @@ export function useLiveStat(id: BuildingId): LiveStat | null {
     overdue: open?.filter((t) => t.goal_date !== null && t.goal_date < today).length,
     vaultBadge: vault.isSuccess ? vault.data.text : undefined,
     jobsBadge: jobs.isSuccess ? jobs.data.text : undefined,
+    careerBadge: career.isSuccess ? career.data : undefined,
   });
 }

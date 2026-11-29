@@ -6,6 +6,7 @@ import type { CSSProperties, RefObject } from "react";
 
 import {
   getBuildings,
+  getCareerBadge,
   getCheckin,
   getJobsBadge,
   getVaultBadge,
@@ -48,6 +49,13 @@ export function Labels({
     refetchInterval: 60_000,
     retry: false,
   });
+  // Flight School: "Log due". No content, so no Touch ID.
+  const career = useQuery({
+    queryKey: ["career-badge"],
+    queryFn: getCareerBadge,
+    refetchInterval: 60_000,
+    retry: false,
+  });
   // "Check-in due" from Sunday noon until the coming week is planned (read only).
   const checkin = useQuery({
     queryKey: ["plan-checkin"],
@@ -59,6 +67,7 @@ export function Labels({
     planner: open.data ? plannerBadge(open.data, new Date(), checkin.data?.due ?? false) : null,
     finance: vault.data?.text ?? null,
     jobs: jobs.data?.text ?? null,
+    career: career.data?.text ?? null,
   };
 
   return (

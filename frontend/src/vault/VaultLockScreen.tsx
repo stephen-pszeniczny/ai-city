@@ -1,6 +1,6 @@
 // A building's lock: one Touch ID prompt (the Mac's own, password as backup) per app
 // session before any Personal data is shown. The Vault's by default; Opportunity
-// Office passes its own place name and unlock call.
+// Office and Flight School pass their own place name and unlock call.
 import { useState } from "react";
 
 import { unlockVault } from "../api";
