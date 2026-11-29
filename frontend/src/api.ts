@@ -853,7 +853,7 @@ export async function unlockCareer(): Promise<void> {
   careerKey = key;
 }
 
-/** Every keyed Flight School call goes through here. Exported until the first one exists. */
+/** Every keyed Flight School call goes through here. */
 export async function career<T>(method: string, path: string, body?: unknown): Promise<T> {
   try {
     return await request<T>(
@@ -874,3 +874,89 @@ export async function career<T>(method: string, path: string, body?: unknown): P
 /** "Log due" and competency counts only, so it needs no Touch ID. */
 export const getCareerBadge = () =>
   request<{ text: string | null; ready: number | null; total: number }>("GET", "/api/career/badge");
+
+/** An open recommendation. Its link is never sent to the page. */
+export interface WebRec {
+  id: number;
+  kind: "task" | "course";
+  title: string;
+  provider: string; // "" when none was given
+  free: boolean;
+  price: string; // "" when none was given
+  hours: number | null;
+}
+
+/** One orb of the skills web (flight_web.py). Never carries stored text. */
+export type WebNode =
+  | { id: string; kind: "overview" }
+  | { id: string; kind: "hub"; category: number; name: string }
+  | {
+      id: string;
+      kind: "competency";
+      category: number;
+      name: string;
+      status: "ready" | "draft" | "none";
+      next: boolean;
+    }
+  | {
+      id: string;
+      kind: "skill";
+      category: number;
+      name: string;
+      level: number;
+      grew: boolean; // in the latest finished log month
+      new: boolean;
+      evidence: number;
+      fresh: number;
+      supports: number;
+      top_rec: WebRec | null;
+    }
+  | {
+      id: string;
+      kind: "evidence";
+      evidence: "bullet" | "example" | "course" | "task";
+      month: string | null; // "2026-10"; null for a recommendation
+      fresh: boolean;
+      anchor: string; // the skill's or competency's node id
+    };
+
+export interface WebLink {
+  a: string;
+  b: string;
+  strength: number;
+}
+
+export interface WebGraph {
+  latest_month: string | null; // the log month finished last
+  nodes: WebNode[];
+  links: WebLink[];
+  next: { competency: string; name: string; rec: WebRec | null } | null;
+  stats: { ready: number; total: number; grew: number; skills: number };
+}
+
+export interface CategoryCoverage {
+  category: number;
+  ready: number;
+  total: number;
+}
+
+export interface CareerOverview {
+  ready: number;
+  total: number;
+  skills: number;
+  levels_this_year: number;
+  months_logged: number;
+  last_month: string | null;
+  next_log_due: string; // "2026-12-01"; in the past means the log is due now
+  study_minutes: number; // this calendar month
+  resume_label: string | null;
+  strongest: CategoryCoverage | null;
+  thinnest: CategoryCoverage;
+  experience: { months: number | null; target: number }; // null: no start date
+}
+
+export const getCareerWeb = () => career<WebGraph>("GET", "/web");
+export const getCareerOverview = () => career<CareerOverview>("GET", "/overview");
+/** An open recommendation becomes a to-do, once (409 after that). */
+export const sendRecommendation = (id: number) =>
+  career<{ task_id: number }>("POST", `/recommendations/${id}/send`);
