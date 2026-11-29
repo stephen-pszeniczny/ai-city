@@ -43,9 +43,13 @@ function Skills() {
   const select = (id: string | null) =>
     setSelected(id === null ? null : { id, nonce: ++picks.current });
 
+  const node = selected ? web.data?.nodes.find((n) => n.id === selected.id) : undefined;
+  const panelShown = node !== undefined;
+
   // Escape closes the panel first. Capture phase, so the app's Back sees it handled.
+  // Only while a panel shows: a pick that has left the graph mustn't swallow Escape.
   useEffect(() => {
-    if (selected === null) return;
+    if (!panelShown) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.repeat) return;
       e.preventDefault();
@@ -53,7 +57,7 @@ function Skills() {
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [selected]);
+  }, [panelShown]);
 
   if (mode.data === undefined || web.data === undefined) {
     const failed = mode.error ?? web.error;
@@ -64,7 +68,6 @@ function Skills() {
     );
   }
   const graph = web.data;
-  const node = selected ? graph.nodes.find((n) => n.id === selected.id) : undefined;
 
   return (
     <div className="web">
@@ -92,6 +95,7 @@ function Skills() {
           node={node}
           graph={graph}
           overview={overview.data}
+          overviewError={overview.error}
           mode={mode.data}
           onClose={() => setSelected(null)}
         />

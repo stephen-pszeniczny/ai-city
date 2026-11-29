@@ -4,7 +4,8 @@
 
 import type { Scene } from "./graph.ts";
 
-const IDLE = 0.4;
+/** An orb's brightness while nothing is lit. */
+export const IDLE = 0.4;
 
 const isDirect = (scene: Scene, i: number, lit: number) => i === lit || scene.adj[lit]!.includes(i);
 

@@ -101,7 +101,8 @@ export function buildScene(g: WebGraph): Scene {
     if (n.kind === "evidence") {
       const category = categoryOf.get(n.anchor);
       if (category === undefined) continue; // nothing to hang it on
-      // A recommendation has no month: a new one arrives with the latest month's.
+      // A recommendation has no month, and an example may have none. A fresh one (a new
+      // recommendation) arrives with the latest month's; any other builds in first.
       const month = n.month ?? (n.fresh ? g.latest_month : null);
       const rank = month === null ? 0 : (ranks.get(month) ?? 0);
       nodes.push({

@@ -904,7 +904,7 @@ export type WebNode =
       category: number;
       name: string;
       level: number;
-      grew: boolean; // in the latest finished log month
+      grew: boolean; // in the latest finished log month; never true for a new skill
       new: boolean;
       evidence: number;
       fresh: number;
@@ -915,7 +915,7 @@ export type WebNode =
       id: string;
       kind: "evidence";
       evidence: "bullet" | "example" | "course" | "task";
-      month: string | null; // "2026-10"; null for a recommendation
+      month: string | null; // "2026-10"; null for a recommendation, or an example with none
       fresh: boolean;
       anchor: string; // the skill's or competency's node id
     };

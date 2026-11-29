@@ -27,23 +27,29 @@ interface Props {
   node: WebNode;
   graph: WebGraph;
   overview: CareerOverview | undefined;
+  overviewError: Error | null;
   mode: string;
   onClose: () => void;
 }
 
-export function WebPanel({ node, graph, overview, mode, onClose }: Props) {
+export function WebPanel({ node, graph, overview, overviewError, mode, onClose }: Props) {
   return (
     <aside className="web__panel" aria-label="Details">
       <button type="button" className="web__close" onClick={onClose} aria-label="Close details">
         ×
       </button>
-      <Body node={node} graph={graph} overview={overview} />
+      <Body node={node} graph={graph} overview={overview} overviewError={overviewError} />
       <Send node={node} graph={graph} mode={mode} />
     </aside>
   );
 }
 
-function Body({ node, graph, overview }: Pick<Props, "node" | "graph" | "overview">) {
+function Body({
+  node,
+  graph,
+  overview,
+  overviewError,
+}: Pick<Props, "node" | "graph" | "overview" | "overviewError">) {
   switch (node.kind) {
     case "overview":
       return (
@@ -55,7 +61,9 @@ function Body({ node, graph, overview }: Pick<Props, "node" | "graph" | "overvie
               <Rows rows={overviewRows(overview, new Date())} />
             </>
           ) : (
-            <p className="sw-note">Loading…</p>
+            <p className="sw-note" role="status">
+              {overviewError ? overviewError.message : "Loading…"}
+            </p>
           )}
         </>
       );

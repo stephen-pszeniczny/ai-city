@@ -256,8 +256,9 @@ def _skill_nodes(
         "JOIN fs_proposals p ON p.id = e.proposal_id WHERE p.month = ?",
         (latest,),
     ).fetchall()
-    grew = {skill_id for skill_id, old, new in events if old is not None and new > old}
     first = {skill_id for skill_id, old, _new in events if old is None}
+    # A skill that is new this month hasn't grown, even if it also went up a level.
+    grew = {skill_id for skill_id, old, new in events if old is not None and new > old} - first
     top_recs = dict(open_recs)  # the newest wins
     nodes = []
     for skill_id, name, category, level in skills:

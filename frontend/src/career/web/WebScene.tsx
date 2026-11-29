@@ -14,7 +14,7 @@ import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPa
 import { linkColour } from "./colours.ts";
 import { MAX_DISTANCE, MIN_DISTANCE, fitDistance } from "./fit.ts";
 import type { Scene, SceneNode } from "./graph.ts";
-import { dimTarget, labelOpacity, linkAlpha } from "./hover.ts";
+import { IDLE, dimTarget, labelOpacity, linkAlpha } from "./hover.ts";
 import { random } from "./layout.ts";
 import { SWELL_AFTER, flowLinks, pickNode, swell } from "./motion.ts";
 import { LINK_FRAGMENT, LINK_VERTEX, NODE_FRAGMENT, NODE_VERTEX } from "./shaders.ts";
@@ -55,8 +55,12 @@ export function WebScene(props: Props) {
   const stage = useThree((s) => s.scene);
   const camera = useThree((s) => s.camera);
   const size = useThree((s) => s.size);
+  const dpr = useThree((s) => s.viewport.dpr);
   const controls = useRef<ComponentRef<typeof OrbitControls>>(null);
 
+  // In development, React's StrictMode fakes an unmount but keeps these three memos, so
+  // web, dust and post are disposed and then used again. That is safe: three allocates
+  // their GPU memory afresh the next time they are drawn.
   const web = useMemo(() => buildObjects(scene, home), [scene, home]);
   useEffect(() => () => web.dispose(), [web]);
 
@@ -92,7 +96,7 @@ export function WebScene(props: Props) {
     post.composer.setPixelRatio(gl.getPixelRatio());
     post.composer.setSize(size.width, size.height);
     web.nodeMaterial.uniforms.uScale!.value = size.height / 900;
-  }, [gl, post, web, size.width, size.height]);
+  }, [gl, post, web, size.width, size.height, dpr]);
 
   // The pointer, in the canvas's own pixels (not the screen's: the computer zooms in
   // with a CSS scale).
@@ -254,7 +258,6 @@ export function WebScene(props: Props) {
       c.target.lerp(goal.current.target, 0.06);
       camera.position.lerp(goal.current.camera, 0.06);
       if (camera.position.distanceTo(goal.current.camera) < 1) goal.current = null;
-      c.update();
     }
 
     // Where each orb is on screen, then the one under the pointer.
@@ -300,7 +303,7 @@ export function WebScene(props: Props) {
       <primitive object={web.flow} />
       <OrbitControls
         ref={controls}
-        enableDamping
+        enableDamping={!reduceMotion}
         dampingFactor={0.06}
         autoRotate={!reduceMotion}
         autoRotateSpeed={0.22}
@@ -406,7 +409,7 @@ function buildObjects(scene: Scene, home: Float32Array) {
   const colours = new Float32Array(count * 3);
   const sizes = new Float32Array(count);
   const shades = new Float32Array(count);
-  const dims = new Float32Array(count).fill(1);
+  const dims = new Float32Array(count).fill(IDLE);
   const born = new Float32Array(count);
   nodes.forEach((n, i) => {
     colours.set(n.colour, i * 3);

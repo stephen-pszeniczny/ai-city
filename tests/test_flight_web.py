@@ -380,6 +380,16 @@ def test_grew_and_new_count_only_the_latest_month(store, conn, now):
     assert g["stats"] == {"ready": 0, "total": 34, "grew": 1, "skills": 4}
 
 
+def test_a_skill_new_and_levelled_in_the_latest_month_did_not_grow(store, conn, now):
+    accept(store, skill("Riser"), month="2026-10")
+    now[0] += timedelta(days=30)
+    accept(store, skill("Fresh"), level("Fresh", 3), level("Riser", 3))
+    g = web_graph(conn)
+    fresh = skill_node(g, "Fresh")
+    assert (fresh["level"], fresh["grew"], fresh["new"]) == (3, False, True)
+    assert g["stats"]["grew"] == 1  # Riser only
+
+
 # --- Competencies and the next one ----------------------------------------------------
 
 
