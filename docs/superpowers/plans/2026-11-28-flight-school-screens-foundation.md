@@ -121,7 +121,8 @@ def test_badge_never_fails(personal_client, monkeypatch):
 def test_unlock_in_sample_mode_returns_no_key(sample_client): ...
 def test_unlock_in_personal_mode_returns_a_key(personal_client): ...
 def test_keyed_router_refuses_without_the_key(personal_client):
-    # register a throwaway GET on flight_routes.router in the test app; 403 without key,
+    # register a temporary GET on flight_routes.router in the test app (Task 5 replaces it
+    # with the real experience route); 403 without key,
     # 200 with the key from unlock, 403 with a Vault key
 ```
 
@@ -230,7 +231,7 @@ Update the existing "every other building shows one under-construction app" test
 
 - [ ] **Step 3: Implement.** In `Labels.tsx` add a `career` query (`refetchInterval: 60_000`, `retry: false`) and `career: careerBadge.data?.text ?? null` in `badges`. In `useLiveStat` add the same query with `enabled: id === "career"`. `apps.ts`: update its header comment.
 
-- [ ] **Step 4: Run all frontend checks** — `cd frontend && npm test && npm run typecheck && npm run build && npx prettier --check src tests` — Expected: all pass.
+- [ ] **Step 4: Run all frontend checks** — `cd frontend && npm test && npm run typecheck && npm run build && npx --no-install prettier --check src tests` (skip prettier, and say so, if it isn't installed locally; never download it) — Expected: all pass.
 
 - [ ] **Step 5: Commit** — `git commit -m "Flight School's desk lists its apps; belt badge and monitor count"`
 
@@ -244,26 +245,31 @@ Update the existing "every other building shows one under-construction app" test
 - Test: `tests/test_experience.py` (new), `tests/test_career_settings.py` (or where `parse_career` is tested), `tests/test_flight_routes.py`, `tests/test_flight_cli.py`
 
 **Interfaces:**
-- `CareerSettings` gains `experience_start: date | None` (a TOML date, default None; text or a date-time is refused), `experience_months: int` (1 to 120, default 24; the target) and `experience_paused_months: int` (0 to 600, default 0; whole months to take out for gaps). Errors name the key as `career.<key>`.
-- `months_between(start: date, today: date) -> int`: whole months completed, never negative. A month is complete on the same day number, or on the last day of a month that has no such day.
+- `CareerSettings` gains `experience_start: date | None` (a TOML date, default None; text or a date-time is refused), `experience_months: int` (1 to 120, default 24; the target) and `experience_paused_months: int` (0 to 600, default 0; whole months to take out for gaps). Check exact types (`type(v) is date`, `type(v) is int`): TOML date-times are a subclass of `date`, and `True` is an `int`. Errors name the key as `career.<key>`.
+- `months_between(start: date, today: date) -> int`: whole months completed, never negative. A month is complete on the start's own day number, or on the last day of a month that has no such day; every month is measured from the original start day, never from an earlier shortened one.
 - `progress(start: date | None, today: date, target: int, paused: int) -> dict` → `{"months": int | None, "target": int}`; months = max(0, months_between - paused), `None` when there is no start. Not capped at the target (capping is for the screen).
-- `sample_start(today: date) -> date`: an invented start six months before `today` (day 1).
+- `sample_start(today: date) -> date`: the first day of the month six months before `today`'s month (invented).
 - `GET /api/career/experience` on the **keyed** router → `progress(...)`. Sample mode uses `sample_start`, target 24, paused 0, and does not read the settings' dates. Unreadable settings in Personal mode → 500 is not acceptable: answer `{"months": null, "target": 24}`.
 - `flight.py experience` (read-only) prints `"{months} of {target} months"`, or `"No start date set: add experience_start under [career] in the settings file."`. It never prints the date.
 
 - [ ] **Step 1: Failing tests**
 
 ```python
-@pytest.mark.parametrize("start, today, months", [
-    (date(2020, 3, 10), date(2020, 4, 9), 0),
-    (date(2020, 3, 10), date(2020, 4, 10), 1),
-    (date(2020, 1, 31), date(2020, 2, 29), 1),
-    (date(2021, 1, 31), date(2021, 2, 27), 0),
-    (date(2021, 1, 31), date(2021, 2, 28), 1),
-    (date(2020, 3, 10), date(2022, 3, 10), 24),
-    (date(2020, 3, 10), date(2023, 3, 10), 36),
-    (date(2030, 1, 1), date(2020, 1, 1), 0),
-])
+@pytest.mark.parametrize(
+    "start, today, months",
+    [
+        (date(2020, 3, 10), date(2020, 4, 9), 0),
+        (date(2020, 3, 10), date(2020, 4, 10), 1),
+        (date(2020, 1, 31), date(2020, 2, 29), 1),
+        (date(2021, 1, 31), date(2021, 2, 27), 0),
+        (date(2021, 1, 31), date(2021, 2, 28), 1),
+        (date(2021, 1, 31), date(2021, 3, 30), 1),
+        (date(2021, 1, 31), date(2021, 3, 31), 2),
+        (date(2020, 3, 10), date(2022, 3, 10), 24),
+        (date(2020, 3, 10), date(2023, 3, 10), 36),
+        (date(2030, 1, 1), date(2020, 1, 1), 0),
+    ],
+)
 def test_months_between(start, today, months):
     assert months_between(start, today) == months
 
@@ -274,7 +280,7 @@ def test_progress_takes_out_paused_months_and_never_goes_negative():
     assert progress(None, date(2020, 4, 10), 24, 0) == {"months": None, "target": 24}
 ```
 
-Also: settings accept the three keys and refuse `experience_start = "2020-03-10"`, a date-time, `experience_months = 0` and a negative pause, each naming the key; the route is 403 without the key in Personal mode and answers with it; in Sample mode it answers 6 months of 24 even when the settings hold a different start date; the badge response has no `months` key; the command prints months only and never the date.
+Also: settings accept the three keys and refuse `experience_start = "2020-03-10"`, a date-time, `experience_months = 0` and a negative pause, each naming the key; the route is 403 without the key in Personal mode and answers with it; in Sample mode (with a fixed clock) it answers 6 months of 24 even when the settings hold a different start date; the badge response has no `months` key; the command prints months only and never the date.
 
 - [ ] **Step 2: See them fail.** - [ ] **Step 3: Implement.** - [ ] **Step 4:** `.venv/bin/python -m pytest -q`. - [ ] **Step 5: Commit** — `git commit -m "Experience tracker: months toward a target, behind Flight School's lock"`
 
@@ -303,8 +309,8 @@ Use this real route as the keyed-router test target in Task 2's test file instea
 **Files:**
 - Modify: `docs/RUNBOOK.md` (section 2, after the Touch ID helper line: "Flight School's lock needs the current helper: `scripts/app.py update` rebuilds it; in a development folder run `scripts/build_touch_id_helper.py`." Also the optional `[career]` experience keys.)
 
-- [ ] **Step 1: Fresh checks** — clear `__pycache__` and `.pytest_cache`; `.venv/bin/python -m pytest -q`; `ruff check . && ruff format --check .`; hook tests; `cd frontend && npm test && npm run typecheck && npm run build`; gitleaks over the full history; blocked words over every tracked file (scratch script, file names only). Expected: all clean.
+- [ ] **Step 1: Fresh checks** — clear `__pycache__` and `.pytest_cache`; `.venv/bin/python -m pytest -q`; `ruff check . && ruff format --check src scripts tests` plus the docs this branch changed (two older plan files on main already fail a repo-wide format check); hook tests; `cd frontend && npm test && npm run typecheck && npm run build`; gitleaks over the full history; blocked words over every tracked file (scratch script, file names only). Expected: all clean.
 
-- [ ] **Step 2: Live run (Sample mode, throwaway server on 127.0.0.1:5173 only)** — open Flight School's computer: six apps listed, each "coming later"; belt label shows no badge in Sample (last month done) or "Log due" when the Sample's latest month is left open by a test toggle; robot monitor reads "N / 34 ready". Screenshot for the scorecard.
+- [ ] **Step 2: Live run (Sample mode, throwaway server on 127.0.0.1:5173 only)** — set `AICITY_DATA_DIR` to a new scratch folder first (never the real data folder), and tell the owner before `scripts/app.py stop`; run `scripts/app.py start` afterwards. Then open Flight School's computer: six apps listed, each "coming later"; belt label shows no badge in Sample (last month done) or "Log due" when the Sample's latest month is left open by a test toggle; robot monitor reads "N / 34 ready". Screenshot for the scorecard.
 
 - [ ] **Step 3: Push and open the pull request** (code-only description). After merge: `scripts/app.py update` (it rebuilds the helper), quit and reopen. Security checkpoint due (a new lock and routes): say so in one line and ask the owner to check his usage limit before any audit.
