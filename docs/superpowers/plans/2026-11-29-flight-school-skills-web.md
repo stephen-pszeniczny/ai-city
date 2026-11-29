@@ -52,7 +52,7 @@
 - Consumes: tables from migrations 016, 017, 019; `COMPETENCIES`, `CATEGORIES` from `competencies.py`.
 - Produces: `web_graph(conn: sqlite3.Connection) -> dict` with exactly this shape:
 
-```python
+```text
 {
   "latest_month": "2026-10" | None,   # fs_months status 'done', newest done_at (rowid breaks ties)
   "nodes": [
@@ -132,7 +132,7 @@ def test_skill_pairs_are_deduplicated(conn): ...
 **Interfaces:**
 - Produces: `overview(conn: sqlite3.Connection, today: date, reminder_day: int) -> dict`:
 
-```python
+```text
 {
   "ready": int, "total": 34, "skills": int,
   "levels_this_year": int,        # sum(to - from) of events with from_level not null whose proposal month starts with today's year
@@ -201,6 +201,8 @@ def test_sample_web_is_dense(sample_conn_after_seed):
     assert len(evidence) >= 150
     assert all(n["evidence"] >= 2 for n in g["nodes"] if n["kind"] == "skill")
     assert sum(n["fresh"] for n in evidence) >= 10
+
+
 def test_an_older_sample_database_gets_the_extra_evidence_once(): ...
 def test_seed_flight_evidence_refuses_the_personal_database(): ...
 def test_extra_bullets_use_only_invented_text(): ...
