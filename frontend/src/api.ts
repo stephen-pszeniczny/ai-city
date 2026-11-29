@@ -87,6 +87,7 @@ export const setMode = async (mode: Mode): Promise<Mode> => {
   const now = (await request<{ mode: Mode }>("PUT", "/api/mode", { mode })).mode;
   forgetVaultKey(); // the engine locks the Vault on any switch, so the old key is dead
   forgetCareerKey(); // the same for Flight School
+  forgetJobsKey(); // and for Opportunity Office
   return now;
 };
 
@@ -788,6 +789,9 @@ export function onJobsLocked(listener: () => void): () => void {
 }
 
 export const hasJobsKey = () => jobsKey !== null;
+const forgetJobsKey = () => {
+  jobsKey = null;
+};
 
 export async function unlockJobs(): Promise<void> {
   const { key } = await request<{ key: string | null }>("POST", "/api/jobs/unlock");

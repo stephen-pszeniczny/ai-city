@@ -57,6 +57,6 @@ test("unknown counts give a neutral screen, never a made-up number", () => {
 });
 
 test("unbuilt or other buildings have no live view", () => {
-  assert.equal(liveStat("career", { dueToday: 3 }), null);
+  assert.equal(liveStat("gym", { dueToday: 3 }), null);
   assert.equal(liveStat("library", {}), null);
 });

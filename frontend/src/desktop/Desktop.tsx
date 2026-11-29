@@ -36,6 +36,11 @@ const ICONS: Record<string, string> = {
   statements: "▤",
   platforms: "🛰",
   log: "✎",
+  skills: "✦",
+  competencies: "◎",
+  archive: "▥",
+  resume: "☰",
+  study: "◔",
   construction: "⚠",
 };
 
@@ -140,7 +145,9 @@ export function Desktop({ id, name }: { id: BuildingId; name: string }) {
                     <StatementsPanel />
                   ) : openApp === "platforms" ? (
                     <PlatformsPanel />
-                  ) : openApp === "log" ? (
+                  ) : // Opportunity Office's. Flight School also has a "log" app: before it is
+                  // made ready, this needs a building check or Flight School's needs a new id.
+                  openApp === "log" ? (
                     <LogPanel />
                   ) : (
                     <UnderConstruction name={name} />
