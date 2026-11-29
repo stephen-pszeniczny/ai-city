@@ -50,11 +50,11 @@ test("Opportunity Office: Platforms first (it opens first), then Log", () => {
   );
 });
 
-test("Flight School lists its six apps, Skills first, none ready yet", () => {
+test("Flight School opens on Skills, the only ready app of its six", () => {
   assert.deepEqual(
     appsFor("career").map((a) => [a.id, a.name, a.ready]),
     [
-      ["skills", "Skills", false],
+      ["skills", "Skills", true],
       ["log", "Monthly log", false],
       ["competencies", "Competencies", false],
       ["archive", "Archive", false],
