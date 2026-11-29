@@ -6,6 +6,7 @@ list they make has the mix a demo needs (due soon, overdue, stale, done, archive
 
 import importlib.util
 import json
+import time
 from collections import Counter
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
@@ -607,9 +608,32 @@ def test_sample_flight_school_works_on_any_day(now):
         assert count(conn, f"fs_study WHERE day >= '{today.replace(day=1).isoformat()}'") == 0
 
 
+@pytest.fixture
+def toronto_clock():
+    """Put the process on Toronto time, then back, so a UTC machine tells the two apart."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("TZ", "America/Toronto")
+        time.tzset()
+        yield
+    time.tzset()  # after the context has put TZ back
+
+
+def test_sample_flight_months_follow_the_macs_local_date(toronto_clock):
+    now = datetime(2026, 12, 1, 3, 0, tzinfo=UTC)  # still 30 November in Toronto
+    with sample_conn() as conn:
+        assert seed_flight(conn, now) is True
+        months = conn.execute(
+            "SELECT month FROM fs_months WHERE status = 'done' ORDER BY month"
+        ).fetchall()
+    assert [m for (m,) in months] == [f"2026-{n:02d}" for n in range(5, 11)]
+
+
 def test_sample_flight_school_is_seeded_once():
+    from aicity.sample_data import FLIGHT_SEEDED_KEY
+
     seed_sample_database(clock=lambda: NOW)
     with sample_conn() as conn:
+        assert count(conn, f"meta WHERE key = '{FLIGHT_SEEDED_KEY}'") == 1
         first = flight_counts(conn)
         assert seed_flight(conn, NOW) is False
     seed_sample_database(clock=lambda: NOW + timedelta(days=40))  # a later month adds nothing
@@ -625,12 +649,22 @@ def test_an_older_sample_database_gets_flight_school_too():
         assert len(flight_store(conn).skills()) == 27
 
 
-def test_seeding_flight_school_touches_no_tasks():
+def test_seeding_flight_school_touches_no_tasks_or_notifications():
+    from aicity.notifications import NotificationStore
+
+    def snapshot(conn):
+        return [
+            conn.execute(f"SELECT * FROM {table} ORDER BY id").fetchall()
+            for table in ("tasks", "notifications")
+        ]
+
     with sample_conn() as conn:
         seed(conn, NOW)
-        before = conn.execute("SELECT * FROM tasks ORDER BY id").fetchall()
+        assert NotificationStore(conn, clock=lambda: NOW).check_reminders() == 1
+        before = snapshot(conn)
+        assert all(before)
         assert seed_flight(conn, NOW) is True
-        assert conn.execute("SELECT * FROM tasks ORDER BY id").fetchall() == before
+        assert snapshot(conn) == before
 
 
 @pytest.mark.parametrize("what", ["month", "skill"])
@@ -692,7 +726,7 @@ def test_sample_flight_school_uses_only_invented_text():
         assert {(r["title"], r["provider"]) for r in recs} == {
             (r.title, r.provider) for m in months for r in m.recommendations
         }
-        assert {r["provider"] for r in recs} <= {"", "Sample Night School", "Sample Open Library"}
+        assert {r["provider"] for r in recs} <= {"", "Sample Night School", "Sample Study Shelf"}
         assert all(r["url"] is None or r["url"].startswith("https://example.com/") for r in recs)
         evidence = {r[0] for r in conn.execute("SELECT evidence FROM fs_level_events")} - {""}
         assert evidence == {c.evidence for m in months for c in m.changes}
