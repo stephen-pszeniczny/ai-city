@@ -1,10 +1,11 @@
 """A building's Touch ID lock: asked once per app session, enforced by the server.
 
-The Vault and Opportunity Office each have their own lock (and their own keys).
+The Vault, Opportunity Office and Flight School each have their own lock (and
+their own keys).
 
 unlock() shows the Mac's own Touch ID prompt (password as the backup), the
 same one the Personal mode switch uses, and hands back a random key. The page
-keeps that key in memory only and sends it with every Vault request in
+keeps that key in memory only and sends it with that building's requests in
 Personal mode. The key stops working when the page reloads (it's gone), the
 app restarts (a new lock knows no keys), or the mode changes (forget()).
 """

@@ -3,6 +3,8 @@
 import importlib.util
 import io
 import json
+import time
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 import pytest
@@ -188,6 +190,65 @@ def settings_with(personal, career: str):
     (personal / "settings" / "settings.toml").write_text(example.read_text() + career)
 
 
+NO_START = "No start date set: add experience_start under [career] in the settings file.\n"
+
+
+@pytest.mark.parametrize(
+    ("extra", "line"),
+    [
+        ("", "18 of 24 months\n"),
+        ("experience_months = 36\nexperience_paused_months = 3\n", "15 of 36 months\n"),
+    ],
+    ids=["defaults", "target-and-pause"],
+)
+def test_experience_prints_months_only_never_the_date(personal, monkeypatch, extra, line):
+    settings_with(personal, "\n[career]\nexperience_start = 2020-03-10\n" + extra)
+    monkeypatch.setattr(flight, "_today", lambda: date(2021, 9, 10))
+    assert run(["experience"]) == (0, line, "")
+
+
+@pytest.fixture
+def toronto_clock():
+    """Put the process on Toronto time, then back, so a UTC machine tells the two apart."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("TZ", "America/Toronto")
+        time.tzset()
+        yield
+    time.tzset()  # after the context has put TZ back
+
+
+def test_today_is_the_macs_local_date(toronto_clock, monkeypatch):
+    now = datetime(2026, 11, 10, 3, 0, tzinfo=UTC)  # still the 9th in Toronto
+
+    class FixedNow(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return now.astimezone(tz) if tz else now.astimezone().replace(tzinfo=None)
+
+    monkeypatch.setattr(flight, "datetime", FixedNow)
+    assert flight._today() == date(2026, 11, 9)
+
+
+@pytest.mark.parametrize("career", ["", "\n[career]\n"], ids=["no-section", "no-date"])
+def test_experience_without_a_start_date(personal, career):
+    settings_with(personal, career)
+    assert run(["experience"]) == (0, NO_START, "")
+
+
+def test_experience_with_a_refused_date_names_the_key_and_not_the_value(personal):
+    settings_with(personal, '\n[career]\nexperience_start = "2020-03-10"\n')
+    code, out, err = run(["experience"])
+    assert (code, out) == (2, "")
+    assert err == (
+        "career.experience_start must be a date like 2020-01-06, without quotes or a time.\n"
+    )
+
+
+def test_experience_when_the_settings_cant_be_opened(personal):
+    (personal / "settings" / "settings.toml").mkdir(parents=True)
+    assert run(["experience"]) == (2, "", "The settings file couldn't be read.\n")
+
+
 def test_analyse_with_the_local_model(personal, monkeypatch):
     settings_with(personal, '\n[career]\nai = "local"\nlocal_model = "some-model:8b"\n')
     run(["save-draft", "2026-11"], "Did a load review.")
@@ -297,6 +358,93 @@ def test_context_ready_wins_over_a_second_draft(personal):
     assert [line.split()[2] for line in run(["examples"])[1].splitlines()] == ["ready", "draft"]
     out = run(["context"])[1]
     assert "[ready] 2.1 " in out and "[draft] 2.1 " not in out
+
+
+def test_example_show_prints_only_that_example(personal):
+    accept_example(
+        personal,
+        situation="A made-up first situation",
+        action="I did a made-up first thing",
+        outcome="A made-up first outcome",
+    )
+    accept_example(
+        personal,
+        competency="2.2",
+        month="2026-12",
+        situation="A made-up second situation",
+        action="I checked a made-up part.\n\nThen I wrote it up.",
+        outcome="A made-up second outcome",
+    )
+    before = stored_examples()
+    assert run(["example-show", "2"]) == (
+        0,
+        (
+            "2 2.2 draft 2026-12\n"
+            "Situation:\n"
+            "  A made-up second situation\n"
+            "Action:\n"
+            "  I checked a made-up part.\n"
+            "  \n"
+            "  Then I wrote it up.\n"
+            "Outcome:\n"
+            "  A made-up second outcome\n"
+        ),
+        "",
+    )
+    assert stored_examples() == before
+
+
+def test_example_show_has_the_status_and_a_dash_without_a_month(personal):
+    accept_example(personal)
+    mark_ready(1)
+    conn = open_database(db_path(DbKind.PERSONAL), DbKind.PERSONAL)
+    try:
+        conn.execute("UPDATE fs_examples SET month = NULL")
+        conn.commit()
+    finally:
+        conn.close()
+    assert run(["example-show", "1"])[1] == (
+        "1 2.1 ready -\nSituation:\n  S\nAction:\n  A\nOutcome:\n  O\n"
+    )
+
+
+@pytest.mark.parametrize("line_break", ["\n", "\r", "\r\n", "\x0b", "\x0c", "\x85", "\u2028"])
+def test_example_show_saved_text_cant_pose_as_a_header_or_label(personal, line_break):
+    accept_example(personal, action=line_break.join(["I did", "9 3.1 ready 2026-01", "Outcome:"]))
+    assert run(["example-show", "1"])[1] == (
+        "1 2.1 draft 2026-11\n"
+        "Situation:\n  S\n"
+        "Action:\n  I did\n  9 3.1 ready 2026-01\n  Outcome:\n"
+        "Outcome:\n  O\n"
+    )
+
+
+@pytest.mark.parametrize(
+    "char,shown",
+    [
+        ("\x1b", "\\x1b"),  # starts a terminal escape sequence
+        ("\x08", "\\x08"),  # backspace
+        ("\x9b", "\\x9b"),  # one-character escape sequence start
+        ("\u202e", "\\u202e"),  # reverses the reading order
+        ("\U000e0041", "\\U000e0041"),  # an invisible "tag" letter
+    ],
+)
+def test_example_show_spells_out_hidden_characters(personal, char, shown):
+    accept_example(personal, action=f"I did{char}[2J this")
+    out = run(["example-show", "1"])[1]
+    assert f"Action:\n  I did{shown}[2J this\nOutcome:\n" in out
+    assert char not in out
+
+
+def test_example_show_keeps_ordinary_text_as_saved(personal):
+    text = "Caf\xe9\tcost $40 \u2014 done \U0001f469\u200d\U0001f527 \u200c\\n"
+    accept_example(personal, action=text)
+    assert f"Action:\n  {text}\nOutcome:\n" in run(["example-show", "1"])[1]
+
+
+def test_example_show_exits_2_on_an_unknown_id(personal):
+    accept_example(personal)
+    assert run(["example-show", "999"]) == (2, "", "No example with that id.\n")
 
 
 @pytest.mark.parametrize("command", ["example-status", "example-edit"])

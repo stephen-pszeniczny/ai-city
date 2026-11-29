@@ -39,6 +39,7 @@ EXPECTED_AT_LEAST = {
     "/api/plan/routines",
     "/api/grocery",
     "/api/jobs/badge",
+    "/api/career/badge",
     "/api/jobs/platforms",
     "/api/jobs/projects",
     "/api/xp",

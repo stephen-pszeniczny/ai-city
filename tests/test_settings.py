@@ -44,6 +44,17 @@ def error_for(data: dict) -> str:
     return str(exc.value)
 
 
+# --- Unreadable content ----------------------------------------------------
+
+
+def test_a_number_too_long_to_read_is_a_settings_error(tmp_path):
+    f = tmp_path / "settings.toml"
+    f.write_text("x = " + "7" * 5000)  # over Python's 4,300-digit limit: a plain ValueError
+    with pytest.raises(SettingsError) as exc:
+        load_settings(f)
+    assert str(exc.value) == "Settings file has a value that can't be read."
+
+
 # --- The example file ------------------------------------------------------
 
 
@@ -81,6 +92,25 @@ def test_invalid_toml_is_reported(tmp_path):
     bad.write_text("[goals\nmonthly_income = ")
     with pytest.raises(SettingsError, match="valid TOML"):
         load_settings(bad)
+
+
+@pytest.mark.parametrize(
+    ("content", "message"),
+    [
+        (b"# made-up-marker caf\xe9\n", "Settings file isn't valid UTF-8 text."),
+        (
+            b"marker = " + b"[" * 100_000 + b"]" * 100_000,
+            "Settings file is nested too deeply to read.",
+        ),
+    ],
+    ids=["not-utf8", "too-deep"],
+)
+def test_unreadable_content_is_a_settings_error_that_quotes_nothing(tmp_path, content, message):
+    bad = tmp_path / "settings.toml"
+    bad.write_bytes(content)
+    with pytest.raises(SettingsError) as caught:
+        load_settings(bad)
+    assert str(caught.value) == message  # exact: nothing from the file
 
 
 # --- Sections and keys -----------------------------------------------------

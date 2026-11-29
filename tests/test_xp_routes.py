@@ -359,7 +359,7 @@ def test_a_settings_file_that_isnt_utf8_does_not_stop_the_start(app, caplog):
     assert finished(DbKind.SAMPLE) == [(sample_data.SAMPLE_ROUTINES[0].id,)]
     # The type only: the message could quote the private file.
     assert [r.getMessage() for r in caplog.records if r.name == "aicity.xp_routes"] == [
-        "Routine backfill skipped the personal database (UnicodeDecodeError)."
+        "Routine backfill skipped the personal database (SettingsError)."
     ]
 
 

@@ -1,13 +1,13 @@
 """Flight School's monthly to-do: "Log last month for Flight School" on the reminder day."""
 
-from datetime import UTC, datetime, time
+from datetime import UTC, date, datetime, time
 from types import SimpleNamespace
 
 import pytest
 
 from aicity.career_settings import CareerSettings
 from aicity.db import DbKind, open_database
-from aicity.flight_reminder import TODO_TITLE, check_flight_todo
+from aicity.flight_reminder import TODO_TITLE, check_flight_todo, log_due
 from aicity.flight_store import FlightStore
 from aicity.tasks import TaskStore
 
@@ -79,6 +79,38 @@ def test_a_later_reminder_day(conn):
 def test_january_asks_for_december(conn):
     check(conn, datetime(2027, 1, 1, 9, 30))
     assert conn.execute("SELECT month FROM fs_months").fetchone() == ("2026-12",)
+
+
+# --- Is last month's log due? (the badge) -------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("today", "reminder_day", "last_status", "due"),
+    [
+        (date(2026, 12, 1), 1, None, True),
+        (date(2026, 12, 2), 3, None, False),
+        (date(2026, 12, 3), 3, "proposed", True),
+        (date(2026, 12, 4), 1, "draft", True),
+        (date(2026, 12, 9), 1, "done", False),
+    ],
+)
+def test_log_due(conn, today, reminder_day, last_status, due):
+    if last_status is not None:
+        conn.execute(
+            "INSERT INTO fs_months (month, status, updated_at) "
+            "VALUES ('2026-11', ?, '2026-12-01T14:00:00Z')",
+            (last_status,),
+        )
+    assert log_due(conn, today, reminder_day) is due
+
+
+def test_log_due_looks_only_at_last_month(conn):
+    conn.execute(
+        "INSERT INTO fs_months (month, status, updated_at) "
+        "VALUES ('2026-12', 'done', '2027-01-02T14:00:00Z')"
+    )
+    assert log_due(conn, date(2027, 1, 5), 1) is False
+    assert log_due(conn, date(2027, 2, 5), 1) is True
 
 
 # --- From the background reminder check ---------------------------------------------

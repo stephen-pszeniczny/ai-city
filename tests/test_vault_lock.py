@@ -4,11 +4,12 @@ The real Touch ID prompt is replaced by a fake that answers what it's told.
 """
 
 import threading
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
-from aicity import config
+from aicity import config, main
 from aicity.main import create_app
 from aicity.mode import OwnerCheck, SwitchBusy, SwitchRefused, SwitchUnavailable
 from aicity.vault_lock import VaultLock
@@ -123,3 +124,54 @@ def test_switching_mode_shuts_the_jobs_lock(tmp_path, monkeypatch):
     key = app.state.jobs_lock.unlock()
     assert client.put("/api/mode", json={"mode": "personal"}).status_code == 200
     assert not app.state.jobs_lock.allows(key)
+
+
+# --- Flight School's lock, "career" (same mechanism, its own keys) ----------
+
+
+def test_career_refusal_names_flight_school():
+    with pytest.raises(SwitchRefused, match="Flight School stays locked"):
+        VaultLock(lambda: OwnerCheck.DECLINED, place="Flight School").unlock()
+
+
+def test_career_key_is_its_own(tmp_path, monkeypatch):
+    monkeypatch.setenv(config.DATA_DIR_ENV, str(tmp_path))
+    app = create_app(dev=False, ask=confirmed)
+    career = app.state.career_lock.unlock()
+    vault = app.state.vault_lock.unlock()
+    jobs = app.state.jobs_lock.unlock()
+    assert app.state.career_lock.allows(career)
+    assert not app.state.career_lock.allows(vault)
+    assert not app.state.career_lock.allows(jobs)
+    assert not app.state.vault_lock.allows(career)
+    assert not app.state.jobs_lock.allows(career)
+
+
+def test_switching_mode_shuts_the_career_lock(tmp_path, monkeypatch):
+    monkeypatch.setenv(config.DATA_DIR_ENV, str(tmp_path))
+    app = create_app(dev=False, ask=confirmed)
+    client = TestClient(app, base_url=APP_URL, headers={"origin": APP_URL})
+    key = app.state.career_lock.unlock()
+    assert client.put("/api/mode", json={"mode": "personal"}).status_code == 200
+    assert not app.state.career_lock.allows(key)
+
+
+def test_the_real_career_prompt_asks_for_flight_school(tmp_path, monkeypatch):
+    """With the real check wired in (stood in for here), the helper is told "career"."""
+    asked = []
+
+    def stand_in(operation: str = "mode") -> OwnerCheck:
+        asked.append(operation)
+        return OwnerCheck.DECLINED
+
+    monkeypatch.setenv(config.DATA_DIR_ENV, str(tmp_path))
+    monkeypatch.setattr(main, "ask_owner", stand_in)
+    app = create_app(dev=False, ask=stand_in)
+    with pytest.raises(SwitchRefused, match="Flight School stays locked"):
+        app.state.career_lock.unlock()
+    assert asked == ["career"]
+
+
+def test_the_helper_has_words_for_the_career_prompt():
+    swift = (Path(__file__).parent.parent / "helpers" / "confirm_owner.swift").read_text()
+    assert '"career": "open Flight School in the Asteroid Belt",' in swift

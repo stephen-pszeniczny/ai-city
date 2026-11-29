@@ -7,6 +7,9 @@ task reminder brings the shuttle, ticker and Mac notification. A Mac asleep on t
 gets it at the next check that month. The to-do is linked to the month, so it's made
 once, and it's completed when the month is done (flight_store.py). Runs from the
 background reminder check.
+
+log_due() answers the belt badge's question: from the reminder day (no time of day),
+is last month still not done?
 """
 
 import sqlite3
@@ -62,6 +65,16 @@ def check_flight_todo(
         return 1
 
     return with_transaction(conn, work, immediate=True)
+
+
+def log_due(conn: sqlite3.Connection, today: date, reminder_day: int) -> bool:
+    """True from the reminder day while last month isn't done."""
+    if today.day < reminder_day:
+        return False
+    row = conn.execute(
+        "SELECT status FROM fs_months WHERE month = ?", (_month_before(today),)
+    ).fetchone()
+    return row is None or row[0] != "done"
 
 
 def _month_before(day: date) -> str:

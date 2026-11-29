@@ -15,13 +15,15 @@ fresh database in tests stays empty.
 import hashlib
 import sqlite3
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from pathlib import Path
 
 from aicity.checkin_reminder import CHECKIN_TITLE
 from aicity.db import DatabaseError, DbKind, db_path, open_database, with_transaction
+from aicity.flight_proposals import validate_proposals
+from aicity.flight_store import FlightStore
 from aicity.fx import rate_on
 from aicity.grocery import GroceryStore
 from aicity.income import IncomeStore
@@ -173,6 +175,7 @@ def seed_sample_database(clock: Callable[[], datetime] = utc_now) -> bool:
         seed_checkin_notification(conn, now)
         seed_grocery(conn, now)
         seed_jobs(conn, now)
+        seed_flight(conn, now)
         seed_xp(conn, now)  # last: it marks the levels all the data above adds up to
         return seeded
     finally:
@@ -381,6 +384,545 @@ def seed_jobs(conn: sqlite3.Connection, now: datetime) -> bool:
 
     with_transaction(conn, work, immediate=True)
     return True
+
+
+# --- Sample Flight School ---------------------------------------------------------------
+
+FLIGHT_SEEDED_KEY = "sample_flight_seeded"
+
+
+@dataclass(frozen=True)
+class SampleSkill:
+    name: str
+    category: int  # 1-7, the competency categories
+    level: int  # the level it starts at
+    competencies: tuple[str, ...] = ()
+    related: tuple[str, ...] = ()  # only skills listed earlier: the engine skips others
+
+
+@dataclass(frozen=True)
+class SampleLevelChange:
+    skill: str
+    to: int
+    evidence: str
+
+
+@dataclass(frozen=True)
+class SampleExample:
+    competency: str
+    ready: bool  # marked ready as its month is reviewed; otherwise it stays a draft
+    situation: str
+    action: str
+    outcome: str
+
+
+@dataclass(frozen=True)
+class SampleRecommendation:
+    skill: str
+    kind: str  # task or course
+    title: str
+    provider: str = ""
+    url: str | None = None
+    price: str = ""
+    free: bool = True
+    hours: float | None = None
+
+
+@dataclass(frozen=True)
+class SampleBullet:
+    text: str
+    skills: tuple[str, ...]
+    competencies: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class SampleMonth:
+    bullets: tuple[SampleBullet, ...]  # at least one: its decision closes the month
+    examples: tuple[SampleExample, ...] = ()
+    skills: tuple[SampleSkill, ...] = ()
+    changes: tuple[SampleLevelChange, ...] = ()
+    recommendations: tuple[SampleRecommendation, ...] = ()
+    study: tuple[tuple[int, int, str], ...] = ()  # (day of the month, minutes, skill)
+
+
+# Six made-up months, oldest first; they become the six before the month it's seeded in.
+# All hobby and volunteer projects that never happened.
+SAMPLE_FLIGHT_MONTHS: tuple[SampleMonth, ...] = (
+    SampleMonth(
+        skills=(
+            SampleSkill("Python", 1, 4, ("1.5",)),
+            SampleSkill("MATLAB", 1, 2, ("1.5",)),
+            SampleSkill("Data analysis", 1, 2, ("1.5",), ("Python", "MATLAB")),
+            SampleSkill("Statistics", 1, 2, ("1.5",), ("Data analysis",)),
+            SampleSkill("Thermodynamics", 1, 3, ("1.4",)),
+            SampleSkill("Fluid mechanics", 1, 2, ("1.4",), ("Thermodynamics",)),
+            SampleSkill("Mechanical design", 1, 3, ("1.4", "1.2")),
+            SampleSkill("CAD", 1, 2, ("1.10",), ("Mechanical design",)),
+            SampleSkill("Codes & standards", 1, 1, ("1.1",), ("Mechanical design",)),
+            SampleSkill("AI model evaluation", 1, 4, ("1.5",), ("Python",)),
+            SampleSkill("Technical writing", 2, 2, ("2.2",), ("AI model evaluation",)),
+            SampleSkill("Presenting", 2, 1, ("2.1",), ("Technical writing",)),
+            SampleSkill("Client communication", 2, 2, ("2.1",), ("Presenting",)),
+            SampleSkill("Scheduling", 3, 2, ("3.1",)),
+            SampleSkill("Cost estimating", 3, 1, ("3.4",), ("Scheduling",)),
+            SampleSkill("Teamwork", 4, 2, ("4.1",), ("Client communication",)),
+            SampleSkill("Ethics", 5, 2, ("5.1",)),
+            SampleSkill("Quality review", 5, 3, ("1.9",), ("Ethics",)),
+            SampleSkill("Safety", 5, 2, ("1.6",), ("Codes & standards",)),
+            SampleSkill("Self-review", 7, 1, ("5.6",), ("Quality review",)),
+            SampleSkill("Courses", 7, 2, ("7.1",), ("Self-review",)),
+            SampleSkill("Time management", 7, 3, ("3.3",), ("Scheduling",)),
+        ),
+        bullets=(
+            SampleBullet(
+                "Wrote a Python script that tidies readings from a backyard weather station.",
+                ("Python", "Data analysis"),
+                ("1.5",),
+            ),
+            SampleBullet(
+                "Drew a bike repair stand in CAD for a community workshop.",
+                ("CAD", "Mechanical design"),
+                ("1.10",),
+            ),
+            SampleBullet(
+                "Made a one-page build schedule for the repair stand.",
+                ("Scheduling", "Time management"),
+                ("3.1",),
+            ),
+            SampleBullet(
+                "Finished a short refresher on heat transfer basics.",
+                ("Thermodynamics", "Courses"),
+                ("7.1",),
+            ),
+        ),
+        examples=(
+            SampleExample(
+                "1.4",
+                True,
+                "I volunteered to design a bike repair stand for a community workshop.",
+                "I listed the loads, sized the post and base by hand, and checked that the "
+                "stand would not tip with a heavy bike on one arm.",
+                "I gave the volunteers a drawing and a parts list they could build from.",
+            ),
+            SampleExample(
+                "1.10",
+                False,
+                "I needed to show other volunteers how the repair stand fits together.",
+                "I made a dimensioned drawing with an exploded view and numbered each part.",
+                "I used their questions to mark two dimensions that needed to be clearer.",
+            ),
+        ),
+        recommendations=(
+            SampleRecommendation(
+                "Presenting",
+                "task",
+                "Give a five-minute talk about a hobby project",
+                hours=3,
+            ),
+        ),
+    ),
+    SampleMonth(
+        skills=(
+            SampleSkill("Agent testing", 1, 3, (), ("Python", "Quality review")),
+            SampleSkill("Rubric writing", 2, 3, (), ("AI model evaluation", "Technical writing")),
+        ),
+        changes=(
+            SampleLevelChange("MATLAB", 3, "Modelled and plotted a cooling curve on my own."),
+        ),
+        bullets=(
+            SampleBullet(
+                "Modelled how a mug of water cools and compared it with my own readings.",
+                ("MATLAB", "Thermodynamics"),
+                ("1.5",),
+            ),
+            SampleBullet(
+                "Wrote a scoring rubric for a practice set of made-up answers.",
+                ("Rubric writing", "AI model evaluation"),
+                ("2.2",),
+            ),
+            SampleBullet(
+                "Added repeatable test cases to a toy to-do list assistant.",
+                ("Agent testing", "Python"),
+            ),
+        ),
+        examples=(
+            SampleExample(
+                "1.5",
+                True,
+                "I modelled how a mug of water cools and wanted to know if I could trust it.",
+                "I solved the simple case by hand, compared it with my model, then measured "
+                "a real mug and plotted all three together.",
+                "I found my heat loss estimate was too low, corrected it and noted why.",
+            ),
+            SampleExample(
+                "2.2",
+                True,
+                "I wrote build notes for volunteers who had never used our workshop.",
+                "I cut the notes to short numbered steps, added a photo for each step and "
+                "asked a first-time volunteer to follow them while I watched.",
+                "I rewrote the two steps that caused trouble, and the notes now stand alone.",
+            ),
+            SampleExample(
+                "1.7",
+                False,
+                "I was helping plan a rain barrel stand with an overflow line.",
+                "I sketched the barrel, stand, tap and overflow as one system and traced "
+                "where the water goes when each part is blocked.",
+                "I added a second overflow path to the sketch.",
+            ),
+        ),
+        recommendations=(
+            SampleRecommendation(
+                "MATLAB",
+                "course",
+                "Introductory modelling exercises",
+                "Sample Study Shelf",
+                "https://example.com/modelling",
+                hours=8,
+            ),
+        ),
+    ),
+    SampleMonth(
+        skills=(
+            SampleSkill("Risk assessment", 3, 1, ("1.3",), ("Cost estimating",)),
+            SampleSkill("Sustainability", 6, 1, ("6.5",), ("Mechanical design",)),
+        ),
+        changes=(
+            SampleLevelChange(
+                "Technical writing", 3, "Wrote build notes a first-time volunteer could follow."
+            ),
+        ),
+        bullets=(
+            SampleBullet(
+                "Listed what could go wrong with the rain barrel stand and how to prevent it.",
+                ("Risk assessment", "Safety"),
+                ("1.3",),
+            ),
+            SampleBullet(
+                "Compared reclaimed and new lumber for the stand.",
+                ("Sustainability", "Cost estimating"),
+                ("6.5",),
+            ),
+            SampleBullet(
+                "Rewrote the workshop build notes as short numbered steps.",
+                ("Technical writing",),
+                ("2.2",),
+            ),
+            SampleBullet(
+                "Helped two volunteers divide up the cutting and assembly.",
+                ("Teamwork",),
+                ("4.1",),
+            ),
+        ),
+        examples=(
+            SampleExample(
+                "1.3",
+                True,
+                "I was planning a stand to hold a full rain barrel beside a garden shed.",
+                "I listed tipping, rot and overloading as risks, rated each one, and chose "
+                "a wider base, a gravel pad and a marked fill limit.",
+                "I recorded each risk with its fix so the next builder can check them.",
+            ),
+            SampleExample(
+                "4.1",
+                True,
+                "I joined a small volunteer team building garden beds with mixed experience.",
+                "I asked what each person wanted to learn, paired new and practised "
+                "builders, and checked in with each pair during the morning.",
+                "I saw every pair finish a bed and heard what to change next time.",
+            ),
+            SampleExample(
+                "6.5",
+                False,
+                "I had to pick materials for outdoor garden beds.",
+                "I compared reclaimed and new lumber on cost, expected life and how each "
+                "could be reused or thrown out.",
+                "I suggested reclaimed boards where they would not touch soil.",
+            ),
+        ),
+        recommendations=(
+            SampleRecommendation(
+                "Cost estimating",
+                "course",
+                "Estimating basics evening class",
+                "Sample Night School",
+                "https://example.com/estimating",
+                price="$40",
+                free=False,
+                hours=12,
+            ),
+            SampleRecommendation(
+                "Sustainability", "task", "Compare the lifetime of two garden bed materials"
+            ),
+        ),
+    ),
+    SampleMonth(
+        skills=(SampleSkill("Mentoring", 4, 1, (), ("Teamwork",)),),
+        changes=(
+            SampleLevelChange(
+                "Data analysis", 3, "Cleaned and charted three months of sample readings."
+            ),
+        ),
+        bullets=(
+            SampleBullet(
+                "Charted three months of weather station readings and flagged bad ones.",
+                ("Data analysis", "Statistics"),
+                ("1.5",),
+            ),
+            SampleBullet(
+                "Showed a new volunteer how to read a drawing.",
+                ("Mentoring", "CAD"),
+                ("2.1",),
+            ),
+            SampleBullet(
+                "Checked the stand drawing against my own review checklist.",
+                ("Quality review", "Self-review"),
+                ("1.9",),
+            ),
+        ),
+        examples=(
+            SampleExample(
+                "1.9",
+                True,
+                "I finished a stand drawing that another volunteer was going to build from.",
+                "I wrote a short checklist, checked the drawing against it, then asked a "
+                "second person to review it before any wood was cut.",
+                "I fixed one wrong dimension before it reached the build day.",
+            ),
+            SampleExample(
+                "2.1",
+                True,
+                "I had to explain a change of plan to volunteers on a build morning.",
+                "I showed the old and new sketches side by side, explained the reason in "
+                "plain words and asked each pair to repeat their next step.",
+                "I started the build on time with everyone working from the new sketch.",
+            ),
+        ),
+        recommendations=(
+            SampleRecommendation(
+                "Statistics",
+                "course",
+                "Statistics practice problems",
+                "Sample Study Shelf",
+                "https://example.com/statistics",
+                hours=6,
+            ),
+        ),
+    ),
+    SampleMonth(
+        changes=(SampleLevelChange("Teamwork", 3, "Planned and ran a volunteer build morning."),),
+        bullets=(
+            SampleBullet(
+                "Planned a volunteer build morning with tasks for each pair.",
+                ("Teamwork", "Scheduling"),
+                ("3.2",),
+            ),
+            SampleBullet(
+                "Estimated materials for two garden beds and compared with the receipts.",
+                ("Cost estimating",),
+                ("3.4",),
+            ),
+            SampleBullet(
+                "Estimated pressure loss in a garden hose and tested it with a bucket.",
+                ("Fluid mechanics",),
+                ("1.4",),
+            ),
+            SampleBullet(
+                "Read a short guide on safe ladder and power tool use.",
+                ("Safety",),
+                ("1.6",),
+            ),
+        ),
+        examples=(
+            SampleExample(
+                "3.1",
+                True,
+                "I organised a build morning for two garden beds with a fixed finish time.",
+                "I broke the work into tasks, put them in order, gave each one an owner and "
+                "kept a spare task ready for anyone who finished early.",
+                "I finished both beds and wrote down which task I had underestimated.",
+            ),
+            SampleExample(
+                "3.5",
+                True,
+                "I wanted to know how my first build morning had gone for the volunteers.",
+                "I asked each person for one thing to keep and one to change, wrote the "
+                "answers down and replied to each with what I would do.",
+                "I changed the tool layout and the opening briefing for the next one.",
+            ),
+            SampleExample(
+                "3.4",
+                False,
+                "I estimated the materials for two garden beds before buying anything.",
+                "I priced each part, added an allowance for offcuts and compared my total "
+                "with the receipts afterwards.",
+                "I found I had left out fasteners and added them to my estimate sheet.",
+            ),
+        ),
+        recommendations=(
+            SampleRecommendation(
+                "Risk assessment", "task", "Write a risk list for the next build day", hours=1.5
+            ),
+        ),
+        study=((5, 45, "Statistics"), (14, 30, "Fluid mechanics"), (23, 60, "MATLAB")),
+    ),
+    SampleMonth(
+        changes=(
+            SampleLevelChange(
+                "Python", 5, "Rebuilt the weather station tool with tests and a guide."
+            ),
+            SampleLevelChange(
+                "Codes & standards", 2, "Found and summarised the guidance for a practice deck."
+            ),
+            SampleLevelChange("Self-review", 2, "Reviewed six months of notes and listed gaps."),
+        ),
+        bullets=(
+            SampleBullet(
+                "Rebuilt the weather station tool with tests and a short user guide.",
+                ("Python", "Technical writing"),
+                ("1.5", "2.2"),
+            ),
+            SampleBullet(
+                "Summarised the public guidance that would apply to a practice deck design.",
+                ("Codes & standards",),
+                ("1.1",),
+            ),
+            SampleBullet(
+                "Reviewed my last six months of notes and listed three gaps to work on.",
+                ("Self-review",),
+                ("7.2",),
+            ),
+            SampleBullet(
+                "Presented the repair stand design at a hobby club's show-and-tell.",
+                ("Presenting",),
+                ("2.1",),
+            ),
+            SampleBullet(
+                "Worked through exercises on test design for a toy assistant.",
+                ("Agent testing", "Courses"),
+                ("7.1",),
+            ),
+        ),
+        examples=(
+            SampleExample(
+                "7.2",
+                True,
+                "I wanted to plan my learning instead of picking topics at random.",
+                "I reread six months of notes, marked where I had guessed or asked for "
+                "help, and grouped those moments into three gaps.",
+                "I chose cost estimating, presenting and statistics to work on first.",
+            ),
+            SampleExample(
+                "5.6",
+                True,
+                "I noticed my time estimates for hobby builds were often too short.",
+                "I compared planned and actual times, saw that I left out setup and "
+                "clean-up, and added both to my planning sheet.",
+                "I now give others a range and say what I am unsure about.",
+            ),
+            SampleExample(
+                "7.1",
+                True,
+                "I set out to finish a set of short courses alongside my hobby projects.",
+                "I picked ones tied to a current project, logged my study time and used "
+                "each topic on the project soon after.",
+                "I finished the heat transfer refresher and applied it to my cooling model.",
+            ),
+        ),
+        recommendations=(
+            SampleRecommendation(
+                "Presenting",
+                "course",
+                "Short talks workshop",
+                "Sample Night School",
+                price="$25",
+                free=False,
+            ),
+            SampleRecommendation(
+                "Codes & standards",
+                "task",
+                "Make a one-page index of the guidance you looked up",
+                hours=2,
+            ),
+        ),
+        study=((3, 60, "Cost estimating"), (11, 45, "Presenting"), (24, 75, "Statistics")),
+    ),
+)
+
+
+def seed_flight(conn: sqlite3.Connection, now: datetime) -> bool:
+    """Six made-up months of Flight School logs, once. Sample database only.
+
+    Each month goes through the real review (proposals, then accept one at a time), so
+    the progress checks are the engine's own. All in one transaction: all of it is saved,
+    or none. Does nothing if Flight School has already been used here, since the made-up
+    months could clash with what's there.
+    """
+    label = conn.execute("SELECT value FROM meta WHERE key = 'db_kind'").fetchone()
+    if label is None or label[0] != DbKind.SAMPLE.value:
+        raise DatabaseError("Sample Flight School data only goes into the Sample database.")
+    clock = _StepClock(now)
+    # stale_after_days only affects reading; no to-do is made or finished here.
+    store = FlightStore(conn, TaskStore(conn, stale_after_days=7, clock=clock), clock=clock)
+    today = now.astimezone().date()  # months are local Mac months, like the badge's
+
+    def work() -> bool:
+        if conn.execute("SELECT 1 FROM meta WHERE key = ?", (FLIGHT_SEEDED_KEY,)).fetchone():
+            return False
+        if conn.execute(
+            "SELECT 1 FROM fs_months UNION ALL SELECT 1 FROM fs_skills LIMIT 1"
+        ).fetchone():
+            return False
+        count = len(SAMPLE_FLIGHT_MONTHS)
+        for back, sample in zip(range(count, 0, -1), SAMPLE_FLIGHT_MONTHS, strict=True):
+            first = _months_before(today, back)
+            following = _months_before(today, back - 1)
+            # Reviewed on the 2nd of the month after (or now, if that hasn't come yet).
+            reviewed = datetime.combine(following.replace(day=2), time(12)).astimezone()
+            clock.now = min(reviewed, now)
+            _seed_flight_month(store, f"{first:%Y-%m}", first, sample)
+        conn.execute("INSERT INTO meta (key, value) VALUES (?, '1')", (FLIGHT_SEEDED_KEY,))
+        return True
+
+    return with_transaction(conn, work, immediate=True)
+
+
+def _seed_flight_month(store: FlightStore, month: str, first: date, sample: SampleMonth) -> None:
+    """Propose one made-up month and accept it all. Its last bullet closes the month."""
+    for day, minutes, skill in sample.study:
+        # Logged before the month closes, so its progress check counts the time. The
+        # skills studied are all from earlier months.
+        store.log_study(first.replace(day=day).isoformat(), minutes, skill)
+    # Skills first (level changes and recommendations need theirs); bullets last.
+    items = [
+        *(_proposal("new_skill", s) for s in sample.skills),
+        *(_proposal("level_change", c) for c in sample.changes),
+        *(_proposal("example", e, drop="ready") for e in sample.examples),
+        *(_proposal("recommendation", r) for r in sample.recommendations),
+        *(_proposal("bullet", b) for b in sample.bullets),
+    ]
+    ids = store.add_proposals(month, validate_proposals(items))
+    for proposal_id in ids[:-1]:
+        store.decide(proposal_id, "accept")
+    ready = {e.competency for e in sample.examples if e.ready}
+    for example in store.examples():
+        if example["month"] == month and example["competency_id"] in ready:
+            store.set_example_status(example["id"], "ready")
+    store.decide(ids[-1], "accept")
+
+
+def _proposal(kind: str, sample: object, *, drop: str | None = None) -> dict:
+    payload = {k: list(v) if isinstance(v, tuple) else v for k, v in asdict(sample).items()}
+    payload.pop(drop, None)
+    if payload.get("hours", 0) is None:  # optional: left out when there's no figure
+        del payload["hours"]
+    return {"kind": kind, "payload": payload}
+
+
+def _months_before(day: date, count: int) -> date:
+    """The first day of the month `count` months before day's month."""
+    year, month = divmod(day.year * 12 + day.month - 1 - count, 12)
+    return date(year, month + 1, 1)
 
 
 XP_SEEDED_KEY = "sample_xp_seeded"

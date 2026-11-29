@@ -16,6 +16,7 @@ from pydantic import BaseModel, ConfigDict
 
 from aicity import (
     config,
+    flight_routes,
     grocery_routes,
     jobs_routes,
     mac_notify,
@@ -119,12 +120,14 @@ def create_app(
     # Which database the routes use: the mode saved last time (Sample if none).
     app.state.db_kind = load_saved_mode()
     app.state.mode_switcher = ModeSwitcher(app.state, ask)
-    # The Vault's Touch ID lock (memory only, so a restart locks it again).
+    # The buildings' Touch ID locks (memory only, so a restart locks them again).
     # The real Touch ID prompt names what it's for; tests pass their own fake ask.
     vault_ask = (lambda: ask_owner(operation="vault")) if ask is ask_owner else ask
     jobs_ask = (lambda: ask_owner(operation="jobs")) if ask is ask_owner else ask
+    career_ask = (lambda: ask_owner(operation="career")) if ask is ask_owner else ask
     app.state.vault_lock = VaultLock(vault_ask)
     app.state.jobs_lock = VaultLock(jobs_ask, place="Opportunity Office")
+    app.state.career_lock = VaultLock(career_ask, place="Flight School")
     # The clock the routes use; tests replace it with a fake one.
     app.state.clock = utc_now
     app.state.reminder_loop = None
@@ -138,6 +141,7 @@ def create_app(
     routine_routes.register(app)
     grocery_routes.register(app)
     jobs_routes.register(app)
+    flight_routes.register(app)
     xp_routes.register(app)
 
     @app.get("/api/health")
@@ -161,9 +165,11 @@ def create_app(
         409 a switch is already waiting, 503 Touch ID can't run.
         """
         switched = request.app.state.mode_switcher.switch(DbKind(body.mode))
-        # Any switch locks the Vault and Opportunity Office again, so Touch ID is asked afresh.
+        # Any switch locks the Vault, Opportunity Office and Flight School again,
+        # so Touch ID is asked afresh.
         request.app.state.vault_lock.forget()
         request.app.state.jobs_lock.forget()
+        request.app.state.career_lock.forget()
         request.app.state.pending_imports.clear()
         if switched is DbKind.SAMPLE:
             # Take any real reminder titles off the screen before a demo.

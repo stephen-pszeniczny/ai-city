@@ -12,6 +12,8 @@
                                                the resume
     flight.py examples                         one line per example: id, competency, status,
                                                month and text lengths (never the text)
+    flight.py example-show ID                  print one example's saved text, indented
+                                               (hidden characters are spelled out)
     flight.py example-edit ID FILE             replace an example's text (JSON file with
                                                situation, action and outcome)
     flight.py example-status ID draft|ready    mark an example (only ready ones count)
@@ -19,6 +21,8 @@
     flight.py resume-export PATH               write the current resume as a Word file
     flight.py analyse YYYY-MM                  run the local model (when [career] ai = "local")
                                                on the month's draft and save its proposals
+    flight.py experience                       months of experience toward the target (never
+                                               the start date)
 
 Works only on the Personal database, and never creates it (open the app once first).
 Prints only what was asked for. Exit 0 on success, 2 with a one-line message otherwise.
@@ -27,7 +31,8 @@ Prints only what was asked for. Exit 0 on success, 2 with a one-line message oth
 import argparse
 import json
 import sys
-from datetime import UTC, datetime
+import unicodedata
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -38,6 +43,7 @@ import httpx
 
 from aicity.competencies import CATEGORIES, COMPETENCIES, LIMITS
 from aicity.db import DbKind, db_path, open_database
+from aicity.experience import progress
 from aicity.flight_local import analyse_local
 from aicity.flight_proposals import validate_proposals
 from aicity.flight_resume import (
@@ -170,6 +176,18 @@ def _examples(store: FlightStore, args, stdin, stdout) -> None:
         print(f"{e['id']} {e['competency_id']} {e['status']} {month} {sizes}", file=stdout)
 
 
+def _example_show(store: FlightStore, args, stdin, stdout) -> None:
+    e = next((e for e in store.examples() if e["id"] == args.id), None)
+    if e is None:
+        raise _Stop("No example with that id.")
+    print(f"{e['id']} {e['competency_id']} {e['status']} {e['month'] or '-'}", file=stdout)
+    for part in LIMITS:
+        print(f"{part.capitalize()}:", file=stdout)
+        # Every line of saved text is indented, so none can pass for a label or a first line.
+        for line in e[part].splitlines():
+            print(f"  {_visible(line)}", file=stdout)
+
+
 def _example_edit(store: FlightStore, args, stdin, stdout) -> None:
     data = _read_json(args.file)
     if not isinstance(data, dict) or set(data) != set(LIMITS):
@@ -221,7 +239,45 @@ def _resume_export(store: FlightStore, args, stdin, stdout) -> None:
     print(f"Wrote {args.path}.", file=stdout)
 
 
+def _experience(store: FlightStore, args, stdin, stdout) -> None:
+    try:
+        career = load_settings().career
+    except SettingsError as exc:  # names the key or the line, never the date
+        raise _Stop(str(exc)) from None
+    except OSError:
+        raise _Stop("The settings file couldn't be read.") from None
+    if career is None or career.experience_start is None:
+        print(
+            "No start date set: add experience_start under [career] in the settings file.",
+            file=stdout,
+        )
+        return
+    result = progress(
+        career.experience_start,
+        _today(),
+        career.experience_months,
+        career.experience_paused_months,
+    )
+    print(f"{result['months']} of {result['target']} months", file=stdout)
+
+
 # --- Helpers -----------------------------------------------------------------------
+
+
+def _today() -> date:
+    return datetime.now(UTC).astimezone().date()
+
+
+def _visible(line: str) -> str:
+    """Spell out control and invisible format characters, so stored text can't drive the
+    terminal or hide words in what the model reads. Tabs and the two joiners that emoji and
+    some scripts need are kept."""
+    return "".join(
+        c.encode("unicode_escape").decode()
+        if unicodedata.category(c) in ("Cc", "Cf") and c not in "\t\u200c\u200d"
+        else c
+        for c in line
+    )
 
 
 def _read_json(file: str):
@@ -285,6 +341,10 @@ def _parser() -> argparse.ArgumentParser:
     s = sub.add_parser("examples")
     s.set_defaults(run=_examples)
 
+    s = sub.add_parser("example-show")
+    s.add_argument("id", type=int)
+    s.set_defaults(run=_example_show)
+
     s = sub.add_parser("example-edit")
     s.add_argument("id", type=int)
     s.add_argument("file")
@@ -307,6 +367,9 @@ def _parser() -> argparse.ArgumentParser:
     s = sub.add_parser("analyse")
     s.add_argument("month")
     s.set_defaults(run=_analyse)
+
+    s = sub.add_parser("experience")
+    s.set_defaults(run=_experience)
     return p
 
 

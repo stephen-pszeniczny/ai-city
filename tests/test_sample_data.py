@@ -5,7 +5,10 @@ list they make has the mix a demo needs (due soon, overdue, stale, done, archive
 """
 
 import importlib.util
+import json
+import time
 from collections import Counter
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -14,11 +17,14 @@ import pytest
 
 from aicity import config
 from aicity.db import DatabaseError, DbKind, db_path, open_database
+from aicity.flight_reminder import log_due
+from aicity.flight_store import FlightStore
 from aicity.sample_data import (
     SAMPLE_TASKS,
     last_seeded_payday,
     reset_sample_database,
     seed,
+    seed_flight,
     seed_sample_database,
 )
 from aicity.tasks import TaskStore
@@ -471,3 +477,256 @@ def test_seed_jobs_refuses_the_personal_database():
     conn = open_database(db_path(DbKind.PERSONAL), DbKind.PERSONAL)
     with pytest.raises(DatabaseError):
         seed_jobs(conn, NOW)
+
+
+# --- Sample Flight School ---------------------------------------------------------------
+
+
+def local(*parts: int) -> datetime:
+    """A moment on the Mac's own clock."""
+    return datetime(*parts).astimezone()
+
+
+@contextmanager
+def sample_conn(kind: DbKind = DbKind.SAMPLE):
+    conn = open_database(db_path(kind), kind)
+    try:
+        yield conn
+    finally:
+        conn.close()
+
+
+def flight_store(conn) -> FlightStore:
+    return FlightStore(conn, TaskStore(conn, stale_after_days=7), clock=lambda: NOW)
+
+
+def count(conn, sql: str) -> int:
+    return conn.execute(f"SELECT count(*) FROM {sql}").fetchone()[0]
+
+
+def flight_counts(conn) -> list[int]:
+    tables = (
+        "fs_months",
+        "fs_proposals",
+        "fs_bullets",
+        "fs_examples",
+        "fs_skills",
+        "fs_skill_links",
+        "fs_level_events",
+        "fs_recommendations",
+        "fs_study",
+        "fs_study_target",
+        "fs_progress",
+    )
+    return [count(conn, table) for table in tables]
+
+
+def test_sample_flight_school_is_dense_enough_for_the_web():
+    seed_sample_database(clock=lambda: NOW)
+    with sample_conn() as conn:
+        store = flight_store(conn)
+        skills = store.skills()
+        assert len(skills) == 27
+        assert {s["category"] for s in skills} == set(range(1, 8))
+        assert {s["level"] for s in skills} == {1, 2, 3, 4, 5}
+        assert store.coverage() == (12, 34)
+        examples = store.examples()
+        assert len(examples) == 16
+        assert Counter(e["status"] for e in examples) == {"ready": 12, "draft": 4}
+        assert len({e["competency_id"] for e in examples}) == 16
+        assert count(conn, "fs_months WHERE status = 'done'") == 6
+        per_month = conn.execute("SELECT count(*) FROM fs_bullets GROUP BY month").fetchall()
+        assert len(per_month) == 6 and all(3 <= n <= 6 for (n,) in per_month)
+        recs = store.recommendations()
+        assert 6 <= len(recs) <= 10
+        assert {r["kind"] for r in recs} == {"task", "course"}
+        assert {r["free"] for r in recs} == {0, 1}
+        assert any(r["hours"] for r in recs) and any(r["hours"] is None for r in recs)
+        assert {r["status"] for r in recs} == {"open"}
+        assert count(conn, "fs_proposals WHERE status <> 'accepted'") == 0
+        assert store.study_target() == 0
+        assert count(conn, "fs_study_target") == 0
+
+
+def test_sample_flight_school_links_skills_as_declared():
+    from aicity.sample_data import SAMPLE_FLIGHT_MONTHS
+
+    seed_sample_database(clock=lambda: NOW)
+    with sample_conn() as conn:
+        links = conn.execute(
+            "SELECT a.name, b.name FROM fs_skill_links l JOIN fs_skills a ON a.id = l.skill_id "
+            "JOIN fs_skills b ON b.id = l.other_skill_id"
+        ).fetchall()
+        names = {s["name"] for s in flight_store(conn).skills()}
+        bullet_links = conn.execute("SELECT links_json FROM fs_bullets").fetchall()
+    # The engine silently skips a related skill that doesn't exist yet: none may be lost.
+    declared = {
+        (s.name, other) for m in SAMPLE_FLIGHT_MONTHS for s in m.skills for other in s.related
+    }
+    assert declared and set(links) == declared
+    for (text,) in bullet_links:
+        linked = json.loads(text)["skills"]
+        assert linked and set(linked) <= names
+
+
+@pytest.mark.parametrize(
+    "now",
+    [
+        local(2026, 11, 17, 15, 0),
+        local(2027, 1, 1, 0, 30),  # the months cross a year, on a first of the month
+        local(2026, 12, 31, 23, 50),
+        local(2026, 3, 1, 0, 5),  # the day after February
+        local(2026, 8, 31, 8, 0),
+    ],
+)
+def test_sample_flight_school_works_on_any_day(now):
+    seed_sample_database(clock=lambda: now)
+    today = now.date()
+    index = today.year * 12 + today.month - 1
+    expected = [f"{(index - n) // 12}-{(index - n) % 12 + 1:02d}" for n in range(6, 0, -1)]
+    with sample_conn() as conn:
+        rows = conn.execute("SELECT month, status, draft FROM fs_months ORDER BY month").fetchall()
+        assert rows == [(month, "done", "") for month in expected]  # this month: no draft
+        assert log_due(conn, today, 1) is False
+
+        progress = conn.execute(
+            "SELECT month, competencies_ready, competencies_new, level_changes_json, "
+            "study_minutes, resume_label, made_at FROM fs_progress ORDER BY month"
+        ).fetchall()
+        assert [r[1] for r in progress] == [1, 3, 5, 7, 9, 12]
+        assert [r[2] for r in progress] == [1, 2, 2, 2, 2, 3]
+        grown = [[c for c in json.loads(r[3]) if c["from"] is not None] for r in progress]
+        assert [len(changes) for changes in grown] == [0, 1, 1, 1, 1, 3]
+        assert all(c["to"] > c["from"] for changes in grown for c in changes)
+        assert len(json.loads(progress[-1][3])) == 3  # no new skills in the latest month
+        assert [r[4] for r in progress] == [0, 0, 0, 0, 135, 180]
+        assert {r[5] for r in progress} == {None}
+
+        stamp = now.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+        made = [r[6] for r in progress]
+        assert made == sorted(made) and made[-1] <= stamp
+        assert count(conn, f"fs_study WHERE day >= '{today.replace(day=1).isoformat()}'") == 0
+
+
+@pytest.fixture
+def toronto_clock():
+    """Put the process on Toronto time, then back, so a UTC machine tells the two apart."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("TZ", "America/Toronto")
+        time.tzset()
+        yield
+    time.tzset()  # after the context has put TZ back
+
+
+def test_sample_flight_months_follow_the_macs_local_date(toronto_clock):
+    now = datetime(2026, 12, 1, 3, 0, tzinfo=UTC)  # still 30 November in Toronto
+    with sample_conn() as conn:
+        assert seed_flight(conn, now) is True
+        months = conn.execute(
+            "SELECT month FROM fs_months WHERE status = 'done' ORDER BY month"
+        ).fetchall()
+    assert [m for (m,) in months] == [f"2026-{n:02d}" for n in range(5, 11)]
+
+
+def test_sample_flight_school_is_seeded_once():
+    from aicity.sample_data import FLIGHT_SEEDED_KEY
+
+    seed_sample_database(clock=lambda: NOW)
+    with sample_conn() as conn:
+        assert count(conn, f"meta WHERE key = '{FLIGHT_SEEDED_KEY}'") == 1
+        first = flight_counts(conn)
+        assert seed_flight(conn, NOW) is False
+    seed_sample_database(clock=lambda: NOW + timedelta(days=40))  # a later month adds nothing
+    with sample_conn() as conn:
+        assert flight_counts(conn) == first
+
+
+def test_an_older_sample_database_gets_flight_school_too():
+    with sample_conn() as conn:
+        seed(conn, NOW)  # tasks only, as before Flight School existed
+    seed_sample_database(clock=lambda: NOW)
+    with sample_conn() as conn:
+        assert len(flight_store(conn).skills()) == 27
+
+
+def test_seeding_flight_school_touches_no_tasks_or_notifications():
+    from aicity.notifications import NotificationStore
+
+    def snapshot(conn):
+        return [
+            conn.execute(f"SELECT * FROM {table} ORDER BY id").fetchall()
+            for table in ("tasks", "notifications")
+        ]
+
+    with sample_conn() as conn:
+        seed(conn, NOW)
+        assert NotificationStore(conn, clock=lambda: NOW).check_reminders() == 1
+        before = snapshot(conn)
+        assert all(before)
+        assert seed_flight(conn, NOW) is True
+        assert snapshot(conn) == before
+
+
+@pytest.mark.parametrize("what", ["month", "skill"])
+def test_flight_data_already_in_sample_is_left_alone(what):
+    # Someone has used Flight School in Sample mode: starting the app must still work.
+    with sample_conn() as conn:
+        if what == "month":
+            flight_store(conn).save_draft("2026-10", "A practice note")
+        else:
+            conn.execute(
+                "INSERT INTO fs_skills (name, category, level, created_at) "
+                "VALUES ('Python', 1, 2, '2026-11-01T00:00:00Z')"
+            )
+        before = flight_counts(conn)
+    seed_sample_database(clock=lambda: NOW)
+    with sample_conn() as conn:
+        assert flight_counts(conn) == before
+
+
+def test_a_failed_flight_seed_saves_nothing(monkeypatch):
+    real = FlightStore.set_example_status
+    calls = []
+
+    def fail_late(self, example_id, status):
+        calls.append(example_id)
+        if len(calls) == 8:
+            raise RuntimeError("stopped half way")
+        real(self, example_id, status)
+
+    monkeypatch.setattr(FlightStore, "set_example_status", fail_late)
+    with sample_conn() as conn:
+        with pytest.raises(RuntimeError):
+            seed_flight(conn, NOW)
+        assert flight_counts(conn) == [0] * 11
+        monkeypatch.undo()
+        assert seed_flight(conn, NOW) is True
+
+
+def test_seed_flight_refuses_the_personal_database():
+    with sample_conn(DbKind.PERSONAL) as conn:
+        with pytest.raises(DatabaseError):
+            seed_flight(conn, NOW)
+        assert flight_counts(conn) == [0] * 11
+
+
+def test_sample_flight_school_uses_only_invented_text():
+    from aicity.sample_data import SAMPLE_FLIGHT_MONTHS
+
+    seed_sample_database(clock=lambda: NOW)
+    months = SAMPLE_FLIGHT_MONTHS
+    with sample_conn() as conn:
+        store = flight_store(conn)
+        assert {s["name"] for s in store.skills()} == {s.name for m in months for s in m.skills}
+        bullets = {r[0] for r in conn.execute("SELECT text FROM fs_bullets")}
+        assert bullets == {b.text for m in months for b in m.bullets}
+        saved = {(e["situation"], e["action"], e["outcome"]) for e in store.examples()}
+        assert saved == {(e.situation, e.action, e.outcome) for m in months for e in m.examples}
+        recs = store.recommendations()
+        assert {(r["title"], r["provider"]) for r in recs} == {
+            (r.title, r.provider) for m in months for r in m.recommendations
+        }
+        assert {r["provider"] for r in recs} <= {"", "Sample Night School", "Sample Study Shelf"}
+        assert all(r["url"] is None or r["url"].startswith("https://example.com/") for r in recs)
+        evidence = {r[0] for r in conn.execute("SELECT evidence FROM fs_level_events")} - {""}
+        assert evidence == {c.evidence for m in months for c in m.changes}

@@ -50,8 +50,22 @@ test("Opportunity Office: Platforms first (it opens first), then Log", () => {
   );
 });
 
+test("Flight School lists its six apps, Skills first, none ready yet", () => {
+  assert.deepEqual(
+    appsFor("career").map((a) => [a.id, a.name, a.ready]),
+    [
+      ["skills", "Skills", false],
+      ["log", "Monthly log", false],
+      ["competencies", "Competencies", false],
+      ["archive", "Archive", false],
+      ["resume", "Resume", false],
+      ["study", "Study", false],
+    ],
+  );
+});
+
 test("every other building shows one under-construction app, not ready", () => {
-  for (const id of ALL.filter((b) => !["planner", "finance", "jobs"].includes(b))) {
+  for (const id of ALL.filter((b) => !["planner", "finance", "jobs", "career"].includes(b))) {
     assert.deepEqual(
       appsFor(id),
       [{ id: "construction", name: "Under construction", ready: false }],

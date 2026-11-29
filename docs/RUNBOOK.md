@@ -56,7 +56,7 @@ copy stay; run `update` to put it back.
 
 **Which data it uses:** the Sample | Personal switch at the top right of the belt. The app opens in whichever mode you used last (Sample the very first time). Going to Personal asks for Touch ID, or your Mac password.
 
-**One-time setup for the switch** → `.venv/bin/python scripts/build_touch_id_helper.py`. It compiles the small Touch ID program into `build/confirm-owner`. Re-run it after a fresh clone or after changing `helpers/confirm_owner.swift`.
+**One-time setup for the switch** → `.venv/bin/python scripts/build_touch_id_helper.py`. It compiles the small Touch ID program into `build/confirm-owner`. Re-run it after a fresh clone or after changing `helpers/confirm_owner.swift`. Flight School's lock needs the current helper: `scripts/app.py update` rebuilds it; in a development folder run `scripts/build_touch_id_helper.py`.
 
 **Made-up Sample tasks** → added once, the first time the app starts with a Sample database that doesn't have them yet. They only ever go into the Sample file.
 
@@ -148,7 +148,9 @@ _Added as problems come up. Format: **Symptom** → what to do._
 
 **Flight School monthly log** → on the 1st (change it with `reminder_day` under `[career]`), Mission Control gets the to-do "Log last month for Flight School" with a reminder. In Claude Code, type `/flight-log`: paste or type what you did last month (rough notes are fine; photos of handwritten pages can be shown, they're never saved), then review each proposal (accept, edit or reject). When none are left, the month is done, its progress is saved and the to-do ticks off. Needs a `[career]` section in the settings file (copy the commented example; the defaults are fine). Check where things stand with `.venv/bin/python scripts/flight.py status`.
 
-**Flight School competency examples** → an accepted example is saved as a draft; only ready ones count. List them (ID, competency, status, month, text lengths) with `.venv/bin/python scripts/flight.py examples`. When you decide one is ready: `.venv/bin/python scripts/flight.py example-status ID ready`, using the ID from that list (`draft` puts it back).
+**Flight School competency examples** → an accepted example is saved as a draft; only ready ones count. List them (ID, competency, status, month, text lengths) with `.venv/bin/python scripts/flight.py examples`. When you decide one is ready: `.venv/bin/python scripts/flight.py example-status ID ready`, using the ID from that list (`draft` puts it back). To read one example's saved text: `.venv/bin/python scripts/flight.py example-show ID` (changes nothing; its text is indented under each part, and any hidden character shows as a code such as `\x1b`).
+
+**Flight School experience tracker** → counts whole months from your start date toward a target. It doesn't show on screen yet. **Update the app first** (section 5), **then** add the keys: an older version rejects keys it doesn't know and refuses the settings file. All three are optional and go under `[career]`: `experience_start` (a date with no quotes or time, like the made-up `experience_start = 2020-01-06`), `experience_months` (the target, 1 to 120, default 24) and `experience_paused_months` (whole months of gaps to take out, 0 to 600, default 0). Check it with `.venv/bin/python scripts/flight.py experience`: it prints months only, never the date (without a start date, it says none is set). The result is your own estimate, worked out from what you typed.
 
 **Flight School approval prompts** → in this project Claude Code asks before `decide`, `example-status`, `example-edit`, `resume-export`, `resume-import --confirm` and `save-draft --replace` (the `ask` list in `.claude/settings.json`; `/permissions` shows it). For the monthly run, use the default permission mode, read each command and web search before approving it, and don't pick “Yes, and don't ask again”.
 

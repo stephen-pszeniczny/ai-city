@@ -1,0 +1,446 @@
+"""Tests for Flight School's web routes (src/aicity/flight_routes.py).
+
+Each test gets a temporary data folder with the example settings (plus a [career]
+section), a fake clock and a fake Touch ID.
+"""
+
+import shutil
+import sqlite3
+import time
+from datetime import UTC, datetime
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+from fastapi.routing import iter_route_contexts
+from fastapi.testclient import TestClient
+
+from aicity import config, flight_routes
+from aicity.db import (
+    DatabaseError,
+    DbKind,
+    db_path,
+    load_migrations,
+    open_database,
+    schema_version,
+)
+from aicity.flight_store import FlightStore
+from aicity.main import create_app
+from aicity.mode import OwnerCheck
+from aicity.tasks import TaskStore
+
+APP_URL = "http://127.0.0.1:8765"
+EXAMPLE_SETTINGS = Path(__file__).resolve().parents[1] / "settings.example.toml"
+NOW = datetime(2026, 11, 29, 15, 0, tzinfo=UTC)
+CAREER_BLOCK = "[career]\nreminder_day = 1\n"
+NO_COUNTS = {"text": None, "ready": None, "total": 34}
+
+
+def _app(tmp_path, monkeypatch, kind=DbKind.PERSONAL, career=CAREER_BLOCK, ask=None):
+    monkeypatch.setenv(config.DATA_DIR_ENV, str(tmp_path))
+    (tmp_path / "settings").mkdir(exist_ok=True)
+    target = tmp_path / "settings" / "settings.toml"
+    shutil.copy(EXAMPLE_SETTINGS, target)
+    if career:
+        target.write_text(target.read_text() + "\n" + career)
+    app = create_app(dev=False, ask=ask or (lambda: OwnerCheck.CONFIRMED))
+    app.state.clock = lambda: NOW
+    app.state.db_kind = kind
+    return app
+
+
+def _client(app) -> TestClient:
+    return TestClient(app, base_url=APP_URL, headers={"origin": APP_URL})
+
+
+@pytest.fixture
+def personal_client(tmp_path, monkeypatch):
+    return _client(_app(tmp_path, monkeypatch))
+
+
+@pytest.fixture
+def sample_client(tmp_path, monkeypatch):
+    return _client(_app(tmp_path, monkeypatch, kind=DbKind.SAMPLE))
+
+
+# --- The lock -----------------------------------------------------------------------
+
+
+def test_unlock_in_sample_mode_returns_no_key(tmp_path, monkeypatch):
+    def never() -> OwnerCheck:
+        raise AssertionError("Sample mode must not ask for Touch ID")
+
+    c = _client(_app(tmp_path, monkeypatch, kind=DbKind.SAMPLE, ask=never))
+    response = c.post("/api/career/unlock")
+    assert response.status_code == 200
+    assert response.json() == {"key": None}
+
+
+def test_unlock_in_personal_mode_returns_a_key(personal_client):
+    response = personal_client.post("/api/career/unlock")
+    assert response.status_code == 200
+    key = response.json()["key"]
+    assert isinstance(key, str) and len(key) >= 32
+    assert personal_client.app.state.career_lock.allows(key)
+
+
+def test_unlock_declined_gives_no_key(tmp_path, monkeypatch):
+    c = _client(_app(tmp_path, monkeypatch, ask=lambda: OwnerCheck.DECLINED))
+    response = c.post("/api/career/unlock")
+    assert response.status_code == 403
+    assert response.json() == {"detail": "Touch ID didn't confirm. Flight School stays locked."}
+
+
+def test_unlock_from_another_website_never_asks(tmp_path, monkeypatch):
+    asked = []
+
+    def ask() -> OwnerCheck:
+        asked.append(True)
+        return OwnerCheck.CONFIRMED
+
+    c = _client(_app(tmp_path, monkeypatch, ask=ask))
+    response = c.post("/api/career/unlock", headers={"origin": "https://example.com"})
+    assert response.status_code == 403
+    assert response.json() == {"detail": "Request not from the app's own page."}
+    assert asked == []
+
+
+EXPERIENCE = "/api/career/experience"
+# Made-up dates. NOW is 2026-11-29: 20 whole months from the 2025-03-10 start.
+EXPERIENCE_BLOCK = (
+    "[career]\nexperience_start = 2025-03-10\nexperience_months = 36\n"
+    "experience_paused_months = 3\n"
+)
+SAMPLE_EXPERIENCE = {"months": 6, "target": 24}
+NO_EXPERIENCE = {"months": None, "target": 24}
+
+
+def test_keyed_router_refuses_without_the_key(tmp_path, monkeypatch):
+    c = _client(_app(tmp_path, monkeypatch, career=EXPERIENCE_BLOCK))
+    old_key = c.post("/api/career/unlock").json()["key"]
+    key = c.post("/api/career/unlock").json()["key"]  # a newer key replaces the old one
+    vault_key = c.post("/api/vault/unlock").json()["key"]
+    jobs_key = c.post("/api/jobs/unlock").json()["key"]
+    for headers in (
+        {},
+        {"X-Career-Key": old_key},
+        {"X-Career-Key": "made-up"},
+        {"X-Career-Key": vault_key},
+        {"X-Career-Key": jobs_key},
+        {"X-Jobs-Key": key},
+    ):
+        response = c.get(EXPERIENCE, headers=headers)
+        assert response.status_code == 403, headers
+        assert response.json() == {"detail": "Flight School is locked."}
+    response = c.get(EXPERIENCE, headers={"X-Career-Key": key})
+    assert response.status_code == 200
+    assert response.json() == {"months": 17, "target": 36}
+
+
+def test_sample_experience_is_invented_and_never_reads_settings(tmp_path, monkeypatch):
+    app = _app(tmp_path, monkeypatch, kind=DbKind.SAMPLE, career=EXPERIENCE_BLOCK)
+
+    def never(*_args, **_kwargs):
+        raise AssertionError("Sample mode must not read the settings")
+
+    monkeypatch.setattr(flight_routes, "load_settings", never)
+    response = _client(app).get(EXPERIENCE)  # no key in Sample mode
+    assert response.status_code == 200
+    assert response.json() == SAMPLE_EXPERIENCE
+
+
+def test_a_mode_switch_mid_request_cant_skip_the_key(tmp_path, monkeypatch):
+    """Checked as Sample (no key), so it must answer as Sample even if the mode then changes."""
+    app = _app(tmp_path, monkeypatch, kind=DbKind.SAMPLE, career=EXPERIENCE_BLOCK)
+
+    def switching_clock() -> datetime:  # read by the route, after the key check
+        app.state.db_kind = DbKind.PERSONAL
+        return NOW
+
+    app.state.clock = switching_clock
+    assert _client(app).get(EXPERIENCE).json() == SAMPLE_EXPERIENCE
+    assert app.state.db_kind == DbKind.PERSONAL  # the switch really happened
+
+
+@pytest.mark.parametrize("career", [None, CAREER_BLOCK], ids=["no-career-section", "no-start-date"])
+def test_experience_without_a_start_date(tmp_path, monkeypatch, career):
+    c = _client(_app(tmp_path, monkeypatch, career=career))
+    key = c.post("/api/career/unlock").json()["key"]
+    response = c.get(EXPERIENCE, headers={"X-Career-Key": key})
+    assert response.status_code == 200
+    assert response.json() == NO_EXPERIENCE
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        b"this is [not toml",
+        b"# caf\xe9\n",
+        b"x = " + b"[" * 100_000 + b"]" * 100_000,
+        b"x = " + b"1" * 5000,
+        None,
+        "a-folder",
+    ],
+    ids=["not-toml", "not-utf8", "too-deep", "huge-number", "missing", "not-a-file"],
+)
+def test_experience_never_fails_on_unreadable_settings(tmp_path, monkeypatch, content):
+    c = _client(_app(tmp_path, monkeypatch, career=EXPERIENCE_BLOCK))
+    key = c.post("/api/career/unlock").json()["key"]
+    target = tmp_path / "settings" / "settings.toml"
+    target.unlink()
+    if content == "a-folder":
+        target.mkdir()
+    elif content is not None:
+        target.write_bytes(content)
+    response = c.get(EXPERIENCE, headers={"X-Career-Key": key})
+    assert response.status_code == 200
+    assert response.json() == NO_EXPERIENCE
+
+
+@pytest.fixture
+def toronto_clock():
+    """Put the process on Toronto time, then back, so a UTC machine tells the two apart."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("TZ", "America/Toronto")
+        time.tzset()
+        yield
+    time.tzset()  # after the context has put TZ back
+
+
+def test_experience_counts_by_the_macs_local_date(tmp_path, monkeypatch, toronto_clock):
+    app = _app(tmp_path, monkeypatch, career=EXPERIENCE_BLOCK)
+    # 03:00 UTC on the due day (the 10th) is still the 9th in Toronto.
+    app.state.clock = lambda: datetime(2026, 11, 10, 3, 0, tzinfo=UTC)
+    c = _client(app)
+    key = c.post("/api/career/unlock").json()["key"]
+    response = c.get(EXPERIENCE, headers={"X-Career-Key": key})
+    assert response.json() == {"months": 16, "target": 36}  # 19 whole months, less 3 paused
+
+
+def _career_routes(app) -> set[tuple[str, str]]:
+    """Every /api/career route the app has, including ones hidden from the API listing."""
+    return {
+        (method, route.path)
+        for route in iter_route_contexts(app.routes)
+        if (route.path or "").startswith("/api/career")
+        for method in route.methods or {"ANY"}
+    }
+
+
+OPEN_ROUTES = {("POST", "/api/career/unlock"), ("GET", "/api/career/badge")}
+KEYED_ROUTES = {("GET", EXPERIENCE)}
+
+
+def test_only_unlock_and_badge_are_open(tmp_path, monkeypatch):
+    """A new keyed /api/career route belongs in KEYED_ROUTES; each is called without a key."""
+    app = _app(tmp_path, monkeypatch)
+    assert _career_routes(app) == OPEN_ROUTES | KEYED_ROUTES
+    c = _client(app)
+    for method, path in sorted(_career_routes(app) - OPEN_ROUTES):
+        response = c.request(method, path)
+        assert response.status_code == 403, (method, path)
+        assert response.json() == {"detail": "Flight School is locked."}
+
+
+def test_the_route_guard_sees_hidden_routes(tmp_path, monkeypatch):
+    app = _app(tmp_path, monkeypatch)
+    app.add_api_route("/api/career/hidden", lambda: None, include_in_schema=False)
+    assert _career_routes(app) == OPEN_ROUTES | KEYED_ROUTES | {("GET", "/api/career/hidden")}
+
+
+# --- Opening the store --------------------------------------------------------------
+
+
+@pytest.mark.parametrize("fails", [False, True], ids=["normal", "error"])
+def test_open_closes_its_connection(tmp_path, monkeypatch, fails):
+    app = _app(tmp_path, monkeypatch, kind=DbKind.SAMPLE)
+    request = SimpleNamespace(app=app, state=SimpleNamespace())
+    held = []
+
+    def use() -> None:
+        with flight_routes._open(request) as store:
+            held.append(store.conn)
+            assert store.conn.execute("SELECT 1").fetchone() == (1,)
+            if fails:
+                raise KeyError("boom")
+
+    if fails:
+        with pytest.raises(KeyError):
+            use()
+    else:
+        use()
+    with pytest.raises(sqlite3.ProgrammingError, match="closed database"):
+        held[0].execute("SELECT 1")
+
+
+@pytest.mark.parametrize(
+    ("checked", "now"),
+    [(DbKind.PERSONAL, DbKind.SAMPLE), (DbKind.SAMPLE, DbKind.PERSONAL)],
+)
+def test_open_uses_the_mode_the_request_was_checked_under(tmp_path, monkeypatch, checked, now):
+    app = _app(tmp_path, monkeypatch, kind=now)
+    request = SimpleNamespace(app=app, state=SimpleNamespace(db_kind=checked))
+    with flight_routes._open(request) as store:
+        row = store.conn.execute("SELECT value FROM meta WHERE key = 'db_kind'").fetchone()
+    assert row == (checked.value,)
+
+
+# --- Badge --------------------------------------------------------------------------
+
+
+def test_badge_never_carries_the_experience_months(tmp_path, monkeypatch):
+    c = _client(_app(tmp_path, monkeypatch, career=EXPERIENCE_BLOCK))
+    assert c.get("/api/career/badge").json() == {"text": "Log due", "ready": 0, "total": 34}
+
+
+def test_badge_needs_no_key_and_shows_counts(personal_client):
+    response = personal_client.get("/api/career/badge")
+    assert response.status_code == 200
+    assert response.json() == {"text": "Log due", "ready": 0, "total": 34}
+
+
+def _add_ready_example(conn: sqlite3.Connection) -> None:
+    """Last month done, with one ready example (made through the real store)."""
+    tasks = TaskStore(conn, stale_after_days=7, clock=lambda: NOW)
+    store = FlightStore(conn, tasks, clock=lambda: NOW)
+    payload = {"competency": "2.1", "situation": "S", "action": "A", "outcome": "O"}
+    [pid] = store.add_proposals("2026-10", [{"kind": "example", "payload": payload}])
+    store.decide(pid, "accept")
+    [example] = store.examples()
+    store.set_example_status(example["id"], "ready")
+
+
+def test_badge_counts_ready_and_goes_quiet_once_last_month_is_done(personal_client):
+    conn = open_database(db_path(DbKind.PERSONAL), DbKind.PERSONAL)
+    try:
+        _add_ready_example(conn)
+    finally:
+        conn.close()
+    assert personal_client.get("/api/career/badge").json() == {
+        "text": None,
+        "ready": 1,
+        "total": 34,
+    }
+
+
+def test_badge_is_quiet_before_the_reminder_day(tmp_path, monkeypatch):
+    app = _app(tmp_path, monkeypatch, career="[career]\nreminder_day = 3\n")
+    app.state.clock = lambda: datetime(2026, 12, 2, 15, 0, tzinfo=UTC)
+    c = _client(app)
+    assert c.get("/api/career/badge").json() == {"text": None, "ready": 0, "total": 34}
+    app.state.clock = lambda: datetime(2026, 12, 3, 15, 0, tzinfo=UTC)
+    assert c.get("/api/career/badge").json()["text"] == "Log due"
+
+
+@pytest.mark.parametrize(
+    ("status", "text"), [("draft", "Log due"), ("done", None)], ids=["due", "not-due"]
+)
+def test_sample_badge_uses_day_one_and_never_reads_settings(tmp_path, monkeypatch, status, text):
+    app = _app(tmp_path, monkeypatch, kind=DbKind.SAMPLE)
+
+    def never(*_args, **_kwargs):
+        raise AssertionError("Sample mode must not read the settings")
+
+    monkeypatch.setattr(flight_routes, "load_settings", never)
+    # The 1st: due only if the reminder day is 1. A far-off month, set by this test, so
+    # made-up Sample data can't decide the answer.
+    app.state.clock = lambda: datetime(2040, 3, 1, 15, 0, tzinfo=UTC)
+    conn = open_database(db_path(DbKind.SAMPLE), DbKind.SAMPLE)
+    try:
+        conn.execute(
+            "INSERT INTO fs_months (month, status, updated_at) "
+            "VALUES ('2040-02', ?, '2040-02-28T12:00:00Z')",
+            (status,),
+        )
+        ready = FlightStore(conn, TaskStore(conn, stale_after_days=7)).coverage()[0]
+    finally:
+        conn.close()
+    response = _client(app).get("/api/career/badge")
+    assert response.status_code == 200
+    assert response.json() == {"text": text, "ready": ready, "total": 34}
+
+
+@pytest.mark.parametrize(
+    ("start", "other"),
+    [(DbKind.PERSONAL, DbKind.SAMPLE), (DbKind.SAMPLE, DbKind.PERSONAL)],
+)
+def test_a_mode_switch_during_the_badge_keeps_the_first_mode(tmp_path, monkeypatch, start, other):
+    app = _app(tmp_path, monkeypatch, kind=start)
+    opened = []
+
+    def switching_clock() -> datetime:  # read after the mode, before the database opens
+        app.state.db_kind = other
+        return NOW
+
+    def recording_open(path, kind):
+        opened.append((path, kind))
+        return open_database(path, kind)
+
+    app.state.clock = switching_clock
+    monkeypatch.setattr(flight_routes, "open_database", recording_open)
+    response = _client(app).get("/api/career/badge")
+    assert response.status_code == 200
+    assert app.state.db_kind == other  # the switch really happened
+    assert opened == [(db_path(start), start)]
+
+
+def test_badge_updates_a_database_one_migration_behind(personal_client):
+    older = load_migrations()[:-1]
+    path = db_path(DbKind.PERSONAL)
+    conn = open_database(path, DbKind.PERSONAL, migrations=older)
+    try:
+        assert schema_version(conn) == len(older)
+        _add_ready_example(conn)
+    finally:
+        conn.close()
+    response = personal_client.get("/api/career/badge")
+    assert response.status_code == 200
+    assert response.json() == {"text": None, "ready": 1, "total": 34}
+    conn = open_database(path, DbKind.PERSONAL)
+    try:
+        assert schema_version(conn) == len(older) + 1
+    finally:
+        conn.close()
+
+
+def test_badge_without_a_career_section(tmp_path, monkeypatch):
+    c = _client(_app(tmp_path, monkeypatch, career=None))
+    response = c.get("/api/career/badge")
+    assert response.status_code == 200
+    assert response.json() == NO_COUNTS
+
+
+def test_badge_never_fails_on_broken_settings(tmp_path, monkeypatch):
+    app = _app(tmp_path, monkeypatch)
+    (tmp_path / "settings" / "settings.toml").write_text("this is [not toml")
+    response = _client(app).get("/api/career/badge")
+    assert response.status_code == 200
+    assert response.json() == NO_COUNTS
+
+
+@pytest.mark.parametrize(
+    "content",
+    [b"# caf\xe9\n", b"x = " + b"[" * 100_000 + b"]" * 100_000, b"x = " + b"1" * 5000],
+    ids=["not-utf8", "too-deep", "huge-number"],
+)
+def test_badge_never_fails_on_unreadable_settings_content(tmp_path, monkeypatch, content):
+    app = _app(tmp_path, monkeypatch)
+    (tmp_path / "settings" / "settings.toml").write_bytes(content)
+    response = _client(app).get("/api/career/badge")
+    assert response.status_code == 200
+    assert response.json() == NO_COUNTS
+
+
+@pytest.mark.parametrize(
+    "error",
+    [sqlite3.OperationalError("no such table: fs_months"), DatabaseError("x"), OSError("x")],
+)
+@pytest.mark.parametrize("broken", ["open_database", "log_due"])
+def test_badge_never_fails_on_a_database_problem(personal_client, monkeypatch, error, broken):
+    def fail(*_args, **_kwargs):
+        raise error
+
+    monkeypatch.setattr(flight_routes, broken, fail)
+    response = personal_client.get("/api/career/badge")
+    assert response.status_code == 200
+    assert response.json() == NO_COUNTS

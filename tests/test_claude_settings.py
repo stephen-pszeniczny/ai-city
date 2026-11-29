@@ -56,6 +56,7 @@ def test_changing_commands_ask(command):
         f"{RUN} context",
         f"{RUN} pending 2026-11",
         f"{RUN} examples",
+        f"{RUN} example-show 1",
         f"{RUN} draft 2026-11",
         f"{RUN} save-draft 2026-11 < /tmp/notes.txt",
         f"{RUN} propose 2026-11 /tmp/p.json",

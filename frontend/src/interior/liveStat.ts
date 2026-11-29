@@ -12,6 +12,8 @@ export type LiveInput = {
   vaultBadge?: string | null;
   /** Opportunity Office's counts-only badge text; null when nothing is due. */
   jobsBadge?: string | null;
+  /** Flight School's "Log due" (or null) and competency counts; ready is null if unknown. */
+  careerBadge?: { text: string | null; ready: number | null; total: number };
 };
 
 export function liveStat(id: BuildingId, input: LiveInput): LiveStat | null {
@@ -32,6 +34,15 @@ export function liveStat(id: BuildingId, input: LiveInput): LiveStat | null {
   if (id === "jobs") {
     if (input.jobsBadge === undefined) return null;
     return { headline: input.jobsBadge ?? "No checks due", gauge: null, style: "radar" };
+  }
+  if (id === "career") {
+    const badge = input.careerBadge;
+    if (badge === undefined || badge.ready === null) return null;
+    return {
+      headline: badge.text ?? `${badge.ready} / ${badge.total} ready`,
+      gauge: badge.ready / badge.total,
+      style: "ring",
+    };
   }
   return null;
 }

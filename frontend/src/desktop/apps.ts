@@ -1,7 +1,8 @@
 // The apps on each building's desktop (its modules, spec section 7).
 // Built so far: Mission Control's To-do, Daily plan, Sunday check-in and Grocery list, and the Vault's
-// Income, Side work and Statements, and Opportunity Office's Platforms and Log;
-// the rest is "later" or under construction.
+// Income, Side work and Statements, and Opportunity Office's Platforms and Log.
+// Flight School's apps are listed but none is ready yet; the rest is "later" or
+// under construction.
 import type { BuildingId } from "../api";
 
 export type App = { id: string; name: string; ready: boolean };
@@ -27,9 +28,20 @@ const OPPORTUNITY_OFFICE: readonly App[] = [
   { id: "log", name: "Log", ready: true },
 ];
 
+// Skills first: the skills web is Flight School's front door.
+const FLIGHT_SCHOOL: readonly App[] = [
+  { id: "skills", name: "Skills", ready: false },
+  { id: "log", name: "Monthly log", ready: false },
+  { id: "competencies", name: "Competencies", ready: false },
+  { id: "archive", name: "Archive", ready: false },
+  { id: "resume", name: "Resume", ready: false },
+  { id: "study", name: "Study", ready: false },
+];
+
 export function appsFor(id: BuildingId): App[] {
   if (id === "planner") return MISSION_CONTROL.map((a) => ({ ...a }));
   if (id === "finance") return VAULT.map((a) => ({ ...a }));
   if (id === "jobs") return OPPORTUNITY_OFFICE.map((a) => ({ ...a }));
+  if (id === "career") return FLIGHT_SCHOOL.map((a) => ({ ...a }));
   return [{ id: "construction", name: "Under construction", ready: false }];
 }

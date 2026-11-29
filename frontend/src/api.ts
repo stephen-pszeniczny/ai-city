@@ -86,6 +86,8 @@ export const getMode = async (): Promise<Mode> =>
 export const setMode = async (mode: Mode): Promise<Mode> => {
   const now = (await request<{ mode: Mode }>("PUT", "/api/mode", { mode })).mode;
   forgetVaultKey(); // the engine locks the Vault on any switch, so the old key is dead
+  forgetCareerKey(); // the same for Flight School
+  forgetJobsKey(); // and for Opportunity Office
   return now;
 };
 
@@ -787,6 +789,9 @@ export function onJobsLocked(listener: () => void): () => void {
 }
 
 export const hasJobsKey = () => jobsKey !== null;
+const forgetJobsKey = () => {
+  jobsKey = null;
+};
 
 export async function unlockJobs(): Promise<void> {
   const { key } = await request<{ key: string | null }>("POST", "/api/jobs/unlock");
@@ -825,3 +830,47 @@ export const editProject = (id: number, edit: Partial<Omit<NewProject, "platform
   jobs<ProjectView>("PUT", `/projects/${id}`, edit);
 export const setProjectStatus = (id: number, status: ProjectStatus) =>
   jobs<ProjectView>("POST", `/projects/${id}/status`, { status });
+
+// --- Flight School -------------------------------------------------------------------
+
+// The Flight School key from Touch ID: memory only, like the Vault's.
+let careerKey: string | null = null;
+const careerLockListeners = new Set<() => void>();
+
+/** Be told when the engine says Flight School is locked again. */
+export function onCareerLocked(listener: () => void): () => void {
+  careerLockListeners.add(listener);
+  return () => careerLockListeners.delete(listener);
+}
+
+export const hasCareerKey = () => careerKey !== null;
+const forgetCareerKey = () => {
+  careerKey = null;
+};
+
+export async function unlockCareer(): Promise<void> {
+  const { key } = await request<{ key: string | null }>("POST", "/api/career/unlock");
+  careerKey = key;
+}
+
+/** Every keyed Flight School call goes through here. Exported until the first one exists. */
+export async function career<T>(method: string, path: string, body?: unknown): Promise<T> {
+  try {
+    return await request<T>(
+      method,
+      `/api/career${path}`,
+      body,
+      careerKey ? { "X-Career-Key": careerKey } : undefined,
+    );
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 403) {
+      careerKey = null; // locked again
+      careerLockListeners.forEach((listener) => listener());
+    }
+    throw err;
+  }
+}
+
+/** "Log due" and competency counts only, so it needs no Touch ID. */
+export const getCareerBadge = () =>
+  request<{ text: string | null; ready: number | null; total: number }>("GET", "/api/career/badge");
