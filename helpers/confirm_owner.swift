@@ -12,11 +12,12 @@
 import Foundation
 import LocalAuthentication
 
-// What the prompt says depends on the one argument: mode (default), vault or jobs.
+// What the prompt says depends on the one argument: mode (default), vault, jobs or career.
 let reasons = [
     "mode": "switch the Asteroid Belt to Personal mode (real data)",
     "vault": "open the Vault in the Asteroid Belt",
     "jobs": "open Opportunity Office in the Asteroid Belt",
+    "career": "open Flight School in the Asteroid Belt",
 ]
 let operation = CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : "mode"
 guard let reason = reasons[operation] else { exit(1) }
