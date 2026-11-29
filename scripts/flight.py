@@ -12,6 +12,8 @@
                                                the resume
     flight.py examples                         one line per example: id, competency, status,
                                                month and text lengths (never the text)
+    flight.py example-show ID                  print one example's saved text, indented
+                                               (hidden characters are spelled out)
     flight.py example-edit ID FILE             replace an example's text (JSON file with
                                                situation, action and outcome)
     flight.py example-status ID draft|ready    mark an example (only ready ones count)
@@ -29,6 +31,7 @@ Prints only what was asked for. Exit 0 on success, 2 with a one-line message oth
 import argparse
 import json
 import sys
+import unicodedata
 from datetime import UTC, date, datetime
 from pathlib import Path
 
@@ -173,6 +176,18 @@ def _examples(store: FlightStore, args, stdin, stdout) -> None:
         print(f"{e['id']} {e['competency_id']} {e['status']} {month} {sizes}", file=stdout)
 
 
+def _example_show(store: FlightStore, args, stdin, stdout) -> None:
+    e = next((e for e in store.examples() if e["id"] == args.id), None)
+    if e is None:
+        raise _Stop("No example with that id.")
+    print(f"{e['id']} {e['competency_id']} {e['status']} {e['month'] or '-'}", file=stdout)
+    for part in LIMITS:
+        print(f"{part.capitalize()}:", file=stdout)
+        # Every line of saved text is indented, so none can pass for a label or a first line.
+        for line in e[part].splitlines():
+            print(f"  {_visible(line)}", file=stdout)
+
+
 def _example_edit(store: FlightStore, args, stdin, stdout) -> None:
     data = _read_json(args.file)
     if not isinstance(data, dict) or set(data) != set(LIMITS):
@@ -253,6 +268,18 @@ def _today() -> date:
     return datetime.now(UTC).astimezone().date()
 
 
+def _visible(line: str) -> str:
+    """Spell out control and invisible format characters, so stored text can't drive the
+    terminal or hide words in what the model reads. Tabs and the two joiners that emoji and
+    some scripts need are kept."""
+    return "".join(
+        c.encode("unicode_escape").decode()
+        if unicodedata.category(c) in ("Cc", "Cf") and c not in "\t\u200c\u200d"
+        else c
+        for c in line
+    )
+
+
 def _read_json(file: str):
     try:
         data = json.loads(Path(file).read_text())
@@ -313,6 +340,10 @@ def _parser() -> argparse.ArgumentParser:
 
     s = sub.add_parser("examples")
     s.set_defaults(run=_examples)
+
+    s = sub.add_parser("example-show")
+    s.add_argument("id", type=int)
+    s.set_defaults(run=_example_show)
 
     s = sub.add_parser("example-edit")
     s.add_argument("id", type=int)
