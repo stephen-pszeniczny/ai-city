@@ -16,6 +16,7 @@ from pydantic import BaseModel, ConfigDict
 
 from aicity import (
     config,
+    flight_routes,
     grocery_routes,
     jobs_routes,
     mac_notify,
@@ -140,6 +141,7 @@ def create_app(
     routine_routes.register(app)
     grocery_routes.register(app)
     jobs_routes.register(app)
+    flight_routes.register(app)
     xp_routes.register(app)
 
     @app.get("/api/health")
