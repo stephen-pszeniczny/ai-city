@@ -198,12 +198,16 @@ def load_settings(path: Path | None = None) -> Settings:
         raise SettingsError(
             f"Settings file not found at {path}. Run scripts/init_data_dir.py to create it."
         ) from None
+    except UnicodeDecodeError:  # its own message would quote a byte of the file
+        raise SettingsError("Settings file isn't valid UTF-8 text.") from None
 
     try:
         data = tomllib.loads(text)
     except tomllib.TOMLDecodeError as exc:
         # The parser's message gives line and column; it doesn't quote values.
         raise SettingsError(f"Settings file isn't valid TOML: {exc}") from None
+    except RecursionError:
+        raise SettingsError("Settings file is nested too deeply to read.") from None
 
     return parse_settings(data)
 

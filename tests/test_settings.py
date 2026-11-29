@@ -83,6 +83,25 @@ def test_invalid_toml_is_reported(tmp_path):
         load_settings(bad)
 
 
+@pytest.mark.parametrize(
+    ("content", "message"),
+    [
+        (b"# made-up-marker caf\xe9\n", "Settings file isn't valid UTF-8 text."),
+        (
+            b"marker = " + b"[" * 100_000 + b"]" * 100_000,
+            "Settings file is nested too deeply to read.",
+        ),
+    ],
+    ids=["not-utf8", "too-deep"],
+)
+def test_unreadable_content_is_a_settings_error_that_quotes_nothing(tmp_path, content, message):
+    bad = tmp_path / "settings.toml"
+    bad.write_bytes(content)
+    with pytest.raises(SettingsError) as caught:
+        load_settings(bad)
+    assert str(caught.value) == message  # exact: nothing from the file
+
+
 # --- Sections and keys -----------------------------------------------------
 
 

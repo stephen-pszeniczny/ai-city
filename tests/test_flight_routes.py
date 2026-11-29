@@ -8,13 +8,22 @@ import shutil
 import sqlite3
 from datetime import UTC, datetime
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from fastapi import Request
+from fastapi.routing import iter_route_contexts
 from fastapi.testclient import TestClient
 
 from aicity import config, flight_routes
-from aicity.db import DatabaseError, DbKind, db_path, open_database
+from aicity.db import (
+    DatabaseError,
+    DbKind,
+    db_path,
+    load_migrations,
+    open_database,
+    schema_version,
+)
 from aicity.flight_store import FlightStore
 from aicity.main import create_app
 from aicity.mode import OwnerCheck
@@ -99,7 +108,9 @@ def test_unlock_from_another_website_never_asks(tmp_path, monkeypatch):
 def _with_probe(monkeypatch, handler):
     """Put a temporary GET on the real keyed router; monkeypatch removes it afterwards.
 
-    Must run before the app is built: including a router copies its routes.
+    The router is shared by every app, and an app sees routes added to it even after
+    including it. The probe goes on a copy of the route list, so once the list is put
+    back no later test's app (each test builds its own) has it.
     """
     monkeypatch.setattr(flight_routes.router, "routes", list(flight_routes.router.routes))
     flight_routes.router.add_api_route("/probe", handler, methods=["GET"])
@@ -154,16 +165,53 @@ def test_a_mode_switch_mid_request_cant_skip_the_key(tmp_path, monkeypatch):
     assert c.get("/api/career/probe").json() == {"database": "sample"}
 
 
+def _career_routes(app) -> set[tuple[str, str]]:
+    """Every /api/career route the app has, including ones hidden from the API listing."""
+    return {
+        (method, route.path)
+        for route in iter_route_contexts(app.routes)
+        if (route.path or "").startswith("/api/career")
+        for method in route.methods or {"ANY"}
+    }
+
+
+OPEN_ROUTES = {("POST", "/api/career/unlock"), ("GET", "/api/career/badge")}
+
+
 def test_only_unlock_and_badge_are_open(tmp_path, monkeypatch):
     """A new keyed /api/career route belongs here too, with a test that it needs the key."""
+    assert _career_routes(_app(tmp_path, monkeypatch)) == OPEN_ROUTES
+
+
+def test_the_route_guard_sees_hidden_routes(tmp_path, monkeypatch):
     app = _app(tmp_path, monkeypatch)
-    found = {
-        (method, path)
-        for path, ops in app.openapi()["paths"].items()
-        if path.startswith("/api/career")
-        for method in ops
-    }
-    assert found == {("post", "/api/career/unlock"), ("get", "/api/career/badge")}
+    app.add_api_route("/api/career/hidden", lambda: None, include_in_schema=False)
+    assert _career_routes(app) == OPEN_ROUTES | {("GET", "/api/career/hidden")}
+
+
+# --- Opening the store --------------------------------------------------------------
+
+
+@pytest.mark.parametrize("fails", [False, True], ids=["normal", "error"])
+def test_open_closes_its_connection(tmp_path, monkeypatch, fails):
+    app = _app(tmp_path, monkeypatch, kind=DbKind.SAMPLE)
+    request = SimpleNamespace(app=app, state=SimpleNamespace())
+    held = []
+
+    def use() -> None:
+        with flight_routes._open(request) as store:
+            held.append(store.conn)
+            assert store.conn.execute("SELECT 1").fetchone() == (1,)
+            if fails:
+                raise KeyError("boom")
+
+    if fails:
+        with pytest.raises(KeyError):
+            use()
+    else:
+        use()
+    with pytest.raises(sqlite3.ProgrammingError, match="closed database"):
+        held[0].execute("SELECT 1")
 
 
 # --- Badge --------------------------------------------------------------------------
@@ -175,24 +223,23 @@ def test_badge_needs_no_key_and_shows_counts(personal_client):
     assert response.json() == {"text": "Log due", "ready": 0, "total": 34}
 
 
-def _ready_example(client, kind=DbKind.PERSONAL) -> None:
+def _add_ready_example(conn: sqlite3.Connection) -> None:
     """Last month done, with one ready example (made through the real store)."""
-    client.get("/api/career/badge")  # creates the database
-    conn = open_database(db_path(kind), kind)
-    try:
-        tasks = TaskStore(conn, stale_after_days=7, clock=lambda: NOW)
-        store = FlightStore(conn, tasks, clock=lambda: NOW)
-        payload = {"competency": "2.1", "situation": "S", "action": "A", "outcome": "O"}
-        [pid] = store.add_proposals("2026-10", [{"kind": "example", "payload": payload}])
-        store.decide(pid, "accept")
-        [example] = store.examples()
-        store.set_example_status(example["id"], "ready")
-    finally:
-        conn.close()
+    tasks = TaskStore(conn, stale_after_days=7, clock=lambda: NOW)
+    store = FlightStore(conn, tasks, clock=lambda: NOW)
+    payload = {"competency": "2.1", "situation": "S", "action": "A", "outcome": "O"}
+    [pid] = store.add_proposals("2026-10", [{"kind": "example", "payload": payload}])
+    store.decide(pid, "accept")
+    [example] = store.examples()
+    store.set_example_status(example["id"], "ready")
 
 
 def test_badge_counts_ready_and_goes_quiet_once_last_month_is_done(personal_client):
-    _ready_example(personal_client)
+    conn = open_database(db_path(DbKind.PERSONAL), DbKind.PERSONAL)
+    try:
+        _add_ready_example(conn)
+    finally:
+        conn.close()
     assert personal_client.get("/api/career/badge").json() == {
         "text": None,
         "ready": 1,
@@ -209,24 +256,75 @@ def test_badge_is_quiet_before_the_reminder_day(tmp_path, monkeypatch):
     assert c.get("/api/career/badge").json()["text"] == "Log due"
 
 
-def test_sample_badge_uses_day_one_and_never_reads_settings(tmp_path, monkeypatch):
+@pytest.mark.parametrize(
+    ("status", "text"), [("draft", "Log due"), ("done", None)], ids=["due", "not-due"]
+)
+def test_sample_badge_uses_day_one_and_never_reads_settings(tmp_path, monkeypatch, status, text):
     app = _app(tmp_path, monkeypatch, kind=DbKind.SAMPLE)
-    (tmp_path / "settings" / "settings.toml").write_text("this is [not toml")
-    days = []
-    real = flight_routes.log_due
 
-    def spy(conn, today, reminder_day):
-        days.append(reminder_day)
-        return real(conn, today, reminder_day)
+    def never(*_args, **_kwargs):
+        raise AssertionError("Sample mode must not read the settings")
 
-    monkeypatch.setattr(flight_routes, "log_due", spy)
+    monkeypatch.setattr(flight_routes, "load_settings", never)
+    # The 1st: due only if the reminder day is 1. A far-off month, set by this test, so
+    # made-up Sample data can't decide the answer.
+    app.state.clock = lambda: datetime(2040, 3, 1, 15, 0, tzinfo=UTC)
+    conn = open_database(db_path(DbKind.SAMPLE), DbKind.SAMPLE)
+    try:
+        conn.execute(
+            "INSERT INTO fs_months (month, status, updated_at) "
+            "VALUES ('2040-02', ?, '2040-02-28T12:00:00Z')",
+            (status,),
+        )
+        ready = FlightStore(conn, TaskStore(conn, stale_after_days=7)).coverage()[0]
+    finally:
+        conn.close()
     response = _client(app).get("/api/career/badge")
     assert response.status_code == 200
-    assert days == [1]
-    body = response.json()
-    assert body["total"] == 34
-    assert isinstance(body["ready"], int)
-    assert body["text"] in ("Log due", None)  # which one depends on the Sample data
+    assert response.json() == {"text": text, "ready": ready, "total": 34}
+
+
+@pytest.mark.parametrize(
+    ("start", "other"),
+    [(DbKind.PERSONAL, DbKind.SAMPLE), (DbKind.SAMPLE, DbKind.PERSONAL)],
+)
+def test_a_mode_switch_during_the_badge_keeps_the_first_mode(tmp_path, monkeypatch, start, other):
+    app = _app(tmp_path, monkeypatch, kind=start)
+    opened = []
+
+    def switching_clock() -> datetime:  # read after the mode, before the database opens
+        app.state.db_kind = other
+        return NOW
+
+    def recording_open(path, kind):
+        opened.append((path, kind))
+        return open_database(path, kind)
+
+    app.state.clock = switching_clock
+    monkeypatch.setattr(flight_routes, "open_database", recording_open)
+    response = _client(app).get("/api/career/badge")
+    assert response.status_code == 200
+    assert app.state.db_kind == other  # the switch really happened
+    assert opened == [(db_path(start), start)]
+
+
+def test_badge_updates_a_database_one_migration_behind(personal_client):
+    older = load_migrations()[:-1]
+    path = db_path(DbKind.PERSONAL)
+    conn = open_database(path, DbKind.PERSONAL, migrations=older)
+    try:
+        assert schema_version(conn) == len(older)
+        _add_ready_example(conn)
+    finally:
+        conn.close()
+    response = personal_client.get("/api/career/badge")
+    assert response.status_code == 200
+    assert response.json() == {"text": None, "ready": 1, "total": 34}
+    conn = open_database(path, DbKind.PERSONAL)
+    try:
+        assert schema_version(conn) == len(older) + 1
+    finally:
+        conn.close()
 
 
 def test_badge_without_a_career_section(tmp_path, monkeypatch):
@@ -239,6 +337,19 @@ def test_badge_without_a_career_section(tmp_path, monkeypatch):
 def test_badge_never_fails_on_broken_settings(tmp_path, monkeypatch):
     app = _app(tmp_path, monkeypatch)
     (tmp_path / "settings" / "settings.toml").write_text("this is [not toml")
+    response = _client(app).get("/api/career/badge")
+    assert response.status_code == 200
+    assert response.json() == NO_COUNTS
+
+
+@pytest.mark.parametrize(
+    "content",
+    [b"# caf\xe9\n", b"x = " + b"[" * 100_000 + b"]" * 100_000],
+    ids=["not-utf8", "too-deep"],
+)
+def test_badge_never_fails_on_unreadable_settings_content(tmp_path, monkeypatch, content):
+    app = _app(tmp_path, monkeypatch)
+    (tmp_path / "settings" / "settings.toml").write_bytes(content)
     response = _client(app).get("/api/career/badge")
     assert response.status_code == 200
     assert response.json() == NO_COUNTS
