@@ -269,3 +269,13 @@ other locks. All inputs validated strictly; the server enforces the key on every
 - Route paths and response shapes; how the web graph is assembled server-side.
 - Component structure, file layout and test split.
 - Contrast tweaks to the category colours (hues fixed).
+
+## Experience tracker (added 2026-11-28)
+
+Months of experience toward a target, counted automatically from a start date.
+
+- **Counting:** whole months completed since the start date, minus any months the owner marks as paused. Never negative. The target defaults to 24 months and is a setting.
+- **Private:** the start date, target and paused months are optional `[career]` settings. Tracked files only ever hold made-up dates.
+- **Lock:** served only by a keyed Flight School route. It is not part of the no-key belt badge or the robot's monitor. Sample mode uses an invented start date and never reads the real one.
+- **Screens:** a ring in the Overview orb's summary (PR 2) and a line in the Archive (PR 4), both labelled as the owner's own estimate, because the regulator may count from a different date. The ring fills to the target and stops there. PR 1 builds the engine, the route and a read-only `flight.py experience` command only.
+- **Not tracked:** hours.
