@@ -432,12 +432,31 @@ test("hub labels always show; other labels only when lit", () => {
 
 // --- camera and swell ---------------------------------------------------------------------
 
-test("fitDistance fills about 85 % of the smaller side", () => {
-  const p = new Float32Array([0, 0, 0, 0, 100, 0, -50, 0, 0]);
+/** `count` points, each this far from the centre, along the x axis. */
+const spread = (count: number, r: number) => Array.from({ length: count }, () => [r, 0, 0]).flat();
+
+// The mockup's camera is about 591 from the centre. Its web is a flat disc, so fitting a
+// sphere round every orb would open it much smaller: the fit goes by where 90 % of the
+// orbs reach, and lets that sphere overfill the view's height a little.
+test("fitDistance frames 90 % of the orbs, as close as the mockup", () => {
+  const p = new Float32Array(spread(10, 200));
   const half = (21 * Math.PI) / 180;
-  const want = (tanHalf: number) => 100 / Math.sin(Math.atan(0.85 * tanHalf));
+  const want = (tanHalf: number) => 200 / Math.sin(Math.atan(1.14 * tanHalf));
   near(fitDistance(p, 42, 1.6), want(Math.tan(half))); // wide: height is smaller
-  near(fitDistance(p, 42, 0.5), want(Math.tan(half) * 0.5)); // tall: width is smaller
+  near(fitDistance(p, 42, 0.8), want(Math.tan(half) * 0.8)); // tall: width is smaller
+});
+
+test("a few far-flung orbs don't push the camera back", () => {
+  const tight = fitDistance(new Float32Array(spread(90, 200)), 42, 1.6);
+  const p = new Float32Array([...spread(10, 900), ...spread(90, 200)]);
+  assert.equal(fitDistance(p, 42, 1.6), tight);
+  const more = new Float32Array([...spread(11, 300), ...spread(89, 200)]);
+  assert.ok(fitDistance(more, 42, 1.6) > tight, "past a tenth, they count");
+});
+
+test("the empty frame opens near the mockup's distance", () => {
+  const g = graph();
+  between(fitDistance(layout(buildScene(g), seedFrom(g)), 42, 1.6), 550, 650);
 });
 
 test("fitDistance stays within the zoom limits", () => {
