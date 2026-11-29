@@ -1,4 +1,5 @@
-"""Flight School's skills web: every node and link, as one graph for the screen.
+"""Flight School's skills web: every node and link, as one graph for the screen
+(web_graph), and the numbers for its Overview (overview).
 
 The rule: the graph never carries stored text, meaning no bullet text, example text,
 level-event evidence, proposal quotes, drafts or recommendation links. It has ids, kinds,
@@ -17,6 +18,8 @@ way every time.
 """
 
 import sqlite3
+from datetime import date, timedelta
+from fractions import Fraction
 
 from aicity.competencies import CATEGORIES, COMPETENCIES
 from aicity.db import with_transaction
@@ -31,6 +34,68 @@ _EVIDENCE_ANCHOR = 0.8
 def web_graph(conn: sqlite3.Connection) -> dict:
     """The whole skills web, read from one snapshot of the database."""
     return with_transaction(conn, lambda: _build(conn))
+
+
+def overview(conn: sqlite3.Connection, today: date, reminder_day: int) -> dict:
+    """The Overview panel's numbers, read from one snapshot. No stored text but the
+    resume's version label.
+
+    levels_this_year adds up the rises in skill levels from this year's log months: a
+    new skill's first level isn't a rise, and a fall isn't taken off. next_log_due
+    (reminder_day is 1 to 28) can be in the past, meaning the log is due now.
+    """
+    return with_transaction(conn, lambda: _overview(conn, today, reminder_day))
+
+
+def _overview(conn: sqlite3.Connection, today: date, reminder_day: int) -> dict:
+    def one(sql: str, *params: str):
+        row = conn.execute(sql, params).fetchone()
+        return None if row is None else row[0]
+
+    ready = {
+        r[0] for r in conn.execute("SELECT competency_id FROM fs_examples WHERE status = 'ready'")
+    }
+    # The categories in order, so max and min give a tie to the lower number.
+    categories = []
+    for number in CATEGORIES:
+        ids = [c.id for c in COMPETENCIES if c.category == number]
+        categories.append({"category": number, "ready": len(ready & set(ids)), "total": len(ids)})
+
+    def share(category: dict) -> Fraction:
+        return Fraction(category["ready"], category["total"])
+
+    return {
+        "ready": len(ready),
+        "total": len(COMPETENCIES),
+        "skills": one("SELECT count(*) FROM fs_skills"),
+        # A level change belongs to its proposal's month, as in the web.
+        "levels_this_year": one(
+            "SELECT coalesce(sum(e.to_level - e.from_level), 0) FROM fs_level_events e "
+            "JOIN fs_proposals p ON p.id = e.proposal_id "
+            "WHERE e.to_level > e.from_level AND substr(p.month, 1, 4) = ?",
+            f"{today.year:04}",
+        ),
+        "months_logged": one("SELECT count(*) FROM fs_months WHERE status = 'done'"),
+        "last_month": _done_months(conn)[0],
+        "next_log_due": _next_log_due(conn, today, reminder_day).isoformat(),
+        "study_minutes": one(
+            "SELECT coalesce(sum(minutes), 0) FROM fs_study WHERE substr(day, 1, 7) = ?",
+            f"{today:%Y-%m}",
+        ),
+        "resume_label": one("SELECT label FROM fs_resume_versions ORDER BY id DESC LIMIT 1"),
+        "strongest": max(categories, key=share) if ready else None,
+        "thinnest": min(categories, key=share),
+    }
+
+
+def _next_log_due(conn: sqlite3.Connection, today: date, reminder_day: int) -> date:
+    """This month's reminder day while last month isn't done, otherwise next month's."""
+    first = today.replace(day=1)
+    last_month = f"{first - timedelta(days=1):%Y-%m}"
+    row = conn.execute("SELECT status FROM fs_months WHERE month = ?", (last_month,)).fetchone()
+    if row is not None and row[0] == "done":
+        first = (first + timedelta(days=31)).replace(day=1)
+    return first.replace(day=reminder_day)
 
 
 def _build(conn: sqlite3.Connection) -> dict:

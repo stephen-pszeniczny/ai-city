@@ -228,7 +228,15 @@ def _career_routes(app) -> set[tuple[str, str]]:
 
 
 OPEN_ROUTES = {("POST", "/api/career/unlock"), ("GET", "/api/career/badge")}
-KEYED_ROUTES = {("GET", EXPERIENCE)}
+WEB = "/api/career/web"
+OVERVIEW = "/api/career/overview"
+SEND = "/api/career/recommendations/{}/send"
+KEYED_ROUTES = {
+    ("GET", EXPERIENCE),
+    ("GET", WEB),
+    ("GET", OVERVIEW),
+    ("POST", SEND.format("{rec_id}")),
+}
 
 
 def test_only_unlock_and_badge_are_open(tmp_path, monkeypatch):
@@ -444,3 +452,154 @@ def test_badge_never_fails_on_a_database_problem(personal_client, monkeypatch, e
     response = personal_client.get("/api/career/badge")
     assert response.status_code == 200
     assert response.json() == NO_COUNTS
+
+
+# --- The web, the overview and sending to to-dos ------------------------------------
+
+
+def _career_key(client: TestClient) -> dict[str, str]:
+    return {"X-Career-Key": client.post("/api/career/unlock").json()["key"]}
+
+
+def test_web_and_overview_are_keyed(personal_client):
+    headers = _career_key(personal_client)
+    vault_key = personal_client.post("/api/vault/unlock").json()["key"]
+    for path in (WEB, OVERVIEW):
+        for refused in ({}, {"X-Career-Key": vault_key}):
+            response = personal_client.get(path, headers=refused)
+            assert response.status_code == 403, (path, refused)
+            assert response.json() == {"detail": "Flight School is locked."}
+        assert personal_client.get(path, headers=headers).status_code == 200, path
+    web = personal_client.get(WEB, headers=headers).json()
+    assert set(web) == {"latest_month", "nodes", "links", "next", "stats"}
+    assert web["stats"] == {"ready": 0, "total": 34, "grew": 0, "skills": 0}
+
+
+def test_overview_uses_the_reminder_day_and_experience_from_settings(tmp_path, monkeypatch):
+    block = EXPERIENCE_BLOCK + "reminder_day = 3\n"
+    c = _client(_app(tmp_path, monkeypatch, career=block))
+    body = c.get(OVERVIEW, headers=_career_key(c)).json()
+    assert body["next_log_due"] == "2026-11-03"  # October isn't done
+    assert body["experience"] == {"months": 17, "target": 36}
+    assert body["ready"] == 0 and body["total"] == 34
+
+
+def test_overview_goes_by_the_macs_local_date(tmp_path, monkeypatch, toronto_clock):
+    app = _app(tmp_path, monkeypatch)
+    # 03:00 UTC on 1 December is still November in Toronto.
+    app.state.clock = lambda: datetime(2026, 12, 1, 3, 0, tzinfo=UTC)
+    c = _client(app)
+    assert c.get(OVERVIEW, headers=_career_key(c)).json()["next_log_due"] == "2026-11-01"
+
+
+def test_overview_in_sample_never_reads_the_private_start(tmp_path, monkeypatch):
+    block = EXPERIENCE_BLOCK + "reminder_day = 3\n"
+    app = _app(tmp_path, monkeypatch, kind=DbKind.SAMPLE, career=block)
+
+    def never(*_args, **_kwargs):
+        raise AssertionError("Sample mode must not read the settings")
+
+    monkeypatch.setattr(flight_routes, "load_settings", never)
+    c = _client(app)  # no key in Sample mode
+    response = c.get(OVERVIEW)
+    assert response.status_code == 200
+    assert response.json()["experience"] == SAMPLE_EXPERIENCE
+    assert response.json()["next_log_due"] == "2026-11-01"
+    assert c.get(WEB).status_code == 200
+
+
+@pytest.mark.parametrize(
+    "content",
+    [b"this is [not toml", b"# caf\xe9\n", None, "a-folder", "no-career-section"],
+    ids=["not-toml", "not-utf8", "missing", "not-a-file", "no-career-section"],
+)
+def test_overview_survives_broken_settings(tmp_path, monkeypatch, content):
+    c = _client(_app(tmp_path, monkeypatch, career=EXPERIENCE_BLOCK + "reminder_day = 3\n"))
+    headers = _career_key(c)
+    target = tmp_path / "settings" / "settings.toml"
+    target.unlink()
+    if content == "a-folder":
+        target.mkdir()
+    elif content == "no-career-section":
+        shutil.copy(EXAMPLE_SETTINGS, target)
+    elif content is not None:
+        target.write_bytes(content)
+    response = c.get(OVERVIEW, headers=headers)
+    assert response.status_code == 200
+    assert response.json()["next_log_due"] == "2026-11-01"  # day 1
+    assert response.json()["experience"] == NO_EXPERIENCE
+    assert c.get(WEB, headers=headers).status_code == 200
+
+
+def _open_recommendation(kind: DbKind, title: str) -> int:
+    """An open recommendation with this title, made through the real store."""
+    conn = open_database(db_path(kind), kind)
+    try:
+        tasks = TaskStore(conn, stale_after_days=7, clock=lambda: NOW)
+        store = FlightStore(conn, tasks, clock=lambda: NOW)
+        new_skill = {
+            "name": "Imaginary knot tying",
+            "category": 1,
+            "level": 2,
+            "related": [],
+            "competencies": [],
+        }
+        recommendation = {
+            "skill": "Imaginary knot tying",
+            "kind": "task",
+            "title": title,
+            "provider": "",
+            "url": None,
+            "price": "",
+            "free": True,
+        }
+        for pid in store.add_proposals(
+            "2040-01",
+            [
+                {"kind": "new_skill", "payload": new_skill},
+                {"kind": "recommendation", "payload": recommendation},
+            ],
+        ):
+            store.decide(pid, "accept")
+        [found] = [r["id"] for r in store.recommendations() if r["title"] == title]
+        return found
+    finally:
+        conn.close()
+
+
+def _tasks_titled(kind: DbKind, title: str) -> list[int]:
+    conn = open_database(db_path(kind), kind)
+    try:
+        rows = conn.execute("SELECT id FROM tasks WHERE title = ?", (title,)).fetchall()
+    finally:
+        conn.close()
+    return [r[0] for r in rows]
+
+
+def test_send_twice_is_409(sample_client):
+    title = "Practise an imaginary bowline"
+    rid = _open_recommendation(DbKind.SAMPLE, title)
+    first = sample_client.post(SEND.format(rid))
+    assert first.status_code == 200
+    [task_id] = _tasks_titled(DbKind.SAMPLE, title)
+    assert first.json() == {"task_id": task_id}
+    second = sample_client.post(SEND.format(rid))
+    assert second.status_code == 409
+    assert second.json() == {"detail": "Only an open recommendation can be sent to the to-do list."}
+    assert _tasks_titled(DbKind.SAMPLE, title) == [task_id]
+
+
+def test_send_unknown_is_404(sample_client):
+    response = sample_client.post(SEND.format(987654))
+    assert response.status_code == 404
+    assert response.json() == {"detail": "No recommendation with that id."}
+
+
+def test_send_in_personal_needs_the_key(personal_client):
+    title = "Sketch an imaginary pulley"
+    rid = _open_recommendation(DbKind.PERSONAL, title)
+    assert personal_client.post(SEND.format(rid)).status_code == 403
+    assert _tasks_titled(DbKind.PERSONAL, title) == []
+    response = personal_client.post(SEND.format(rid), headers=_career_key(personal_client))
+    assert response.status_code == 200
+    assert _tasks_titled(DbKind.PERSONAL, title) == [response.json()["task_id"]]

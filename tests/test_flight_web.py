@@ -5,14 +5,14 @@ Every log, skill and example here is made up.
 
 import json
 from collections import Counter
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
 
 from aicity.competencies import CATEGORIES, COMPETENCIES
 from aicity.db import DbKind, open_database
 from aicity.flight_store import FlightStore
-from aicity.flight_web import web_graph
+from aicity.flight_web import overview, web_graph
 from aicity.tasks import TaskStore
 
 NOW = datetime(2026, 12, 2, 15, 0, tzinfo=UTC)
@@ -496,4 +496,134 @@ def test_graph_never_contains_stored_text(store, conn):
 
 def test_reading_the_graph_leaves_no_transaction_open(conn):
     web_graph(conn)
+    assert not conn.in_transaction
+
+
+# --- The overview numbers -------------------------------------------------------------
+
+
+def ready_up(store, *competencies, month="2026-11"):
+    """One example for each id (repeats allowed), every one marked ready."""
+    before = {e["id"] for e in store.examples()}
+    accept(store, *[example(c) for c in competencies], month=month)
+    for ex in store.examples():
+        if ex["id"] not in before:
+            store.set_example_status(ex["id"], "ready")
+
+
+def category_size(number):
+    return sum(c.category == number for c in COMPETENCIES)
+
+
+def ids_in(number, count):
+    return [c.id for c in COMPETENCIES if c.category == number][:count]
+
+
+def test_overview_empty(conn):
+    o = overview(conn, date(2026, 12, 2), 1)
+    assert o["last_month"] is None and o["strongest"] is None and o["resume_label"] is None
+    assert o["next_log_due"] == "2026-12-01"
+    assert o == {
+        "ready": 0,
+        "total": 34,
+        "skills": 0,
+        "levels_this_year": 0,
+        "months_logged": 0,
+        "last_month": None,
+        "next_log_due": "2026-12-01",
+        "study_minutes": 0,
+        "resume_label": None,
+        "strongest": None,
+        "thinnest": {"category": 1, "ready": 0, "total": category_size(1)},
+    }
+
+
+def test_overview_counts(store, conn, now):
+    accept(store, skill("Alpha"), skill("Beta"), month="2026-09")
+    now[0] += timedelta(days=1)
+    # Two ready examples for one competency count once; a draft doesn't count.
+    ready_up(store, "2.1", "2.1", month="2026-10")
+    now[0] += timedelta(days=1)
+    accept(store, example("3.4"), month="2026-08")
+    store.add_proposals("2026-11", [bullet()])  # proposed, not done
+    for day, minutes in (("2026-11-30", 500), ("2026-12-01", 25), ("2026-12-31", 40)):
+        store.log_study(day, minutes)
+    store.log_study("2025-12-05", 300)  # the same month a year earlier
+    o = overview(conn, date(2026, 12, 2), 1)
+    assert (o["ready"], o["total"], o["skills"]) == (1, 34, 2)
+    assert o["months_logged"] == 3
+    assert o["study_minutes"] == 65
+    # The month finished last, not the highest: the same one the web graph names.
+    assert o["last_month"] == "2026-08" == web_graph(conn)["latest_month"]
+
+
+def test_resume_label_is_the_newest_version(conn):
+    for label in ("v2 Nov 2026", "v1 Oct 2026"):
+        conn.execute(
+            "INSERT INTO fs_resume_versions (label, snapshot_json, created_at) "
+            "VALUES (?, '[]', '2026-11-01T12:00:00Z')",
+            (label,),
+        )
+    assert overview(conn, date(2026, 12, 2), 1)["resume_label"] == "v1 Oct 2026"
+
+
+def test_next_log_due_can_be_later_this_month_or_already_past(conn):
+    assert overview(conn, date(2026, 12, 2), 5)["next_log_due"] == "2026-12-05"
+    assert overview(conn, date(2026, 12, 20), 5)["next_log_due"] == "2026-12-05"
+
+
+def test_next_log_due_moves_on_when_last_month_is_done(store, conn):
+    accept(store, bullet(), month="2026-11")
+    assert overview(conn, date(2026, 12, 2), 3)["next_log_due"] == "2027-01-03"
+    assert overview(conn, date(2026, 12, 31), 3)["next_log_due"] == "2027-01-03"
+
+
+def test_next_log_due_looks_at_the_month_before_not_the_latest_done(store, conn):
+    accept(store, bullet(), month="2026-09")
+    assert overview(conn, date(2026, 12, 2), 3)["next_log_due"] == "2026-12-03"
+
+
+def test_strongest_and_thinnest_go_by_share_ready(store, conn):
+    # One ready in each of two categories of different sizes, the rest with none.
+    ordered = sorted(range(1, 8), key=category_size)
+    small, big = ordered[0], ordered[-1]
+    assert category_size(small) < category_size(big)
+    ready_up(store, *ids_in(small, 1), *ids_in(big, 1))
+    o = overview(conn, date(2026, 12, 2), 1)
+    assert o["strongest"] == {"category": small, "ready": 1, "total": category_size(small)}
+    untouched = min(set(range(1, 8)) - {small, big})
+    assert o["thinnest"] == {"category": untouched, "ready": 0, "total": category_size(untouched)}
+
+
+def test_strongest_and_thinnest_ties_go_to_the_lower_category(store, conn):
+    # 7 and 2 are fully ready (a tie at the top); every other category has none.
+    ready_up(store, *ids_in(7, category_size(7)), *ids_in(2, category_size(2)))
+    o = overview(conn, date(2026, 12, 2), 1)
+    assert o["strongest"] == {
+        "category": 2,
+        "ready": category_size(2),
+        "total": category_size(2),
+    }
+    assert o["thinnest"] == {"category": 1, "ready": 0, "total": category_size(1)}
+
+
+def test_levels_this_year_counts_only_rises_from_this_years_months(store, conn, now):
+    accept(store, skill("Alpha", level=1), skill("Faller", level=4), month="2025-11")
+    # A 2025 month reviewed in 2026 belongs to 2025.
+    now[0] = datetime(2026, 1, 5, 15, 0, tzinfo=UTC)
+    accept(store, level("Alpha", 2), month="2025-12")
+    # 2026: up two, a fall (not taken off), and a new skill (not a rise).
+    accept(store, level("Alpha", 4), level("Faller", 2), skill("Fresh", level=5), month="2026-01")
+    accept(store, level("Alpha", 5), month="2026-02")
+    # An event that came from no proposal belongs to no month.
+    conn.execute(
+        "INSERT INTO fs_level_events (skill_id, from_level, to_level, at) "
+        "VALUES (?, 1, 5, '2026-03-01T15:00:00Z')",
+        (skill_id(conn, "Alpha"),),
+    )
+    assert overview(conn, date(2026, 12, 2), 1)["levels_this_year"] == 3
+
+
+def test_reading_the_overview_leaves_no_transaction_open(conn):
+    overview(conn, date(2026, 12, 2), 1)
     assert not conn.in_transaction
