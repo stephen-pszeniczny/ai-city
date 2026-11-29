@@ -11,7 +11,6 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from fastapi import Request
 from fastapi.routing import iter_route_contexts
 from fastapi.testclient import TestClient
 
@@ -105,26 +104,18 @@ def test_unlock_from_another_website_never_asks(tmp_path, monkeypatch):
     assert asked == []
 
 
-def _with_probe(monkeypatch, handler):
-    """Put a temporary GET on the real keyed router; monkeypatch removes it afterwards.
-
-    The router is shared by every app, and an app sees routes added to it even after
-    including it. The probe goes on a copy of the route list, so once the list is put
-    back no later test's app (each test builds its own) has it.
-    """
-    monkeypatch.setattr(flight_routes.router, "routes", list(flight_routes.router.routes))
-    flight_routes.router.add_api_route("/probe", handler, methods=["GET"])
-
-
-def _label(request: Request) -> dict:
-    with flight_routes._open(request) as store:
-        row = store.conn.execute("SELECT value FROM meta WHERE key = 'db_kind'").fetchone()
-    return {"database": row[0]}
+EXPERIENCE = "/api/career/experience"
+# Made-up dates. NOW is 2026-11-29: 20 whole months from the 2025-03-10 start.
+EXPERIENCE_BLOCK = (
+    "[career]\nexperience_start = 2025-03-10\nexperience_months = 36\n"
+    "experience_paused_months = 3\n"
+)
+SAMPLE_EXPERIENCE = {"months": 6, "target": 24}
+NO_EXPERIENCE = {"months": None, "target": 24}
 
 
 def test_keyed_router_refuses_without_the_key(tmp_path, monkeypatch):
-    _with_probe(monkeypatch, _label)
-    c = _client(_app(tmp_path, monkeypatch))
+    c = _client(_app(tmp_path, monkeypatch, career=EXPERIENCE_BLOCK))
     old_key = c.post("/api/career/unlock").json()["key"]
     key = c.post("/api/career/unlock").json()["key"]  # a newer key replaces the old one
     vault_key = c.post("/api/vault/unlock").json()["key"]
@@ -137,32 +128,71 @@ def test_keyed_router_refuses_without_the_key(tmp_path, monkeypatch):
         {"X-Career-Key": jobs_key},
         {"X-Jobs-Key": key},
     ):
-        response = c.get("/api/career/probe", headers=headers)
+        response = c.get(EXPERIENCE, headers=headers)
         assert response.status_code == 403, headers
         assert response.json() == {"detail": "Flight School is locked."}
-    response = c.get("/api/career/probe", headers={"X-Career-Key": key})
+    response = c.get(EXPERIENCE, headers={"X-Career-Key": key})
     assert response.status_code == 200
-    assert response.json() == {"database": "personal"}
+    assert response.json() == {"months": 17, "target": 36}
 
 
-def test_keyed_router_needs_no_key_in_sample_mode(tmp_path, monkeypatch):
-    _with_probe(monkeypatch, _label)
-    c = _client(_app(tmp_path, monkeypatch, kind=DbKind.SAMPLE))
-    response = c.get("/api/career/probe")
+def test_sample_experience_is_invented_and_never_reads_settings(tmp_path, monkeypatch):
+    app = _app(tmp_path, monkeypatch, kind=DbKind.SAMPLE, career=EXPERIENCE_BLOCK)
+
+    def never(*_args, **_kwargs):
+        raise AssertionError("Sample mode must not read the settings")
+
+    monkeypatch.setattr(flight_routes, "load_settings", never)
+    response = _client(app).get(EXPERIENCE)  # no key in Sample mode
     assert response.status_code == 200
-    assert response.json() == {"database": "sample"}
+    assert response.json() == SAMPLE_EXPERIENCE
 
 
 def test_a_mode_switch_mid_request_cant_skip_the_key(tmp_path, monkeypatch):
-    """Checked as Sample (no key), so it must open Sample even if the mode then changes."""
+    """Checked as Sample (no key), so it must answer as Sample even if the mode then changes."""
+    app = _app(tmp_path, monkeypatch, kind=DbKind.SAMPLE, career=EXPERIENCE_BLOCK)
 
-    def switch_then_open(request: Request) -> dict:
-        request.app.state.db_kind = DbKind.PERSONAL
-        return _label(request)
+    def switching_clock() -> datetime:  # read by the route, after the key check
+        app.state.db_kind = DbKind.PERSONAL
+        return NOW
 
-    _with_probe(monkeypatch, switch_then_open)
-    c = _client(_app(tmp_path, monkeypatch, kind=DbKind.SAMPLE))
-    assert c.get("/api/career/probe").json() == {"database": "sample"}
+    app.state.clock = switching_clock
+    assert _client(app).get(EXPERIENCE).json() == SAMPLE_EXPERIENCE
+    assert app.state.db_kind == DbKind.PERSONAL  # the switch really happened
+
+
+@pytest.mark.parametrize("career", [None, CAREER_BLOCK], ids=["no-career-section", "no-start-date"])
+def test_experience_without_a_start_date(tmp_path, monkeypatch, career):
+    c = _client(_app(tmp_path, monkeypatch, career=career))
+    key = c.post("/api/career/unlock").json()["key"]
+    response = c.get(EXPERIENCE, headers={"X-Career-Key": key})
+    assert response.status_code == 200
+    assert response.json() == NO_EXPERIENCE
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        b"this is [not toml",
+        b"# caf\xe9\n",
+        b"x = " + b"[" * 100_000 + b"]" * 100_000,
+        None,
+        "a-folder",
+    ],
+    ids=["not-toml", "not-utf8", "too-deep", "missing", "not-a-file"],
+)
+def test_experience_never_fails_on_unreadable_settings(tmp_path, monkeypatch, content):
+    c = _client(_app(tmp_path, monkeypatch, career=EXPERIENCE_BLOCK))
+    key = c.post("/api/career/unlock").json()["key"]
+    target = tmp_path / "settings" / "settings.toml"
+    target.unlink()
+    if content == "a-folder":
+        target.mkdir()
+    elif content is not None:
+        target.write_bytes(content)
+    response = c.get(EXPERIENCE, headers={"X-Career-Key": key})
+    assert response.status_code == 200
+    assert response.json() == NO_EXPERIENCE
 
 
 def _career_routes(app) -> set[tuple[str, str]]:
@@ -176,17 +206,24 @@ def _career_routes(app) -> set[tuple[str, str]]:
 
 
 OPEN_ROUTES = {("POST", "/api/career/unlock"), ("GET", "/api/career/badge")}
+KEYED_ROUTES = {("GET", EXPERIENCE)}
 
 
 def test_only_unlock_and_badge_are_open(tmp_path, monkeypatch):
-    """A new keyed /api/career route belongs here too, with a test that it needs the key."""
-    assert _career_routes(_app(tmp_path, monkeypatch)) == OPEN_ROUTES
+    """A new keyed /api/career route belongs in KEYED_ROUTES; each is called without a key."""
+    app = _app(tmp_path, monkeypatch)
+    assert _career_routes(app) == OPEN_ROUTES | KEYED_ROUTES
+    c = _client(app)
+    for method, path in sorted(_career_routes(app) - OPEN_ROUTES):
+        response = c.request(method, path)
+        assert response.status_code == 403, (method, path)
+        assert response.json() == {"detail": "Flight School is locked."}
 
 
 def test_the_route_guard_sees_hidden_routes(tmp_path, monkeypatch):
     app = _app(tmp_path, monkeypatch)
     app.add_api_route("/api/career/hidden", lambda: None, include_in_schema=False)
-    assert _career_routes(app) == OPEN_ROUTES | {("GET", "/api/career/hidden")}
+    assert _career_routes(app) == OPEN_ROUTES | KEYED_ROUTES | {("GET", "/api/career/hidden")}
 
 
 # --- Opening the store --------------------------------------------------------------
@@ -214,7 +251,24 @@ def test_open_closes_its_connection(tmp_path, monkeypatch, fails):
         held[0].execute("SELECT 1")
 
 
+@pytest.mark.parametrize(
+    ("checked", "now"),
+    [(DbKind.PERSONAL, DbKind.SAMPLE), (DbKind.SAMPLE, DbKind.PERSONAL)],
+)
+def test_open_uses_the_mode_the_request_was_checked_under(tmp_path, monkeypatch, checked, now):
+    app = _app(tmp_path, monkeypatch, kind=now)
+    request = SimpleNamespace(app=app, state=SimpleNamespace(db_kind=checked))
+    with flight_routes._open(request) as store:
+        row = store.conn.execute("SELECT value FROM meta WHERE key = 'db_kind'").fetchone()
+    assert row == (checked.value,)
+
+
 # --- Badge --------------------------------------------------------------------------
+
+
+def test_badge_never_carries_the_experience_months(tmp_path, monkeypatch):
+    c = _client(_app(tmp_path, monkeypatch, career=EXPERIENCE_BLOCK))
+    assert c.get("/api/career/badge").json() == {"text": "Log due", "ready": 0, "total": 34}
 
 
 def test_badge_needs_no_key_and_shows_counts(personal_client):

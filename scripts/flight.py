@@ -19,6 +19,8 @@
     flight.py resume-export PATH               write the current resume as a Word file
     flight.py analyse YYYY-MM                  run the local model (when [career] ai = "local")
                                                on the month's draft and save its proposals
+    flight.py experience                       months of experience toward the target (never
+                                               the start date)
 
 Works only on the Personal database, and never creates it (open the app once first).
 Prints only what was asked for. Exit 0 on success, 2 with a one-line message otherwise.
@@ -27,7 +29,7 @@ Prints only what was asked for. Exit 0 on success, 2 with a one-line message oth
 import argparse
 import json
 import sys
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -38,6 +40,7 @@ import httpx
 
 from aicity.competencies import CATEGORIES, COMPETENCIES, LIMITS
 from aicity.db import DbKind, db_path, open_database
+from aicity.experience import progress
 from aicity.flight_local import analyse_local
 from aicity.flight_proposals import validate_proposals
 from aicity.flight_resume import (
@@ -221,7 +224,33 @@ def _resume_export(store: FlightStore, args, stdin, stdout) -> None:
     print(f"Wrote {args.path}.", file=stdout)
 
 
+def _experience(store: FlightStore, args, stdin, stdout) -> None:
+    try:
+        career = load_settings().career
+    except SettingsError as exc:  # names the key or the line, never the date
+        raise _Stop(str(exc)) from None
+    except OSError:
+        raise _Stop("The settings file couldn't be read.") from None
+    if career is None or career.experience_start is None:
+        print(
+            "No start date set: add experience_start under [career] in the settings file.",
+            file=stdout,
+        )
+        return
+    result = progress(
+        career.experience_start,
+        _today(),
+        career.experience_months,
+        career.experience_paused_months,
+    )
+    print(f"{result['months']} of {result['target']} months", file=stdout)
+
+
 # --- Helpers -----------------------------------------------------------------------
+
+
+def _today() -> date:
+    return datetime.now(UTC).astimezone().date()
 
 
 def _read_json(file: str):
@@ -307,6 +336,9 @@ def _parser() -> argparse.ArgumentParser:
     s = sub.add_parser("analyse")
     s.add_argument("month")
     s.set_defaults(run=_analyse)
+
+    s = sub.add_parser("experience")
+    s.set_defaults(run=_experience)
     return p
 
 

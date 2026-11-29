@@ -2,6 +2,7 @@
 
     POST /api/career/unlock    Touch ID -> {"key"} (null in Sample mode)
     GET  /api/career/badge     {"text", "ready", "total"}: "Log due" or null, plus counts
+    GET  /api/career/experience   {"months", "target"}: whole months toward the target
 
 Career data is sensitive (spec section 4): in Personal mode every route but unlock and
 badge needs the X-Career-Key header from unlock (403 without it). A new route goes on
@@ -9,6 +10,10 @@ badge needs the X-Career-Key header from unlock (403 without it). A new route go
 "Log due" and counts only and never fails: no [career] section, or any settings or
 database problem, gives null text and ready. Sample mode needs no key, reads no
 settings and counts the log as due from the 1st.
+
+Experience months come from a private start date, so they are keyed and never on the
+badge; the date itself is never sent. months is null with no start date or unreadable
+settings. Sample mode uses an invented start six months back.
 
 Answers: 403 locked or Touch ID didn't confirm, 409 already waiting for Touch ID,
 503 Touch ID can't run.
@@ -22,6 +27,7 @@ from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
 
 from aicity.competencies import COMPETENCIES
 from aicity.db import DatabaseError, DbKind, db_path, open_database
+from aicity.experience import DEFAULT_TARGET, progress, sample_start
 from aicity.flight_reminder import log_due
 from aicity.flight_store import FlightStore
 from aicity.settings import SettingsError, load_settings
@@ -101,6 +107,26 @@ def badge(request: Request) -> dict[str, str | int | None]:
     except (SettingsError, DatabaseError, sqlite3.Error, OSError):
         return nothing
     return {"text": "Log due" if due else None, "ready": ready, "total": total}
+
+
+@router.get("/experience")
+def experience(request: Request) -> dict[str, int | None]:
+    """Whole months of experience toward the target. Never sends the start date."""
+    today = request.app.state.clock().astimezone().date()
+    if _kind(request) == DbKind.SAMPLE:  # never reads the real settings' dates
+        return progress(sample_start(today), today, DEFAULT_TARGET, 0)
+    try:
+        career = load_settings().career
+    except (SettingsError, OSError):
+        career = None
+    if career is None:
+        return progress(None, today, DEFAULT_TARGET, 0)
+    return progress(
+        career.experience_start,
+        today,
+        career.experience_months,
+        career.experience_paused_months,
+    )
 
 
 def register(app: FastAPI) -> None:

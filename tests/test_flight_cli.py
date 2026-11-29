@@ -3,6 +3,7 @@
 import importlib.util
 import io
 import json
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -186,6 +187,43 @@ def settings_with(personal, career: str):
     example = Path(__file__).resolve().parents[1] / "settings.example.toml"
     (personal / "settings").mkdir(exist_ok=True)
     (personal / "settings" / "settings.toml").write_text(example.read_text() + career)
+
+
+NO_START = "No start date set: add experience_start under [career] in the settings file.\n"
+
+
+@pytest.mark.parametrize(
+    ("extra", "line"),
+    [
+        ("", "18 of 24 months\n"),
+        ("experience_months = 36\nexperience_paused_months = 3\n", "15 of 36 months\n"),
+    ],
+    ids=["defaults", "target-and-pause"],
+)
+def test_experience_prints_months_only_never_the_date(personal, monkeypatch, extra, line):
+    settings_with(personal, "\n[career]\nexperience_start = 2020-03-10\n" + extra)
+    monkeypatch.setattr(flight, "_today", lambda: date(2021, 9, 10))
+    assert run(["experience"]) == (0, line, "")
+
+
+@pytest.mark.parametrize("career", ["", "\n[career]\n"], ids=["no-section", "no-date"])
+def test_experience_without_a_start_date(personal, career):
+    settings_with(personal, career)
+    assert run(["experience"]) == (0, NO_START, "")
+
+
+def test_experience_with_a_refused_date_names_the_key_and_not_the_value(personal):
+    settings_with(personal, '\n[career]\nexperience_start = "2020-03-10"\n')
+    code, out, err = run(["experience"])
+    assert (code, out) == (2, "")
+    assert err == (
+        "career.experience_start must be a date like 2020-01-06, without quotes or a time.\n"
+    )
+
+
+def test_experience_when_the_settings_cant_be_opened(personal):
+    (personal / "settings" / "settings.toml").mkdir(parents=True)
+    assert run(["experience"]) == (2, "", "The settings file couldn't be read.\n")
 
 
 def test_analyse_with_the_local_model(personal, monkeypatch):
