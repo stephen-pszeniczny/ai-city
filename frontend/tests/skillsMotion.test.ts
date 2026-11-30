@@ -45,7 +45,15 @@ test("particles drift along skill-competency links and fresh evidence links only
     stats: { ready: 0, total: 34, grew: 0, skills: 1 },
     nodes: [
       { id: "h1", kind: "hub", category: 1, name: "T" },
-      { id: "c1.1", kind: "competency", category: 1, name: "C", status: "none", next: false },
+      {
+        id: "c1.1",
+        kind: "competency",
+        category: 1,
+        name: "C",
+        short: "C",
+        status: "none",
+        next: false,
+      },
       {
         id: "s1",
         kind: "skill",

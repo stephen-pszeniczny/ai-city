@@ -8,7 +8,7 @@ import { getCareerOverview, getCareerWeb, getMode, type WebGraph } from "../api"
 import { useReducedMotion } from "../ui/useReducedMotion";
 import { CareerGate } from "./CareerGate";
 import { CATEGORY_COLOURS, CATEGORY_SHORT, type Category } from "./web/colours";
-import { competencyName, monthName, recChip } from "./web/panelRows";
+import { monthName, recChip } from "./web/panelRows";
 import { WebCanvas, type Pick } from "./web/WebCanvas";
 import { WebPanel } from "./web/WebPanel";
 import "./web/web.css";
@@ -140,7 +140,7 @@ function NextBar({ graph, onGo }: { graph: WebGraph; onGo: (id: string) => void 
   return (
     <button type="button" className="web__next" onClick={() => onGo(`c${next.competency}`)}>
       <i aria-hidden="true" />
-      Next: <b>{competencyName(next.competency)}</b>
+      Next: <b>{next.short}</b>
       {next.rec && <span>· {recChip(next.rec)}</span>}
     </button>
   );

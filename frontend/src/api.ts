@@ -894,7 +894,8 @@ export type WebNode =
       id: string;
       kind: "competency";
       category: number;
-      name: string;
+      name: string; // the regulator's full sentence, shown only in its panel
+      short: string; // a few words for the screen
       status: "ready" | "draft" | "none";
       next: boolean;
     }
@@ -930,7 +931,7 @@ export interface WebGraph {
   latest_month: string | null; // the log month finished last
   nodes: WebNode[];
   links: WebLink[];
-  next: { competency: string; name: string; rec: WebRec | null } | null;
+  next: { competency: string; name: string; short: string; rec: WebRec | null } | null;
   stats: { ready: number; total: number; grew: number; skills: number };
 }
 

@@ -116,7 +116,12 @@ def test_empty_database_still_has_the_frame(conn):
     assert kinds == {"overview": 1, "hub": 7, "competency": 34}
     assert g["latest_month"] is None
     assert g["stats"] == {"ready": 0, "total": 34, "grew": 0, "skills": 0}
-    assert g["next"] == {"competency": "1.1", "name": COMPETENCIES[0].name, "rec": None}
+    assert g["next"] == {
+        "competency": "1.1",
+        "name": COMPETENCIES[0].name,
+        "short": COMPETENCIES[0].short,
+        "rec": None,
+    }
     assert [n["id"] for n in g["nodes"] if n.get("next")] == ["c1.1"]
 
 
@@ -133,6 +138,7 @@ def test_frame_nodes_and_links(conn):
         "kind": "competency",
         "category": 2,
         "name": COMPETENCIES[10].name,
+        "short": "Verbal communication",
         "status": "none",
         "next": False,
     }
@@ -414,7 +420,12 @@ def test_next_prefers_most_linked_skills_then_list_order(store, conn):
     )
     g = web_graph(conn)
     # 3.4 and 4.1 both have two skills; 1.5's repeated links are still one skill.
-    assert g["next"] == {"competency": "3.4", "name": by_id(g)["c3.4"]["name"], "rec": None}
+    assert g["next"] == {
+        "competency": "3.4",
+        "name": by_id(g)["c3.4"]["name"],
+        "short": "Financial awareness",
+        "rec": None,
+    }
     assert [n["id"] for n in g["nodes"] if n.get("next")] == ["c3.4"]
 
 

@@ -9,7 +9,7 @@ import { buildScene, type SceneNode } from "./graph.ts";
 import { layout, seedFrom } from "./layout.ts";
 import { seenKey, swellDue } from "./seen.ts";
 import { WebScene, type LabelRefs, type Pick } from "./WebScene.tsx";
-import { evidenceKind, monthName } from "./panelRows.ts";
+import { competencyHover, evidenceKind, monthName } from "./panelRows.ts";
 
 export type { Pick };
 
@@ -119,10 +119,7 @@ export function WebCanvas({ graph, mode, selected, onSelect, reduceMotion }: Pro
 function hoverText(nodes: SceneNode[], i: number): string {
   const src = nodes[i]?.src;
   if (!src) return "";
-  if (src.kind === "competency") {
-    const status = src.status === "ready" ? "ready" : "still to do";
-    return `Competency ${src.id.slice(1)} · ${status}`;
-  }
+  if (src.kind === "competency") return competencyHover(src);
   if (src.kind === "evidence") {
     const kind = evidenceKind(src.evidence);
     return src.month === null ? kind : `${kind} · ${monthName(src.month)}`;

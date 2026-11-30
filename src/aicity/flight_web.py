@@ -153,6 +153,7 @@ def _build(conn: sqlite3.Connection) -> dict:
                 "kind": "competency",
                 "category": c.category,
                 "name": c.name,
+                "short": c.short,
                 "status": "ready" if c.id in ready else "draft" if c.id in drafted else "none",
                 "next": c.id == next_id,
             }
@@ -302,7 +303,7 @@ def _next_competency(ready: set[str], supports: dict, open_recs: list) -> dict |
     )
     linked = skills_for.get(chosen.id, set())
     rec = next((r for skill_id, r in reversed(open_recs) if skill_id in linked), None)
-    return {"competency": chosen.id, "name": chosen.name, "rec": rec}
+    return {"competency": chosen.id, "name": chosen.name, "short": chosen.short, "rec": rec}
 
 
 def _evidence(node_id: str, kind: str, month: str | None, fresh: bool, anchor: str) -> dict:

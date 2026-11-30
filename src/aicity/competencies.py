@@ -32,12 +32,52 @@ LIMITS = {"situation": 300, "action": 1650, "outcome": 300}
 class Competency:
     id: str
     category: int
-    name: str
+    name: str  # the regulator's own wording, a full sentence
+    short: str  # a few words for the screen (the owner's approved list, 2026-11-29)
     professional_standards: bool = False
 
 
 def _c(id_: str, name: str, standards: bool = False) -> Competency:
-    return Competency(id_, int(id_.split(".")[0]), name, standards)
+    return Competency(id_, int(id_.split(".")[0]), name, SHORT_NAMES[id_], standards)
+
+
+# Short names shown on screen; the full wording appears only when a competency is opened.
+SHORT_NAMES: dict[str, str] = {
+    "1.1": "Codes and standards",
+    "1.2": "Design constraints",
+    "1.3": "Technical risk",
+    "1.4": "Engineering design",
+    "1.5": "Verifying results",
+    "1.6": "Safety codes",
+    "1.7": "Systems thinking",
+    "1.8": "Project life cycle",
+    "1.9": "Peer review and QA",
+    "1.10": "Drawings and documents",
+    "2.1": "Verbal communication",
+    "2.2": "Written communication",
+    "2.3": "Document review",
+    "3.1": "Project management",
+    "3.2": "Planning responsibility",
+    "3.3": "Resource limits",
+    "3.4": "Financial awareness",
+    "3.5": "Seeking feedback",
+    "4.1": "Collaboration",
+    "4.2": "Resolving differences",
+    "5.1": "Code of Ethics",
+    "5.2": "Scope of practice",
+    "5.3": "Conflict of interest",
+    "5.4": "Accountability",
+    "5.5": "Stamp and seal",
+    "5.6": "Self-awareness",
+    "6.1": "Protecting the public",
+    "6.2": "Engineering and the public",
+    "6.3": "Regulatory bodies",
+    "6.4": "Sustainability guidelines",
+    "6.5": "Applying sustainability",
+    "7.1": "Professional development",
+    "7.2": "Knowledge gaps",
+    "7.3": "Development plan",
+}
 
 
 COMPETENCIES: tuple[Competency, ...] = (

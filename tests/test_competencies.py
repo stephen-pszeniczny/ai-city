@@ -41,3 +41,30 @@ def test_names_are_clean():
         assert 10 < len(c.name) < 200
         assert "standards competency" not in c.name
         assert c.name == " ".join(c.name.split())
+
+
+SHORT_NAMES = {
+    "1.1": "Codes and standards", "1.2": "Design constraints", "1.3": "Technical risk",
+    "1.4": "Engineering design", "1.5": "Verifying results", "1.6": "Safety codes",
+    "1.7": "Systems thinking", "1.8": "Project life cycle", "1.9": "Peer review and QA",
+    "1.10": "Drawings and documents", "2.1": "Verbal communication",
+    "2.2": "Written communication", "2.3": "Document review", "3.1": "Project management",
+    "3.2": "Planning responsibility", "3.3": "Resource limits", "3.4": "Financial awareness",
+    "3.5": "Seeking feedback", "4.1": "Collaboration", "4.2": "Resolving differences",
+    "5.1": "Code of Ethics", "5.2": "Scope of practice", "5.3": "Conflict of interest",
+    "5.4": "Accountability", "5.5": "Stamp and seal", "5.6": "Self-awareness",
+    "6.1": "Protecting the public", "6.2": "Engineering and the public",
+    "6.3": "Regulatory bodies", "6.4": "Sustainability guidelines",
+    "6.5": "Applying sustainability", "7.1": "Professional development",
+    "7.2": "Knowledge gaps", "7.3": "Development plan",
+}  # fmt: skip
+
+
+def test_short_names_are_the_owners_approved_list():
+    assert {c.id: c.short for c in COMPETENCIES} == SHORT_NAMES
+
+
+def test_short_names_are_short_and_unique():
+    shorts = [c.short for c in COMPETENCIES]
+    assert len(set(shorts)) == 34
+    assert all(1 <= len(s) <= 30 and s == s.strip() for s in shorts)

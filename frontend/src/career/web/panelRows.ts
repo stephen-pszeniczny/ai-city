@@ -48,14 +48,9 @@ export function minutesText(minutes: number): string {
   return rest === 0 ? `${hours} h` : `${hours} h ${rest} min`;
 }
 
-/**
- * A competency on screen: its number and category ("1.2 · Technical competence"). The
- * regulator's own wording is a full sentence, too long for the screen. Takes a node id
- * ("c1.2") or a bare number ("1.2").
- */
-export function competencyName(id: string): string {
-  const number = id.replace(/^c/, "");
-  return `${number} · ${CATEGORY_SHORT[Number(number.split(".")[0]) as Category]}`;
+/** A competency's name under the pointer: "1.1 Codes and standards · ready". */
+export function competencyHover(c: Of<"competency">): string {
+  return `${c.id.slice(1)} ${c.short} · ${c.status === "ready" ? "ready" : "still to do"}`;
 }
 
 export const evidenceKind = (kind: Of<"evidence">["evidence"]) =>
@@ -130,7 +125,7 @@ export function evidenceRows(node: Of<"evidence">, graph: WebGraph): Row[] {
   const anchor = graph.nodes.find((n) => n.id === node.anchor);
   const linked =
     anchor?.kind === "competency"
-      ? { label: "Competency", value: competencyName(anchor.id) }
+      ? { label: "Competency", value: `${anchor.id.slice(1)} ${anchor.short}` }
       : { label: "Linked skill", value: anchor?.kind === "skill" ? anchor.name : NONE };
   return [
     { label: "Kind", value: evidenceKind(node.evidence) },

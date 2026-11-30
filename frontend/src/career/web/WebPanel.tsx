@@ -96,10 +96,11 @@ function Body({
       return (
         <>
           <Heading
-            title={`Competency ${node.id.slice(1)}`}
-            sub={CATEGORY_SHORT[node.category as Category]}
+            title={node.short}
+            sub={`Competency ${node.id.slice(1)} · ${CATEGORY_SHORT[node.category as Category]}`}
           />
           <Rows rows={competencyRows(node, graph)} />
+          <p className="web__official">{node.name}</p>
         </>
       );
     case "evidence":
