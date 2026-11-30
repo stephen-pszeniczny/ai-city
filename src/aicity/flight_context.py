@@ -2,7 +2,11 @@
 
 The context (skills, the 34 competencies, open recommendations, the resume's items without
 its header) is read by Claude Code through scripts/flight.py and by the local model.
+Stored text shown to either one goes through visible(): saved data is never changed, only
+what is shown.
 """
+
+import unicodedata
 
 import httpx
 
@@ -10,6 +14,19 @@ from aicity.competencies import CATEGORIES, COMPETENCIES
 from aicity.flight_local import analyse_local
 from aicity.flight_resume import resume_sections
 from aicity.flight_store import FlightStore
+
+
+def visible(text: str) -> str:
+    """Spell out as codes (like \\u202e) control and invisible format characters and line
+    or paragraph separators, so stored text can't drive the terminal, start a line of its
+    own or hide words in what a model reads. Only tabs are kept: a newline is spelled out
+    too, so split text that has real lines before calling this."""
+    return "".join(
+        c.encode("unicode_escape").decode()
+        if c != "\t" and unicodedata.category(c) in ("Cc", "Cf", "Zl", "Zp")
+        else c
+        for c in text
+    )
 
 
 def context_text(store: FlightStore) -> str:
@@ -32,7 +49,8 @@ def context_text(store: FlightStore) -> str:
     for s in resume_sections(store.conn, include_header=False):
         lines.append(f"## {s['title']}")
         lines += [f"{item['id']}: {item['text']}" for item in s["items"]]
-    return "\n".join(lines)
+    # Each entry is one line, so stored text can't add lines of its own.
+    return "\n".join(visible(line) for line in lines)
 
 
 def run_local(

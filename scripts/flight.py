@@ -25,13 +25,15 @@
                                                the start date)
 
 Works only on the Personal database, and never creates it (open the app once first).
+Stored and file text is printed with hidden characters spelled out as codes (such as
+\\u202e); what's saved is never changed.
+
 Prints only what was asked for. Exit 0 on success, 2 with a one-line message otherwise.
 """
 
 import argparse
 import json
 import sys
-import unicodedata
 from datetime import UTC, date, datetime
 from pathlib import Path
 
@@ -42,7 +44,7 @@ sys.path.insert(0, str(REPO_ROOT / "src"))
 from aicity.competencies import LIMITS
 from aicity.db import DbKind, db_path, open_database
 from aicity.experience import progress
-from aicity.flight_context import context_text, run_local
+from aicity.flight_context import context_text, run_local, visible
 from aicity.flight_proposals import validate_proposals
 from aicity.flight_resume import (
     confirm_import,
@@ -77,7 +79,7 @@ def main(argv=None, *, stdin=sys.stdin, stdout=sys.stdout, stderr=sys.stderr) ->
         finally:
             conn.close()
     except (_Stop, FlightError, FlightNotFound, FlightConflict) as exc:
-        print(str(exc), file=stderr)
+        print(visible(str(exc)), file=stderr)  # a message can repeat a file's field name
         return 2
     return 0
 
@@ -95,7 +97,8 @@ def _save_draft(store: FlightStore, args, stdin, stdout) -> None:
 
 
 def _draft(store: FlightStore, args, stdin, stdout) -> None:
-    print(store.draft(args.month), file=stdout)
+    # Split at newlines only: any other line break is shown as its code.
+    print("\n".join(visible(line) for line in store.draft(args.month).split("\n")), file=stdout)
 
 
 def _propose(store: FlightStore, args, stdin, stdout) -> None:
@@ -113,7 +116,8 @@ def _print_counts(items: list[dict], stdout) -> None:
 
 def _pending(store: FlightStore, args, stdin, stdout) -> None:
     for p in store.pending(args.month):
-        print(f"{p['id']} {p['kind']} {json.dumps(p['payload'], ensure_ascii=False)}", file=stdout)
+        payload = json.dumps(p["payload"], ensure_ascii=False)
+        print(visible(f"{p['id']} {p['kind']} {payload}"), file=stdout)
 
 
 def _decide(store: FlightStore, args, stdin, stdout) -> None:
@@ -159,7 +163,7 @@ def _example_show(store: FlightStore, args, stdin, stdout) -> None:
         print(f"{part.capitalize()}:", file=stdout)
         # Every line of saved text is indented, so none can pass for a label or a first line.
         for line in e[part].splitlines():
-            print(f"  {_visible(line)}", file=stdout)
+            print(f"  {visible(line)}", file=stdout)
 
 
 def _example_edit(store: FlightStore, args, stdin, stdout) -> None:
@@ -193,7 +197,7 @@ def _resume_import(store: FlightStore, args, stdin, stdout) -> None:
     for s in sections:
         count = len(s.items)
         title = "Header (name and contact details)" if s.header else s.title
-        print(f"{title}: {count} item{'' if count == 1 else 's'}", file=stdout)
+        print(f"{visible(title)}: {count} item{'' if count == 1 else 's'}", file=stdout)
     if not args.confirm:
         print("Nothing saved. Run again with --confirm to save it.", file=stdout)
         return
@@ -235,18 +239,6 @@ def _experience(store: FlightStore, args, stdin, stdout) -> None:
 
 def _today() -> date:
     return datetime.now(UTC).astimezone().date()
-
-
-def _visible(line: str) -> str:
-    """Spell out control and invisible format characters, so stored text can't drive the
-    terminal or hide words in what the model reads. Tabs and the two joiners that emoji and
-    some scripts need are kept."""
-    return "".join(
-        c.encode("unicode_escape").decode()
-        if unicodedata.category(c) in ("Cc", "Cf") and c not in "\t\u200c\u200d"
-        else c
-        for c in line
-    )
 
 
 def _read_json(file: str):
