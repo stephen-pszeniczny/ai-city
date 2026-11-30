@@ -350,8 +350,9 @@ function moveLabels(
     const opacity = Number.isNaN(x) ? 0 : labelOpacity(scene, i, lit) * built;
     el.style.opacity = opacity.toFixed(2);
     if (!Number.isNaN(x)) {
-      const below = n.size * 0.42 * (1250 / distance) * (height / 900) + 4;
-      el.style.transform = `translate(${x}px, ${y + below}px) translateX(-50%)`;
+      // Above the orb, so the pointer resting on it never covers its name.
+      const above = n.size * 0.42 * (1250 / distance) * (height / 900) + 4;
+      el.style.transform = `translate(${x}px, ${y - above}px) translate(-50%, -100%)`;
     }
   });
   const el = labels.hover;
@@ -360,7 +361,7 @@ function moveLabels(
     const text = labels.hoverText(hover);
     if (el.textContent !== text) el.textContent = text;
     el.style.opacity = "1";
-    el.style.transform = `translate(${screen[hover * 2]!}px, ${screen[hover * 2 + 1]! + 10}px) translateX(-50%)`;
+    el.style.transform = `translate(${screen[hover * 2]!}px, ${screen[hover * 2 + 1]! - 14}px) translate(-50%, -100%)`;
   } else {
     el.style.opacity = "0";
   }
