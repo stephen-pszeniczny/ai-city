@@ -154,6 +154,37 @@ def test_changes_accepted_before_import_are_applied(tmp_path, conn):
     assert "Older change" in texts and "Rejected one" not in texts
 
 
+@pytest.mark.parametrize("action", ["replace", "remove"])
+def test_an_old_waiting_replace_or_remove_never_touches_the_import(tmp_path, conn, action):
+    tasks = TaskStore(conn, stale_after_days=7, clock=lambda: NOW)
+    store = FlightStore(conn, tasks, clock=lambda: NOW)
+    text = "" if action == "remove" else "Words for some other item"
+    old = {"section": "Experience", "action": action, "item": 1, "text": text}
+    [pid, added] = store.add_proposals(
+        "2026-10", [{"kind": "resume_change", "payload": old}, change("Waiting addition")]
+    )
+    store.decide(added, "accept")
+    # Accepted before the engine refused these: it can't make this row any more.
+    conn.execute(
+        "UPDATE fs_proposals SET status = 'accepted', decided_at = created_at WHERE id = ?",
+        (pid,),
+    )
+    conn.commit()
+    confirm_import(conn, preview_import(make_docx(tmp_path / "r.docx", RESUME)), now=NOW)
+    assert [i["text"] for s in resume_sections(conn) for i in s["items"]] == [
+        "Designed duct layouts",
+        "Checked calculations",
+        "Waiting addition",
+        "Python",
+    ]
+    archived = conn.execute("SELECT count(*) FROM fs_resume_items WHERE archived_at IS NOT NULL")
+    assert archived.fetchone() == (0,)
+    # The old change stays recorded as accepted, and isn't recorded as applied.
+    row = conn.execute("SELECT status FROM fs_proposals WHERE id = ?", (pid,))
+    assert row.fetchone() == ("accepted",)
+    assert conn.execute("SELECT proposal_id FROM fs_resume_applied").fetchall() == [(added,)]
+
+
 def test_after_import_a_change_applies_at_once_and_bumps_the_version(tmp_path, conn):
     imported(tmp_path, conn)
     tasks = TaskStore(conn, stale_after_days=7, clock=lambda: NOW)
@@ -164,6 +195,21 @@ def test_after_import_a_change_applies_at_once_and_bumps_the_version(tmp_path, c
     assert texts.count("New this month") == 1
     label = conn.execute("SELECT resume_label FROM fs_progress WHERE month = '2026-11'").fetchone()
     assert label == ("v2 Nov 2026",)
+
+
+@pytest.mark.parametrize("changed", [{"action": "remove"}, {"item": 2}], ids=["action", "item"])
+def test_an_edit_cant_change_what_a_resume_change_does(tmp_path, conn, changed):
+    sections = imported(tmp_path, conn)
+    before = resume_sections(conn)
+    first = sections["Experience"]["items"][0]["id"]
+    proposed = {"section": "Experience", "action": "replace", "item": first, "text": "New words"}
+    tasks = TaskStore(conn, stale_after_days=7, clock=lambda: NOW)
+    store = FlightStore(conn, tasks, clock=lambda: NOW)
+    [pid] = store.add_proposals("2026-11", [{"kind": "resume_change", "payload": proposed}])
+    with pytest.raises(FlightError, match="can't change which resume change"):
+        store.decide(pid, "edit", proposed | changed)
+    assert resume_sections(conn) == before
+    assert [(p["id"], p["payload"]) for p in store.pending()] == [(pid, proposed)]
 
 
 def test_export_round_trips(tmp_path, conn):

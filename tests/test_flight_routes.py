@@ -4,18 +4,21 @@ Each test gets a temporary data folder with the example settings (plus a [career
 section), a fake clock and a fake Touch ID.
 """
 
+import json
 import shutil
 import sqlite3
 import time
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 
+import httpx
 import pytest
 from fastapi.routing import iter_route_contexts
 from fastapi.testclient import TestClient
 
-from aicity import config, flight_routes
+from aicity import config, flight_context, flight_routes
 from aicity.db import (
     DatabaseError,
     DbKind,
@@ -24,6 +27,7 @@ from aicity.db import (
     open_database,
     schema_version,
 )
+from aicity.flight_local import OLLAMA_URL
 from aicity.flight_store import FlightStore
 from aicity.main import create_app
 from aicity.mode import OwnerCheck
@@ -231,7 +235,15 @@ OPEN_ROUTES = {("POST", "/api/career/unlock"), ("GET", "/api/career/badge")}
 WEB = "/api/career/web"
 OVERVIEW = "/api/career/overview"
 SEND = "/api/career/recommendations/{}/send"
+LOG = "/api/career/log"
+LOG_DRAFT = "/api/career/log/draft"
+DECIDE = "/api/career/log/proposals/{}"
+ANALYSE = "/api/career/log/analyse"
 KEYED_ROUTES = {
+    ("POST", ANALYSE),
+    ("GET", LOG),
+    ("PUT", LOG_DRAFT),
+    ("POST", DECIDE.format("{proposal_id}")),
     ("GET", EXPERIENCE),
     ("GET", WEB),
     ("GET", OVERVIEW),
@@ -616,3 +628,532 @@ def test_send_works_when_the_settings_path_cant_be_read(tmp_path, monkeypatch):
     response = c.post(SEND.format(rid), headers=headers)
     assert response.status_code == 200
     assert _tasks_titled(DbKind.PERSONAL, title) == [response.json()["task_id"]]
+
+
+# --- Monthly log --------------------------------------------------------------------
+
+LOCKED = {"detail": "The write-up is locked once it's been analysed."}
+QUOTED = {
+    "competency": "2.2",
+    "situation": "S",
+    "action": "I wrote",
+    "outcome": "O",
+    "source": "wrote the test note",
+}
+
+
+def _keyed(client) -> TestClient:
+    client.headers["X-Career-Key"] = client.post("/api/career/unlock").json()["key"]
+    return client
+
+
+@contextmanager
+def _personal_store():
+    conn = open_database(db_path(DbKind.PERSONAL), DbKind.PERSONAL)
+    try:
+        yield FlightStore(conn, TaskStore(conn, stale_after_days=7), clock=lambda: NOW)
+    finally:
+        conn.close()
+
+
+def _propose(*payloads, kind="example", month="2026-10") -> list[int]:
+    """Made-up proposals. NOW is 2026-11-29, so the log month is October."""
+    with _personal_store() as store:
+        return store.add_proposals(month, [{"kind": kind, "payload": p} for p in payloads])
+
+
+def _put_draft(client, text, month="2026-10", mode="personal"):
+    return client.put(LOG_DRAFT, json={"month": month, "text": text, "mode": mode})
+
+
+def _decide(client, pid, action, payload=None):
+    return client.post(DECIDE.format(pid), json={"action": action, "payload": payload})
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "body"),
+    [
+        ("GET", LOG, None),
+        ("PUT", LOG_DRAFT, {"month": "2026-10", "text": "x", "mode": "personal"}),
+        ("POST", DECIDE.format(1), {"action": "accept", "payload": None}),
+        ("POST", ANALYSE, None),
+    ],
+)
+def test_log_routes_refuse_no_key_and_a_vault_key(personal_client, method, path, body):
+    personal_client.post("/api/career/unlock")
+    vault_key = personal_client.post("/api/vault/unlock").json()["key"]
+    _propose(QUOTED)
+    for headers in ({}, {"X-Career-Key": vault_key}):
+        response = personal_client.request(method, path, json=body, headers=headers)
+        assert response.status_code == 403, headers
+        assert response.json() == {"detail": "Flight School is locked."}
+    with _personal_store() as store:  # nothing was changed
+        assert len(store.pending("2026-10")) == 1
+        assert store.draft("2026-10") == ""
+
+
+def test_save_the_draft_and_read_it_back(personal_client):
+    c = _keyed(personal_client)
+    assert c.get(LOG).json()["status"] is None
+    response = _put_draft(c, "I wrote the test note.")
+    assert response.status_code == 200
+    assert response.json() == {"saved_at": "2026-11-29T15:00:00Z"}
+    view = c.get(LOG).json()
+    assert (view["month"], view["status"]) == ("2026-10", "draft")
+    assert view["draft"] == "I wrote the test note."
+
+
+@pytest.mark.parametrize("action", ["accept", "edit"])
+def test_a_resume_removal_before_the_import_is_409(personal_client, action):
+    c = _keyed(personal_client)
+    removal = {"section": "Experience", "action": "remove", "item": 3, "text": ""}
+    [pid] = _propose(removal, kind="resume_change")
+    response = _decide(c, pid, action, removal if action == "edit" else None)
+    assert response.status_code == 409
+    assert response.json() == {
+        "detail": "Import your resume first (flight.py resume-import), or reject this change."
+    }
+    assert [p["id"] for p in c.get(LOG).json()["pending"]] == [pid]
+    assert _decide(c, pid, "reject").status_code == 200
+
+
+@pytest.mark.parametrize(
+    ("kind", "loaded"),
+    [(DbKind.PERSONAL, "sample"), (DbKind.SAMPLE, "personal")],
+    ids=["now-personal", "now-sample"],
+)
+def test_a_draft_loaded_in_the_other_mode_is_never_saved(tmp_path, monkeypatch, kind, loaded):
+    c = _client(_app(tmp_path, monkeypatch, kind=kind))
+    if kind == DbKind.PERSONAL:  # Sample mode has no key
+        _keyed(c)
+    response = _put_draft(c, "Typed in the other mode.", mode=loaded)
+    assert response.status_code == 409
+    assert response.json() == {"detail": "The app's mode changed; reload to continue."}
+    assert c.get(LOG).json()["status"] is None  # nothing written
+
+
+def test_a_draft_in_sample_mode_saves(sample_client):
+    assert _put_draft(sample_client, "Made-up notes.", mode="sample").status_code == 200
+
+
+@pytest.mark.parametrize("extra", [{}, {"mode": "other"}], ids=["missing", "unknown"])
+def test_a_draft_save_must_say_its_mode(personal_client, extra):
+    c = _keyed(personal_client)
+    response = c.put(LOG_DRAFT, json={"month": "2026-10", "text": "x"} | extra)
+    assert response.status_code == 422
+    assert c.get(LOG).json()["status"] is None
+
+
+@pytest.mark.parametrize("decided", [False, True], ids=["proposed", "done"])
+def test_draft_save_is_refused_once_analysed(personal_client, decided):
+    c = _keyed(personal_client)
+    _put_draft(c, "Original")
+    [pid] = _propose(QUOTED)
+    if decided:
+        assert _decide(c, pid, "accept").status_code == 200
+    response = _put_draft(c, "Overwritten")
+    assert response.status_code == 409
+    assert response.json() == LOCKED
+    assert c.get(LOG).json()["draft"] == "Original"
+
+
+@pytest.mark.parametrize("month", ["2026-11", "2026-09", "October"])
+def test_draft_save_for_another_month_is_refused(personal_client, month):
+    c = _keyed(personal_client)
+    response = _put_draft(c, "x", month=month)
+    assert response.status_code == 422
+    assert response.json() == {"detail": "Only the current log month's write-up can be saved."}
+    with _personal_store() as store:
+        assert store.conn.execute("SELECT count(*) FROM fs_months").fetchone()[0] == 0
+
+
+def test_an_older_review_holds_the_log_until_its_finished(personal_client):
+    c = _keyed(personal_client)
+    [pid] = _propose(QUOTED, month="2026-09")  # NOW's last month is October
+    view = c.get(LOG).json()
+    assert (view["month"], view["status"]) == ("2026-09", "proposed")
+    response = _put_draft(c, "x", month="2026-10")
+    assert response.status_code == 422
+    assert response.json() == {"detail": "Only the current log month's write-up can be saved."}
+    response = _put_draft(c, "x", month="2026-09")
+    assert response.status_code == 409
+    assert response.json() == LOCKED
+    with _personal_store() as store:
+        assert (store.draft("2026-09"), store.draft("2026-10")) == ("", "")
+    assert _decide(c, pid, "accept").json()["month"] == "2026-10"
+    assert _put_draft(c, "October's words.", month="2026-10").status_code == 200
+
+
+@pytest.mark.parametrize(
+    ("text", "message"),
+    [("x" * 20_001, "at most 20000"), ("bad \ud800", "broken character")],
+    ids=["too-long", "half-a-character"],
+)
+def test_a_bad_draft_is_400(personal_client, text, message):
+    c = _keyed(personal_client)
+    # Sent as raw JSON: the client can't encode half a surrogate pair itself.
+    response = c.put(
+        LOG_DRAFT,
+        content=json.dumps({"month": "2026-10", "text": text, "mode": "personal"}),
+        headers={"content-type": "application/json"},
+    )
+    assert response.status_code == 400
+    assert message in response.json()["detail"]
+
+
+def test_accept_answers_with_the_new_view(personal_client):
+    c = _keyed(personal_client)
+    [first, second] = _propose(QUOTED, QUOTED)
+    response = _decide(c, first, "accept")
+    assert response.status_code == 200
+    view = response.json()
+    assert [p["id"] for p in view["pending"]] == [second]
+    assert view["decided"] == {"accepted": 1, "edited": 0, "rejected": 0}
+    assert view["counts"]["example"] == {"decided": 1, "total": 2}
+
+
+def test_reject_applies_nothing_and_finishes_the_month(personal_client):
+    c = _keyed(personal_client)
+    [pid] = _propose(QUOTED)
+    view = _decide(c, pid, "reject").json()
+    assert (view["status"], view["decided"]["rejected"]) == ("done", 1)
+    assert view["summary"]["bullets"] == 0
+    with _personal_store() as store:
+        assert store.examples() == []
+
+
+@pytest.mark.parametrize(
+    ("payload", "message"),
+    [
+        ({**QUOTED, "action": "x" * 1651}, "action needs 1 to 1650"),
+        (None, "An edit needs the edited proposal."),
+    ],
+    ids=["too-long", "no-payload"],
+)
+def test_a_bad_edit_is_400_and_applies_nothing(personal_client, payload, message):
+    c = _keyed(personal_client)
+    [pid] = _propose(QUOTED)
+    response = _decide(c, pid, "edit", payload)
+    assert response.status_code == 400
+    assert message in response.json()["detail"]
+    with _personal_store() as store:
+        assert store.examples() == []
+        assert [p["id"] for p in store.pending("2026-10")] == [pid]
+
+
+@pytest.mark.parametrize("sent", [None, "words the browser made up"], ids=["none", "forged"])
+def test_an_edit_keeps_the_stored_quote(personal_client, sent):
+    c = _keyed(personal_client)
+    [pid] = _propose(QUOTED)
+    edited = {k: v for k, v in QUOTED.items() if k != "source"} | {"outcome": "Better"}
+    if sent is not None:
+        edited["source"] = sent
+    assert _decide(c, pid, "edit", edited).status_code == 200
+    with _personal_store() as store:
+        assert store.examples()[0]["outcome"] == "Better"
+        stored = store.conn.execute("SELECT payload_json FROM fs_proposals").fetchone()[0]
+    assert json.loads(stored)["source"] == QUOTED["source"]
+
+
+def test_an_edit_cannot_add_a_quote(personal_client):
+    c = _keyed(personal_client)
+    plain = {k: v for k, v in QUOTED.items() if k != "source"}
+    [pid] = _propose(plain)
+    assert _decide(c, pid, "edit", {**plain, "source": "made up"}).status_code == 200
+    with _personal_store() as store:
+        stored = store.conn.execute("SELECT payload_json FROM fs_proposals").fetchone()[0]
+    assert "source" not in json.loads(stored)
+
+
+@pytest.mark.parametrize("again", ["accept", "edit", "reject"])
+def test_deciding_twice_is_409(personal_client, again):
+    c = _keyed(personal_client)
+    [pid, _other] = _propose(QUOTED, QUOTED)
+    assert _decide(c, pid, "accept").status_code == 200
+    response = _decide(c, pid, again, QUOTED if again == "edit" else None)
+    assert response.status_code == 409
+    assert response.json() == {"detail": "That proposal has already been decided."}
+    with _personal_store() as store:
+        assert len(store.examples()) == 1
+
+
+@pytest.mark.parametrize("action", ["accept", "edit", "reject"])
+def test_deciding_an_unknown_proposal_is_404(personal_client, action):
+    response = _decide(_keyed(personal_client), 999, action, QUOTED)
+    assert response.status_code == 404
+    assert response.json() == {"detail": "No proposal with that id."}
+
+
+def test_an_unknown_action_is_400(personal_client):
+    c = _keyed(personal_client)
+    [pid] = _propose(QUOTED)
+    response = _decide(c, pid, "maybe")
+    assert response.status_code == 400
+    assert response.json() == {"detail": "Decide with accept, edit or reject."}
+
+
+def test_an_engine_conflict_while_applying_is_409(personal_client):
+    c = _keyed(personal_client)
+    skill = {
+        "name": "Design review",
+        "category": 1,
+        "level": 2,
+        "related": [],
+        "competencies": [],
+    }
+    [first, second] = _propose(skill, skill, kind="new_skill")
+    assert _decide(c, first, "accept").status_code == 200
+    response = _decide(c, second, "accept")
+    assert response.status_code == 409
+    assert response.json() == {"detail": "A skill with that name already exists."}
+
+
+def test_sample_log_needs_no_key(sample_client):
+    response = sample_client.get(LOG)
+    assert response.status_code == 200
+    assert response.json()["month"] == "2026-10"
+
+
+# --- Local analysis (the model is always a fake transport) ------------------------------
+
+LOCAL_BLOCK = '[career]\nai = "local"\nlocal_model = "some-model:8b"\n'
+IN_CLAUDE_CODE = {"detail": "Analysis runs in Claude Code: type /flight-log."}
+ANALYSED = {"detail": "This month has already been analysed."}
+EMPTY = {"detail": "The write-up is empty: add it first."}
+ANSWER = [{"kind": "example", "payload": QUOTED}]
+
+
+def _fake_model(monkeypatch, content=None, *, status=200, down=False, during=None):
+    """Swap the HTTP client for one that answers itself. Returns what was built and sent."""
+    seen = {"kwargs": [], "requests": []}
+    real = httpx.Client
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["requests"].append(request)
+        if during is not None:
+            during()
+        if down:
+            raise httpx.ConnectError("refused", request=request)
+        answer = json.dumps(ANSWER) if content is None else content
+        return httpx.Response(status, json={"message": {"content": answer}})
+
+    def client(**kwargs):
+        seen["kwargs"].append(kwargs)
+        return real(transport=httpx.MockTransport(handler), **kwargs)
+
+    monkeypatch.setattr(flight_context.httpx, "Client", client)
+    return seen
+
+
+def _local_client(tmp_path, monkeypatch, draft="I wrote the test note."):
+    c = _keyed(_client(_app(tmp_path, monkeypatch, career=LOCAL_BLOCK)))
+    if draft is not None:
+        assert _put_draft(c, draft).status_code == 200
+    return c
+
+
+def _all_proposals() -> list[str]:
+    with _personal_store() as store:
+        return [r[0] for r in store.conn.execute("SELECT kind FROM fs_proposals ORDER BY id")]
+
+
+def test_analyse_saves_the_local_models_proposals(tmp_path, monkeypatch):
+    c = _local_client(tmp_path, monkeypatch)
+    seen = _fake_model(monkeypatch)
+    response = c.post(ANALYSE)
+    assert response.status_code == 200
+    view = response.json()
+    assert (view["month"], view["status"], view["ai"]) == ("2026-10", "proposed", "local")
+    assert [card["kind"] for card in view["pending"]] == ["example"]
+    assert view["pending"][0]["quote_found"] is True
+    assert seen["kwargs"] == [{"trust_env": False}]
+    [request] = seen["requests"]
+    assert str(request.url) == OLLAMA_URL
+    body = json.loads(request.content)
+    assert body["model"] == "some-model:8b"
+    assert body["messages"][1]["content"].endswith("I wrote the test note.")
+
+
+@pytest.mark.parametrize(
+    "career",
+    [None, CAREER_BLOCK, '[career]\nai = "claude_code"\nlocal_model = "some-model:8b"\n'],
+    ids=["no-section", "default", "claude-code"],
+)
+def test_analyse_needs_local_mode(tmp_path, monkeypatch, career):
+    c = _keyed(_client(_app(tmp_path, monkeypatch, career=career)))
+    _put_draft(c, "Made-up notes.")
+    seen = _fake_model(monkeypatch)
+    response = c.post(ANALYSE)
+    assert (response.status_code, response.json()) == (409, IN_CLAUDE_CODE)
+    assert seen["requests"] == [] and _all_proposals() == []
+
+
+@pytest.mark.parametrize("content", ["not toml [", LOCAL_BLOCK], ids=["broken", "local"])
+def test_analyse_in_sample_never_runs_a_model_or_reads_settings(tmp_path, monkeypatch, content):
+    app = _app(tmp_path, monkeypatch, kind=DbKind.SAMPLE, career=content)
+
+    def never():
+        raise AssertionError("Sample mode must not read the settings")
+
+    monkeypatch.setattr(flight_routes, "load_settings", never)
+    seen = _fake_model(monkeypatch)
+    c = _client(app)
+    response = c.post(ANALYSE)
+    assert (response.status_code, response.json()) == (409, IN_CLAUDE_CODE)
+    assert c.get(LOG).json()["ai"] == "claude_code"
+    assert seen["requests"] == []
+
+
+@pytest.mark.parametrize("draft", [None, "", " \n "], ids=["none", "empty", "blank"])
+def test_analyse_refuses_an_empty_draft(tmp_path, monkeypatch, draft):
+    c = _local_client(tmp_path, monkeypatch, draft=draft)
+    seen = _fake_model(monkeypatch)
+    response = c.post(ANALYSE)
+    assert (response.status_code, response.json()) == (409, EMPTY)
+    assert seen["requests"] == []
+
+
+@pytest.mark.parametrize("month", ["2026-10", "2026-09"], ids=["last-month", "older-review"])
+def test_analyse_refuses_a_month_under_review(tmp_path, monkeypatch, month):
+    c = _local_client(tmp_path, monkeypatch)
+    _propose(QUOTED, month=month)
+    seen = _fake_model(monkeypatch)
+    response = c.post(ANALYSE)
+    assert (response.status_code, response.json()) == (409, ANALYSED)
+    assert seen["requests"] == [] and _all_proposals() == ["example"]
+
+
+def test_analyse_refuses_a_done_month(tmp_path, monkeypatch):
+    c = _local_client(tmp_path, monkeypatch)
+    [pid] = _propose(QUOTED)
+    assert _decide(c, pid, "reject").status_code == 200
+    seen = _fake_model(monkeypatch)
+    response = c.post(ANALYSE)
+    assert (response.status_code, response.json()) == (409, ANALYSED)
+    assert seen["requests"] == []
+
+
+UNUSABLE = "The local model's answer couldn't be used. Nothing was saved."
+
+
+@pytest.mark.parametrize(
+    ("fault", "message"),
+    [
+        ({"content": "not json"}, UNUSABLE),
+        ({"content": "[]"}, UNUSABLE),
+        ({"down": True}, "Start Ollama first."),
+        ({"status": 404}, "Ollama answered 404; is the model downloaded?"),
+    ],
+    ids=["bad-reply", "no-proposals", "down", "no-model"],
+)
+def test_a_model_failure_is_502_and_saves_nothing(tmp_path, monkeypatch, fault, message):
+    c = _local_client(tmp_path, monkeypatch)
+    _fake_model(monkeypatch, **fault)
+    response = c.post(ANALYSE)
+    assert (response.status_code, response.json()) == (502, {"detail": message})
+    assert _all_proposals() == []
+    assert c.get(LOG).json()["status"] == "draft"
+
+
+def test_proposals_arriving_during_the_model_run_are_409_and_nothing_more_is_saved(
+    tmp_path, monkeypatch
+):
+    c = _local_client(tmp_path, monkeypatch)
+    # The command line saves a bullet while the model is still thinking.
+    bullet = {"text": "Made-up bullet", "skills": [], "competencies": []}
+    _fake_model(monkeypatch, during=lambda: _propose(bullet, kind="bullet"))
+    response = c.post(ANALYSE)
+    assert (response.status_code, response.json()) == (409, ANALYSED)
+    assert _all_proposals() == ["bullet"]
+
+
+@pytest.mark.parametrize(("career", "ai"), [(CAREER_BLOCK, "claude_code"), (LOCAL_BLOCK, "local")])
+def test_every_log_view_says_which_ai_analyses(tmp_path, monkeypatch, career, ai):
+    c = _keyed(_client(_app(tmp_path, monkeypatch, career=career)))
+    assert c.get(LOG).json()["ai"] == ai
+    [pid] = _propose(QUOTED)
+    assert _decide(c, pid, "reject").json()["ai"] == ai
+
+
+# --- What can change while the model runs -----------------------------------------------
+
+LOCKED_OUT = {"detail": "Flight School is locked."}
+CHANGED = {"detail": "The write-up changed during analysis; run it again."}
+RUNNING = {"detail": "An analysis is already running."}
+
+
+@pytest.mark.parametrize("change", ["mode-only", "mode-and-forget", "forget", "new-key"])
+def test_analyse_shows_nothing_if_locked_or_switched_during_the_run(tmp_path, monkeypatch, change):
+    c = _local_client(tmp_path, monkeypatch)
+    state = c.app.state
+
+    def during():
+        if change.startswith("mode"):
+            state.db_kind = DbKind.SAMPLE
+        if "forget" in change:
+            state.career_lock.forget()
+        if change == "new-key":
+            state.career_lock.unlock()
+
+    _fake_model(monkeypatch, during=during)
+    response = c.post(ANALYSE)
+    assert (response.status_code, response.json()) == (403, LOCKED_OUT)
+    assert _all_proposals() == ["example"]  # saved in Personal; just not shown
+
+
+def test_a_write_up_edited_during_the_run_is_409_and_nothing_is_saved(tmp_path, monkeypatch):
+    c = _local_client(tmp_path, monkeypatch)
+
+    def edit():
+        with _personal_store() as store:
+            store.save_draft("2026-10", "Different made-up notes.")
+
+    _fake_model(monkeypatch, during=edit)
+    response = c.post(ANALYSE)
+    assert (response.status_code, response.json()) == (409, CHANGED)
+    assert _all_proposals() == []
+    assert c.get(LOG).json()["status"] == "draft"
+
+
+def test_only_one_analysis_runs_at_a_time(tmp_path, monkeypatch):
+    c = _local_client(tmp_path, monkeypatch)
+    second = []
+
+    def press_again():
+        if not second:
+            second.append(None)  # first, so a second run that got through can't recurse
+            second[0] = c.post(ANALYSE)
+
+    seen = _fake_model(monkeypatch, during=press_again)
+    assert c.post(ANALYSE).status_code == 200
+    assert (second[0].status_code, second[0].json()) == (409, RUNNING)
+    assert len(seen["requests"]) == 1 and _all_proposals() == ["example"]
+
+
+def test_each_app_has_its_own_analysis_lock(tmp_path, monkeypatch):
+    first = _app(tmp_path, monkeypatch)
+    assert first.state.analysis_lock is not _app(tmp_path, monkeypatch).state.analysis_lock
+
+
+@pytest.mark.parametrize(
+    "outcome", ["success", "model-down", "conflict", "locked-out", "crash", "refused"]
+)
+def test_the_analysis_lock_is_released_on_every_path(tmp_path, monkeypatch, outcome):
+    c = _local_client(tmp_path, monkeypatch, draft=None if outcome == "refused" else "Notes.")
+
+    def during():
+        if outcome == "conflict":
+            with _personal_store() as store:
+                store.save_draft("2026-10", "Other made-up notes.")
+        if outcome == "locked-out":
+            c.app.state.career_lock.forget()
+        if outcome == "crash":
+            raise RuntimeError("made-up crash")
+
+    _fake_model(monkeypatch, down=outcome == "model-down", during=during)
+    if outcome == "crash":
+        with pytest.raises(RuntimeError):
+            c.post(ANALYSE)
+    else:
+        c.post(ANALYSE)
+    assert not c.app.state.analysis_lock.locked()

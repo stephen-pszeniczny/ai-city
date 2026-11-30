@@ -7,6 +7,13 @@
     GET  /api/career/overview     the Overview numbers, plus "experience" as above
     POST /api/career/recommendations/{rec_id}/send
                                   open recommendation -> a to-do: {"task_id"}
+    GET  /api/career/log          the Monthly log view (flight_log.py)
+    PUT  /api/career/log/draft    {"month", "text", "mode"} -> {"saved_at"}: that month's
+                                  write-up; "mode" is the one the page loaded it in
+    POST /api/career/log/proposals/{proposal_id}
+                                  {"action": accept|edit|reject, "payload"} -> the log view
+    POST /api/career/log/analyse  run the local model on the log month's write-up and save
+                                  its proposals -> the log view (can take minutes)
 
 Career data is sensitive (spec section 4): in Personal mode every route but unlock and
 badge needs the X-Career-Key header from unlock (403 without it). A new route goes on
@@ -21,27 +28,50 @@ settings. Sample mode uses an invented start six months back.
 
 The overview's next log date uses the settings' reminder day, or the 1st in Sample mode,
 with no [career] section or with unreadable settings. The web and the overview don't
-need the settings file to be readable. Sending uses the default stale days if the file
-can't be read from disk.
+need the settings file to be readable. Sending and the log routes use the default stale
+days if the file can't be read from disk.
 
-Answers: 403 locked or Touch ID didn't confirm, 404 no such recommendation, 409 already
-waiting for Touch ID or the recommendation isn't open, 503 Touch ID can't run, or (from
-the app's handler, when sending) a missing or invalid settings file.
+Every log view says who analyses in "ai": "local" when [career] ai = "local", else
+"claude_code" (always in Sample mode, which reads no settings and runs no model). Analyse
+saves nothing if proposals reach the month, or its write-up changes, while the model is
+running, and only one run goes at a time. If the mode is switched or Flight School is
+locked during a run, it answers 403 with no view (what was saved stays).
+
+The log month is the oldest month with a review still open, or else last month. Only its
+write-up can be saved, and only until it has proposals; the store checks that second rule
+under its write lock. A save whose "mode" isn't the mode the request runs in is refused
+before any database is opened, so typing can't land in the other mode's. An edit never
+takes a source quote from the browser: the stored one is kept.
+
+Answers: 400 a draft or decision the engine refuses (with its message), 403 locked or
+Touch ID didn't confirm, 404 no such recommendation or proposal, 409 already waiting for
+Touch ID, the recommendation isn't open, the write-up is locked, the proposal is already
+decided or it can't be applied, a draft from the other mode, or Analyse isn't allowed (not
+in local mode, an empty write-up, a month already analysed, a run already going, or the
+write-up changed during the run), 422 a draft for any month but the log month or a badly shaped request, 502 the
+local model is down or its answer can't be used (nothing saved), 503 Touch ID can't run,
+or (from the app's handler, when sending or using the log) a missing or invalid settings
+file.
 """
 
 import sqlite3
+import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import date
+from typing import Literal
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
+from pydantic import BaseModel, ConfigDict
 
 from aicity.career_settings import CareerSettings
 from aicity.competencies import COMPETENCIES
 from aicity.db import DatabaseError, DbKind, db_path, open_database
 from aicity.experience import DEFAULT_TARGET, progress, sample_start
+from aicity.flight_context import run_local
+from aicity.flight_log import current_log_month, log_view
 from aicity.flight_reminder import log_due
-from aicity.flight_store import FlightConflict, FlightNotFound, FlightStore
+from aicity.flight_store import FlightConflict, FlightError, FlightNotFound, FlightStore
 from aicity.flight_web import overview, web_graph
 from aicity.settings import SettingsError, load_settings
 from aicity.tasks import TaskStore
@@ -51,6 +81,8 @@ _DEFAULT_REMINDER_DAY = 1  # Sample mode, and when [career] can't be read
 # Only changes how old tasks read, never what's saved. Used in Sample mode (which doesn't
 # read the settings) and when the settings file can't be read from disk.
 _DEFAULT_STALE_DAYS = 7
+_IN_CLAUDE_CODE = "Analysis runs in Claude Code: type /flight-log."
+_MODE_CHANGED = "The app's mode changed; reload to continue."
 
 
 def _require_key(request: Request) -> None:
@@ -58,7 +90,12 @@ def _require_key(request: Request) -> None:
     # Read the mode once: the handler opens this same mode's database (_kind), so a
     # mode switch landing between the key check and the open can't skip the key.
     kind = request.state.db_kind = DbKind(state.db_kind)
-    if kind == DbKind.PERSONAL and not state.career_lock.allows(request.headers.get(KEY_HEADER)):
+    _check_unlocked(request, kind)
+
+
+def _check_unlocked(request: Request, kind: DbKind) -> None:
+    lock = request.app.state.career_lock
+    if kind == DbKind.PERSONAL and not lock.allows(request.headers.get(KEY_HEADER)):
         raise HTTPException(status_code=403, detail="Flight School is locked.")
 
 
@@ -119,6 +156,39 @@ def _open(request: Request) -> Iterator[FlightStore]:
     with _database(request) as conn:
         tasks = TaskStore(conn, stale_after_days=stale_days, clock=clock)
         yield FlightStore(conn, tasks, clock=clock)
+
+
+@contextmanager
+def _engine_errors() -> Iterator[None]:
+    """The engine's refusals as HTTP answers, with its message."""
+    try:
+        yield
+    except FlightNotFound as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from None
+    except FlightConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from None
+    except FlightError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+
+
+class _Body(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class DraftIn(_Body):
+    month: str
+    text: str
+    mode: Literal["personal", "sample"]
+
+
+class DecisionIn(_Body):
+    action: str
+    payload: dict | None = None
+
+
+def _today(request: Request) -> date:
+    """The Mac's local date."""
+    return request.app.state.clock().astimezone().date()
 
 
 # --- Routes ------------------------------------------------------------------------------
@@ -189,6 +259,104 @@ def send_recommendation(rec_id: int, request: Request) -> dict[str, int]:
             raise HTTPException(status_code=409, detail=str(exc)) from None
 
 
+def _log(request: Request, store: FlightStore) -> dict:
+    career = None if _kind(request) == DbKind.SAMPLE else _career_settings()
+    ai = "claude_code" if career is None else career.ai
+    return log_view(store, _today(request)) | {"ai": ai}
+
+
+def _local_model(request: Request) -> str:
+    """The model Analyse may run: Personal mode with [career] ai = "local" only."""
+    if _kind(request) != DbKind.SAMPLE:
+        try:
+            career = load_settings().career
+        except OSError:  # a SettingsError still goes to the app's handler (503)
+            career = None
+        if career is not None and career.ai == "local":
+            return career.local_model
+    raise HTTPException(status_code=409, detail=_IN_CLAUDE_CODE)
+
+
+@router.get("/log")
+def monthly_log(request: Request) -> dict:
+    with _open(request) as store:
+        return _log(request, store)
+
+
+# A plain def: the model takes minutes, so this runs in a worker thread.
+@router.post("/log/analyse")
+def analyse_log(request: Request) -> dict:
+    model = _local_model(request)
+    running = request.app.state.analysis_lock
+    if not running.acquire(blocking=False):
+        raise HTTPException(status_code=409, detail="An analysis is already running.")
+    try:
+        return _analyse(request, model)
+    finally:
+        running.release()
+
+
+def _analyse(request: Request, model: str) -> dict:
+    with _open(request) as store:
+        month = current_log_month(store, _today(request))
+        if store.month_status(month)["status"] in ("proposed", "done"):
+            raise HTTPException(status_code=409, detail="This month has already been analysed.")
+        if not store.draft(month).strip():
+            raise HTTPException(status_code=409, detail="The write-up is empty: add it first.")
+        try:
+            run_local(store, month, model, only_if_draft=True)
+        except FlightConflict as exc:  # the month or its write-up changed during the run
+            raise HTTPException(status_code=409, detail=str(exc)) from None
+        except FlightError as exc:  # the engine's fixed message; nothing was saved
+            raise HTTPException(status_code=502, detail=str(exc)) from None
+        _check_still_allowed(request)  # the run takes minutes: check again before showing
+        return _log(request, store)
+
+
+def _check_still_allowed(request: Request) -> None:
+    """The app is still in the mode this request was checked under, and still unlocked."""
+    kind = _kind(request)
+    if DbKind(request.app.state.db_kind) != kind:
+        raise HTTPException(status_code=403, detail="Flight School is locked.")
+    _check_unlocked(request, kind)
+
+
+@router.put("/log/draft")
+def save_log_draft(body: DraftIn, request: Request) -> dict[str, str]:
+    if body.mode != _kind(request).value:
+        raise HTTPException(status_code=409, detail=_MODE_CHANGED)
+    with _open(request) as store, _engine_errors():
+        if body.month != current_log_month(store, _today(request)):
+            raise HTTPException(
+                status_code=422, detail="Only the current log month's write-up can be saved."
+            )
+        stamp = store.save_draft(body.month, body.text, lock_once_proposed=True)
+    return {"saved_at": stamp}
+
+
+@router.post("/log/proposals/{proposal_id}")
+def decide_proposal(proposal_id: int, body: DecisionIn, request: Request) -> dict:
+    with _open(request) as store:
+        payload = body.payload
+        if body.action == "edit" and payload is not None:
+            payload = _with_stored_quote(store, proposal_id, payload)
+        with _engine_errors():
+            store.decide(proposal_id, body.action, payload)
+        return _log(request, store)
+
+
+def _with_stored_quote(store: FlightStore, proposal_id: int, edited: dict) -> dict:
+    """The edited payload with the stored source quote, never one the browser sent."""
+    payload = {key: value for key, value in edited.items() if key != "source"}
+    # A pending proposal's payload never changes, so this can't go stale; for one that
+    # isn't pending, decide refuses.
+    for waiting in store.pending():
+        if waiting["id"] == proposal_id and "source" in waiting["payload"]:
+            payload["source"] = waiting["payload"]["source"]
+    return payload
+
+
 def register(app: FastAPI) -> None:
+    app.state.analysis_lock = threading.Lock()  # one local model run at a time
     app.include_router(open_router)
     app.include_router(router)

@@ -961,3 +961,102 @@ export const getCareerOverview = () => career<CareerOverview>("GET", "/overview"
 /** An open recommendation becomes a to-do, once (409 after that). */
 export const sendRecommendation = (id: number) =>
   career<{ task_id: number }>("POST", `/recommendations/${id}/send`);
+
+// The Monthly log (flight_log.py). Payload shapes are flight_proposals.py's.
+
+export type ProposalKind =
+  "bullet" | "example" | "new_skill" | "level_change" | "recommendation" | "resume_change";
+
+export interface BulletPayload {
+  text: string;
+  skills: string[];
+  competencies: string[];
+}
+export interface ExamplePayload {
+  competency: string; // "1.4"
+  situation: string;
+  action: string;
+  outcome: string;
+}
+export interface NewSkillPayload {
+  name: string;
+  category: number;
+  level: number;
+  related: string[];
+  competencies: string[];
+}
+export interface LevelChangePayload {
+  skill: string;
+  to: number;
+  evidence: string; // may be ""
+}
+export interface RecommendationPayload {
+  skill: string;
+  kind: "task" | "course";
+  title: string;
+  provider: string; // may be ""
+  url: string | null;
+  price: string; // may be ""
+  free: boolean;
+  hours?: number; // left out when not given
+}
+export interface ResumeChangePayload {
+  section: string;
+  action: "add" | "replace" | "remove";
+  item: number | null; // null when adding
+  text: string; // may be "" when removing
+}
+
+/** One proposal waiting for a decision. Its quote travels beside the payload. */
+export type LogProposal = {
+  id: number;
+  category: number | null; // 1 to 7, for the colour
+  source: string | null;
+  quote_found: boolean | null; // null: no quote given
+} & (
+  | { kind: "bullet"; payload: BulletPayload }
+  | { kind: "example"; payload: ExamplePayload; competency_short: string }
+  | { kind: "new_skill"; payload: NewSkillPayload }
+  | { kind: "level_change"; payload: LevelChangePayload; current_level: number | null }
+  | { kind: "recommendation"; payload: RecommendationPayload }
+  | {
+      kind: "resume_change";
+      payload: ResumeChangePayload;
+      /** Replace and remove only: the item's text now; null if it isn't in the resume. */
+      current_item_text?: string | null;
+      /** Replace and remove only: the section it's really in; null if it isn't in the resume. */
+      current_item_section?: string | null;
+    }
+);
+
+export interface LogView {
+  month: string; // "2026-10"
+  status: "draft" | "proposed" | "done" | null; // null: nothing written yet
+  draft: string;
+  draft_max: number;
+  limits: { situation: number; action: number; outcome: number };
+  pending: LogProposal[]; // oldest first
+  counts: Record<ProposalKind, { decided: number; total: number }>;
+  decided: { accepted: number; edited: number; rejected: number };
+  summary: {
+    competencies_new: number;
+    level_changes: { skill: string; from: number | null; to: number }[]; // null: new skill
+    bullets: number;
+    study_minutes: number;
+    resume_label: string | null; // null: the resume didn't change
+  } | null; // set once the month is done
+  ai: "claude_code" | "local";
+}
+
+export const getCareerLog = () => career<LogView>("GET", "/log");
+/** "mode" is the one the write-up was loaded in: the engine refuses it in the other. */
+export const saveCareerDraft = (month: string, text: string, mode: Mode) =>
+  career<{ saved_at: string }>("PUT", "/log/draft", { month, text, mode });
+/** An edit sends the whole payload (see editedPayload). */
+export const decideProposal = (
+  id: number,
+  action: "accept" | "edit" | "reject",
+  payload?: object,
+) => career<LogView>("POST", `/log/proposals/${id}`, { action, payload: payload ?? null });
+/** Local model only. It takes minutes. */
+export const analyseLog = () => career<LogView>("POST", "/log/analyse");

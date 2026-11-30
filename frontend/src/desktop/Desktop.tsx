@@ -6,6 +6,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 
 import type { BuildingId } from "../api";
+import { MonthlyLogApp } from "../career/log/MonthlyLogApp";
 import { SkillsApp } from "../career/SkillsApp";
 import { CheckinPanel } from "../plan/CheckinPanel";
 import { GroceryPanel } from "../plan/GroceryPanel";
@@ -21,7 +22,7 @@ import { GlassButton } from "../ui/Kit";
 import { useReducedMotion } from "../ui/useReducedMotion";
 import { appsFor, type App } from "./apps";
 import { OpenAppContext } from "./DesktopContext";
-import { appExists } from "./openApp";
+import { appExists, mayLeaveApp } from "./openApp";
 import { appListLayout, switchMode } from "./appTabs";
 import { deskTheme } from "./deskTheme";
 import "./desktop.css";
@@ -39,6 +40,7 @@ const ICONS: Record<string, string> = {
   platforms: "🛰",
   log: "✎",
   skills: "✦",
+  monthly: "✎",
   competencies: "◎",
   archive: "▥",
   resume: "☰",
@@ -65,9 +67,14 @@ export function Desktop({ id, name }: { id: BuildingId; name: string }) {
     paneRef.current?.focus({ preventScroll: true });
   }, [openApp]);
 
+  /** Every way of switching apps: unsaved changes are asked about first. */
+  function switchTo(appId: string) {
+    if (mayLeaveApp(openApp, appId)) setOpenApp(appId);
+  }
+
   function launch(app: App) {
     if (app.id === "construction") {
-      setOpenApp("construction");
+      switchTo("construction");
       return;
     }
     if (!app.ready) {
@@ -75,11 +82,11 @@ export function Desktop({ id, name }: { id: BuildingId; name: string }) {
       window.setTimeout(() => setNote(null), 2500);
       return;
     }
-    setOpenApp(app.id);
+    switchTo(app.id);
   }
 
   function openById(appId: string) {
-    if (appExists(apps, appId)) setOpenApp(appId);
+    if (appExists(apps, appId)) switchTo(appId);
   }
 
   return (
@@ -153,8 +160,9 @@ export function Desktop({ id, name }: { id: BuildingId; name: string }) {
                     <StatementsPanel />
                   ) : openApp === "platforms" ? (
                     <PlatformsPanel />
-                  ) : // Flight School has a "log" app too; only Opportunity Office's opens this.
-                  id === "jobs" && openApp === "log" ? (
+                  ) : openApp === "monthly" ? (
+                    <MonthlyLogApp />
+                  ) : openApp === "log" ? (
                     <LogPanel />
                   ) : (
                     <UnderConstruction name={name} />

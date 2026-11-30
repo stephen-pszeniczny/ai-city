@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from aicity import config
+from aicity import config, flight_context
 from aicity.db import DbKind, db_path, open_database
 from aicity.flight_store import FlightStore
 from aicity.tasks import TaskStore
@@ -258,7 +258,7 @@ def test_analyse_with_the_local_model(personal, monkeypatch):
         calls.append((draft, model, "COMPETENCIES" in context))
         return [EXAMPLE]
 
-    monkeypatch.setattr(flight, "analyse_local", fake)
+    monkeypatch.setattr(flight_context, "analyse_local", fake)
     code, out, _ = run(["analyse", "2026-11"])
     assert code == 0 and "example: 1" in out
     assert calls == [("Did a load review.", "some-model:8b", True)]
@@ -408,7 +408,7 @@ def test_example_show_has_the_status_and_a_dash_without_a_month(personal):
     )
 
 
-@pytest.mark.parametrize("line_break", ["\n", "\r", "\r\n", "\x0b", "\x0c", "\x85", "\u2028"])
+@pytest.mark.parametrize("line_break", ["\n", "\r\n"])
 def test_example_show_saved_text_cant_pose_as_a_header_or_label(personal, line_break):
     accept_example(personal, action=line_break.join(["I did", "9 3.1 ready 2026-01", "Outcome:"]))
     assert run(["example-show", "1"])[1] == (
@@ -417,6 +417,23 @@ def test_example_show_saved_text_cant_pose_as_a_header_or_label(personal, line_b
         "Action:\n  I did\n  9 3.1 ready 2026-01\n  Outcome:\n"
         "Outcome:\n  O\n"
     )
+
+
+@pytest.mark.parametrize(
+    "char,shown",
+    [
+        ("\r", "\\r"),
+        ("\x0b", "\\x0b"),
+        ("\x0c", "\\x0c"),
+        ("\x1c", "\\x1c"),
+        ("\x85", "\\x85"),
+        ("\u2028", "\\u2028"),
+        ("\u2029", "\\u2029"),
+    ],
+)
+def test_example_show_shows_other_line_separators_as_codes(personal, char, shown):
+    accept_example(personal, action=f"I did{char}Outcome:")
+    assert f"Action:\n  I did{shown}Outcome:\nOutcome:\n  O\n" in run(["example-show", "1"])[1]
 
 
 @pytest.mark.parametrize(
@@ -437,9 +454,112 @@ def test_example_show_spells_out_hidden_characters(personal, char, shown):
 
 
 def test_example_show_keeps_ordinary_text_as_saved(personal):
-    text = "Caf\xe9\tcost $40 \u2014 done \U0001f469\u200d\U0001f527 \u200c\\n"
+    text = "Caf\xe9\tcost $40 \u2014 done \U0001f527 \\n"
     accept_example(personal, action=text)
     assert f"Action:\n  {text}\nOutcome:\n" in run(["example-show", "1"])[1]
+
+
+def test_example_show_spells_out_both_joiners(personal):
+    accept_example(personal, action="I did\u200d this\u200c too")
+    assert "Action:\n  I did\\u200d this\\u200c too\nOutcome:\n" in run(["example-show", "1"])[1]
+
+
+HIDDEN = [
+    ("\u202e", "\\u202e"),
+    ("\u200b", "\\u200b"),
+    ("\u200d", "\\u200d"),
+    ("\u2028", "\\u2028"),
+]
+
+
+@pytest.mark.parametrize(("char", "shown"), HIDDEN)
+def test_draft_spells_out_hidden_characters_and_keeps_its_lines(personal, char, shown):
+    notes = f"First{char}line\n\nSecond\tline"
+    run(["save-draft", "2026-11"], notes)
+    assert run(["draft", "2026-11"]) == (0, f"First{shown}line\n\nSecond\tline\n", "")
+    conn = open_database(db_path(DbKind.PERSONAL), DbKind.PERSONAL)
+    try:  # only the printing changes: the saved write-up keeps its characters
+        assert FlightStore(conn, TaskStore(conn, stale_after_days=7)).draft("2026-11") == notes
+    finally:
+        conn.close()
+
+
+@pytest.mark.parametrize(("char", "shown"), HIDDEN)
+def test_pending_and_context_spell_out_hidden_characters(personal, char, shown):
+    title = f"Shadow{char}a review \U0001f527 caf\xe9"
+    safe = f"Shadow{shown}a review \U0001f527 caf\xe9"
+    rec = {
+        "kind": "recommendation",
+        "payload": {
+            "skill": "Design review",
+            "kind": "task",
+            "title": title,
+            "provider": f"Made{char}up",
+            "url": None,
+            "price": "",
+            "free": True,
+        },
+    }
+    run(["propose", "2026-11", write(personal, [SKILL, rec])])
+    out = run(["pending", "2026-11"])[1]
+    assert f'"title": "{safe}"' in out and f'"provider": "Made{shown}up"' in out
+    assert char not in out and len(out.split("\n")) == 3  # one line each
+    run(["decide", "1", "accept"])
+    run(["decide", "2", "accept"])
+    out = run(["context"])[1]
+    assert f"- Design review: {safe}\n" in out and char not in out
+    conn = open_database(db_path(DbKind.PERSONAL), DbKind.PERSONAL)
+    try:
+        [saved] = FlightStore(conn, TaskStore(conn, stale_after_days=7)).recommendations()
+        assert saved["title"] == title
+    finally:
+        conn.close()
+
+
+@pytest.mark.parametrize(("char", "shown"), HIDDEN)
+def test_context_spells_out_hidden_characters_in_a_resume_item(personal, char, shown):
+    rec = {
+        "kind": "resume_change",
+        "payload": {
+            "section": "Experience",
+            "action": "add",
+            "item": None,
+            "text": f"Checked{char}sums",
+        },
+    }
+    from docx import Document
+
+    src = personal / "r.docx"
+    doc = Document()
+    doc.add_heading("Made-up Person", 0)
+    doc.add_heading("Experience", 1)
+    doc.add_paragraph("Checked calculations")
+    doc.save(src)
+    run(["resume-import", str(src), "--confirm"])
+    run(["propose", "2026-11", write(personal, [rec])])
+    run(["decide", "1", "accept"])
+    out = run(["context"])[1]
+    assert f": Checked{shown}sums" in out and char not in out
+
+
+def test_resume_import_preview_spells_out_hidden_characters_in_titles(personal):
+    from docx import Document
+
+    src = personal / "r.docx"
+    doc = Document()
+    doc.add_heading("Made-up Person", 0)
+    doc.add_heading("Exper\u202eience", 1)
+    doc.add_paragraph("Checked calculations")
+    doc.save(src)
+    out = run(["resume-import", str(src)])[1]
+    assert "Exper\\u202eience: 1 item" in out and "\u202e" not in out
+
+
+def test_an_error_message_spells_out_hidden_characters(personal):
+    bad = {"kind": "bullet", "payload": {"x\u202e\ny": 1}}
+    code, _, err = run(["propose", "2026-11", write(personal, [bad])])
+    assert code == 2 and "x\\u202e\\ny" in err
+    assert "\u202e" not in err and err.count("\n") == 1
 
 
 def test_example_show_exits_2_on_an_unknown_id(personal):
@@ -546,14 +666,14 @@ def test_the_local_model_client_ignores_proxy_settings(personal, monkeypatch):
     settings_with(personal, '\n[career]\nai = "local"\nlocal_model = "some-model:8b"\n')
     run(["save-draft", "2026-11"], "Did a load review.")
     built = []
-    real = flight.httpx.Client
+    real = flight_context.httpx.Client
 
     def client(*args, **kwargs):
         built.append(kwargs)
         return real(*args, **kwargs)
 
-    monkeypatch.setattr(flight.httpx, "Client", client)
-    monkeypatch.setattr(flight, "analyse_local", lambda *a: [EXAMPLE])
+    monkeypatch.setattr(flight_context.httpx, "Client", client)
+    monkeypatch.setattr(flight_context, "analyse_local", lambda *a: [EXAMPLE])
     assert run(["analyse", "2026-11"])[0] == 0
     assert built == [{"trust_env": False}]
 

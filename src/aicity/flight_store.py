@@ -3,14 +3,16 @@
 A month (YYYY-MM) holds the owner's draft dump. The model's suggestions arrive as
 proposals (checked by flight_proposals.py). Nothing is applied until the owner decides:
 accept applies the payload, edit applies his edited payload (checked again), reject
-applies nothing. A proposal can be decided once.
+applies nothing. A proposal can be decided once. An edit of a resume change can't change
+its action or item.
 
 Applying: bullet -> fs_bullets; example -> a draft competency example (the owner marks
 it ready); new_skill -> a skill with its links (related skills that don't exist yet are
 skipped) and a first level event; level_change -> the skill's new level and an event;
 recommendation -> an open recommendation; resume_change -> applied to the master resume
-at once if it has been imported, otherwise when it is (flight_resume.py). A month with
-an applied resume change bumps the resume version.
+at once if it has been imported. Before the import, an addition is applied when it is
+(flight_resume.py), and a replace or remove can't be accepted (there's no text to show
+the owner). A month with an applied resume change bumps the resume version.
 
 Only ready examples count towards coverage. Accepting never makes one ready, only
 set_example_status does, and editing an example's text leaves its status alone.
@@ -69,19 +71,37 @@ class FlightStore:
 
     # --- Drafts -----------------------------------------------------------------
 
-    def save_draft(self, month: str, text: str) -> None:
+    def save_draft(self, month: str, text: str, *, lock_once_proposed: bool = False) -> str:
+        """Save the month's write-up. Returns the saved stamp.
+
+        lock_once_proposed refuses a month that has proposals (or is done), so the words
+        their quotes came from aren't overwritten. The command line doesn't set it: it
+        may still add to a proposed month's draft.
+        """
         _check_month(month)
         if not isinstance(text, str) or len(text) > DRAFT_MAX:
             raise FlightError(f"The draft can be at most {DRAFT_MAX} characters.")
+        try:
+            text.encode()
+        except UnicodeEncodeError:
+            raise FlightError(
+                "The draft has a broken character (half of an emoji or symbol pair)."
+            ) from None
 
-        def work() -> None:
+        def work() -> str:
+            # Checked under the write lock: another program can't add proposals between
+            # this check and the write.
+            if lock_once_proposed and self.month_status(month)["status"] in ("proposed", "done"):
+                raise FlightConflict("The write-up is locked once it's been analysed.")
             self._ensure_open_month(month)
+            stamp = self._stamp()
             self._conn.execute(
                 "UPDATE fs_months SET draft = ?, updated_at = ? WHERE month = ?",
-                (text, self._stamp(), month),
+                (text, stamp, month),
             )
+            return stamp
 
-        with_transaction(self._conn, work, immediate=True)
+        return with_transaction(self._conn, work, immediate=True)
 
     def draft(self, month: str) -> str:
         _check_month(month)
@@ -108,11 +128,29 @@ class FlightStore:
 
     # --- Proposals --------------------------------------------------------------
 
-    def add_proposals(self, month: str, items: list[dict]) -> list[int]:
-        """Save already-validated proposals for a month (it becomes 'proposed')."""
+    def add_proposals(
+        self,
+        month: str,
+        items: list[dict],
+        *,
+        only_if_draft: bool = False,
+        analysed_draft: str | None = None,
+    ) -> list[int]:
+        """Save already-validated proposals for a month (it becomes 'proposed').
+
+        only_if_draft refuses a month that isn't an unanalysed draft. The command line's
+        propose doesn't set it: it may add more proposals to a proposed month.
+        analysed_draft, if given, is the write-up the proposals came from: a different
+        stored one is refused.
+        """
         _check_month(month)
 
         def work() -> list[int]:
+            # Checked under the write lock, like the draft lock in save_draft.
+            if only_if_draft and self.month_status(month)["status"] != "draft":
+                raise FlightConflict("This month has already been analysed.")
+            if analysed_draft is not None and self.draft(month) != analysed_draft:
+                raise FlightConflict("The write-up changed during analysis; run it again.")
             self._ensure_open_month(month)
             stamp = self._stamp()
             ids = [
@@ -159,6 +197,13 @@ class FlightStore:
             if payload is None:
                 raise FlightError("An edit needs the edited proposal.")
             applied = validate_payload(kind, payload)
+            if kind == "resume_change":
+                original = json.loads(stored)
+                if any(applied[key] != original[key] for key in ("action", "item")):
+                    raise FlightError(
+                        "An edit can't change which resume change this is (its action or "
+                        "item). Reject it and propose a new one."
+                    )
         else:
             applied = json.loads(stored)
 
@@ -365,11 +410,16 @@ class FlightStore:
         )
 
     def _apply_resume_change(self, month: str, pid: int, p: dict, stamp: str) -> None:
-        """Applied at once if the resume exists; otherwise at import (flight_resume.py)."""
+        """Applied at once if the resume exists; an addition otherwise waits for the import
+        (flight_resume.py). Runs inside decide's transaction, so a refusal undoes it all."""
         if resume_imported(self._conn):
             now = self._clock()
             apply_resume_change(self._conn, p, now=now)
             record_applied(self._conn, pid, now=now)
+        elif p["action"] != "add":
+            raise FlightConflict(
+                "Import your resume first (flight.py resume-import), or reject this change."
+            )
 
     # --- Helpers ----------------------------------------------------------------
 

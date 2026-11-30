@@ -110,3 +110,32 @@ def test_a_career_section_loads(tmp_path):
     f = tmp_path / "settings.toml"
     f.write_text(EXAMPLE.read_text() + "\n[career]\nreminder_day = 2\n")
     assert load_settings(f).career.reminder_day == 2
+
+
+@pytest.mark.parametrize(
+    "model",
+    [
+        "some-model:120b-cloud",
+        "some-model-cloud",
+        "some-model:cloud",
+        "Some-Model:CLOUD",
+        "some-model:8B-Cloud",
+        "some-model-CLOUD:latest",
+        "made-up/some-model:cloud",
+        "  some-model:cloud  ",
+    ],
+)
+@pytest.mark.parametrize("ai", ["local", "claude_code"])
+def test_a_cloud_model_is_refused_without_echoing_anything(model, ai):
+    table = {"ai": ai, "local_model": model, "experience_start": date(2020, 3, 10)}
+    with pytest.raises(SettingsError, match=r"career\.local_model") as refused:
+        parse_career(table)
+    message = str(refused.value)
+    assert "some-model" not in message.lower() and "2020" not in message
+
+
+@pytest.mark.parametrize(
+    "model", ["some-model:8b", "cloud", "cloudy-model:8b", "some-cloud-model:8b", "cloud/model"]
+)
+def test_a_model_that_only_mentions_cloud_is_allowed(model):
+    assert parse_career({"ai": "local", "local_model": model}).local_model == model
