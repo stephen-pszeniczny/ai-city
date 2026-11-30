@@ -197,12 +197,16 @@ function WriteUp({
           {length.toLocaleString("en-US")} / {view.draft_max.toLocaleString("en-US")}
         </span>
         {paste && <span className="log__chip is-warn">{paste}</span>}
+        {save.kind === "error" && save.locked && (
+          <span className="log__chip is-warn">Copy anything you need first</span>
+        )}
         <span className="log__spacer" />
         {locked ? (
           <button
             type="button"
             className="log__btn is-primary"
             onClick={() => {
+              queue.current!.abandon();
               onHold(false);
               void client.invalidateQueries({ queryKey: key });
             }}

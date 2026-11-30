@@ -20,6 +20,7 @@ export function createSaveQueue({
   let timer: ReturnType<typeof setTimeout> | undefined;
   let failed: string | null = null; // text a save refused, kept as unsaved
   let disposed = false;
+  let locked = false; // refused for good: send nothing more
 
   const stopTimer = () => {
     clearTimeout(timer);
@@ -28,6 +29,7 @@ export function createSaveQueue({
 
   /** Send what's waiting once nothing else is being sent. True when all is saved. */
   function send(): Promise<boolean> {
+    if (locked) return Promise.resolve(false);
     if (inFlight) return inFlight.then((ok) => (ok ? send() : false));
     const text = waiting;
     if (text === null) return Promise.resolve(failed === null);
@@ -45,7 +47,8 @@ export function createSaveQueue({
         inFlight = null;
         const message = err instanceof Error ? err.message : "Couldn't save.";
         if (waiting === null) failed = text;
-        onState({ kind: "error", message, locked: message === LOCKED });
+        if (message === LOCKED) locked = true;
+        onState({ kind: "error", message, locked });
         return false;
       },
     );
@@ -54,6 +57,7 @@ export function createSaveQueue({
 
   return {
     change(text: string) {
+      if (locked) return;
       waiting = text;
       failed = null;
       stopTimer();
@@ -67,6 +71,12 @@ export function createSaveQueue({
       stopTimer();
       if (waiting === null && failed !== null) waiting = failed; // try again
       return send();
+    },
+    /** Give up on unsaved text (the write-up is locked and the owner is moving on). */
+    abandon() {
+      stopTimer();
+      waiting = null;
+      failed = null;
     },
     /** Whether any typed text isn't saved yet. */
     dirty: () => waiting !== null || inFlight !== null || failed !== null,

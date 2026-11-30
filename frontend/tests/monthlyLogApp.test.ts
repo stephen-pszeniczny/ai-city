@@ -159,3 +159,27 @@ test("the month's summary chips count only real level rises", () => {
     ["+0 ready", "0 levels up", "1 bullet", "0 min study"],
   );
 });
+
+test("once locked, nothing is sent again, and leaving releases the text", async () => {
+  let sends = 0;
+  const states: SaveState[] = [];
+  const q = createSaveQueue({
+    save: () => {
+      sends++;
+      return Promise.reject(new Error("The write-up is locked once it's been analysed."));
+    },
+    delayMs: 0,
+    onState: (s) => states.push(s),
+  });
+  q.change("typed");
+  await q.flush();
+  const before = states.length;
+  assert.equal(await q.flush(), false, "leaving the text box must not try again");
+  assert.equal(sends, 1);
+  assert.equal(states.length, before);
+  q.change("more");
+  await q.flush();
+  assert.equal(sends, 1);
+  q.abandon(); // the owner chose to review
+  assert.equal(q.dirty(), false);
+});
