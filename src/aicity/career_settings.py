@@ -2,7 +2,8 @@
 
 ai picks who analyses the monthly log: "claude_code" (default: Opus, run by the owner
 inside Claude Code on his plan) or "local" (a model in Ollama on this Mac, which then
-needs local_model). reminder_day is the day of the month the "log last month" to-do
+needs local_model; a model Ollama marks as cloud is refused, because Ollama would send
+the notes off this Mac). reminder_day is the day of the month the "log last month" to-do
 appears (1 to 28).
 
 Three optional keys drive the experience tracker (experience.py): experience_start (a
@@ -53,6 +54,8 @@ def parse_career(t) -> CareerSettings:
         not isinstance(model, str) or not 1 <= len(model.strip()) <= _MODEL_MAX
     ):
         raise SettingsError(f"career.local_model must be text of 1 to {_MODEL_MAX} characters.")
+    if model is not None and _is_cloud(model):
+        raise SettingsError("career.local_model must run on this Mac: cloud models aren't allowed.")
     if ai == "local" and model is None:
         raise SettingsError('career.local_model is needed when career.ai = "local".')
     day = t.get("reminder_day", 1)
@@ -72,6 +75,13 @@ def parse_career(t) -> CareerSettings:
         experience_months=_whole(t, "experience_months", DEFAULT_TARGET, 1, 120),
         experience_paused_months=_whole(t, "experience_paused_months", 0, 0, 600),
     )
+
+
+def _is_cloud(model: str) -> bool:
+    """Whether the name marks an Ollama cloud model: a name or tag ending "-cloud", or the
+    tag "cloud". Goes by the name only."""
+    name, _, tag = model.strip().lower().rsplit("/", 1)[-1].partition(":")
+    return name.endswith("-cloud") or tag == "cloud" or tag.endswith("-cloud")
 
 
 def _whole(t: dict, key: str, default: int, low: int, high: int) -> int:

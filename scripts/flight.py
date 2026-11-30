@@ -162,7 +162,8 @@ def _example_show(store: FlightStore, args, stdin, stdout) -> None:
     for part in LIMITS:
         print(f"{part.capitalize()}:", file=stdout)
         # Every line of saved text is indented, so none can pass for a label or a first line.
-        for line in e[part].splitlines():
+        # Only a newline starts a new line; any other line break is shown as its code.
+        for line in e[part].replace("\r\n", "\n").split("\n"):
             print(f"  {visible(line)}", file=stdout)
 
 

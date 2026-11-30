@@ -1032,3 +1032,87 @@ def test_every_log_view_says_which_ai_analyses(tmp_path, monkeypatch, career, ai
     assert c.get(LOG).json()["ai"] == ai
     [pid] = _propose(QUOTED)
     assert _decide(c, pid, "reject").json()["ai"] == ai
+
+
+# --- What can change while the model runs -----------------------------------------------
+
+LOCKED_OUT = {"detail": "Flight School is locked."}
+CHANGED = {"detail": "The write-up changed during analysis; run it again."}
+RUNNING = {"detail": "An analysis is already running."}
+
+
+@pytest.mark.parametrize("change", ["mode-only", "mode-and-forget", "forget", "new-key"])
+def test_analyse_shows_nothing_if_locked_or_switched_during_the_run(tmp_path, monkeypatch, change):
+    c = _local_client(tmp_path, monkeypatch)
+    state = c.app.state
+
+    def during():
+        if change.startswith("mode"):
+            state.db_kind = DbKind.SAMPLE
+        if "forget" in change:
+            state.career_lock.forget()
+        if change == "new-key":
+            state.career_lock.unlock()
+
+    _fake_model(monkeypatch, during=during)
+    response = c.post(ANALYSE)
+    assert (response.status_code, response.json()) == (403, LOCKED_OUT)
+    assert _all_proposals() == ["example"]  # saved in Personal; just not shown
+
+
+def test_a_write_up_edited_during_the_run_is_409_and_nothing_is_saved(tmp_path, monkeypatch):
+    c = _local_client(tmp_path, monkeypatch)
+
+    def edit():
+        with _personal_store() as store:
+            store.save_draft("2026-10", "Different made-up notes.")
+
+    _fake_model(monkeypatch, during=edit)
+    response = c.post(ANALYSE)
+    assert (response.status_code, response.json()) == (409, CHANGED)
+    assert _all_proposals() == []
+    assert c.get(LOG).json()["status"] == "draft"
+
+
+def test_only_one_analysis_runs_at_a_time(tmp_path, monkeypatch):
+    c = _local_client(tmp_path, monkeypatch)
+    second = []
+
+    def press_again():
+        if not second:
+            second.append(None)  # first, so a second run that got through can't recurse
+            second[0] = c.post(ANALYSE)
+
+    seen = _fake_model(monkeypatch, during=press_again)
+    assert c.post(ANALYSE).status_code == 200
+    assert (second[0].status_code, second[0].json()) == (409, RUNNING)
+    assert len(seen["requests"]) == 1 and _all_proposals() == ["example"]
+
+
+def test_each_app_has_its_own_analysis_lock(tmp_path, monkeypatch):
+    first = _app(tmp_path, monkeypatch)
+    assert first.state.analysis_lock is not _app(tmp_path, monkeypatch).state.analysis_lock
+
+
+@pytest.mark.parametrize(
+    "outcome", ["success", "model-down", "conflict", "locked-out", "crash", "refused"]
+)
+def test_the_analysis_lock_is_released_on_every_path(tmp_path, monkeypatch, outcome):
+    c = _local_client(tmp_path, monkeypatch, draft=None if outcome == "refused" else "Notes.")
+
+    def during():
+        if outcome == "conflict":
+            with _personal_store() as store:
+                store.save_draft("2026-10", "Other made-up notes.")
+        if outcome == "locked-out":
+            c.app.state.career_lock.forget()
+        if outcome == "crash":
+            raise RuntimeError("made-up crash")
+
+    _fake_model(monkeypatch, down=outcome == "model-down", during=during)
+    if outcome == "crash":
+        with pytest.raises(RuntimeError):
+            c.post(ANALYSE)
+    else:
+        c.post(ANALYSE)
+    assert not c.app.state.analysis_lock.locked()

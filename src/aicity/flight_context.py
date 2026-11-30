@@ -15,18 +15,26 @@ from aicity.flight_local import analyse_local
 from aicity.flight_resume import resume_sections
 from aicity.flight_store import FlightStore
 
+# Invisible code points that Unicode doesn't class as control or format characters: the
+# combining grapheme joiner, the Hangul fillers, and the tag block with the supplementary
+# variation selectors. U+FE0F, which many emoji need, isn't here.
+_INVISIBLE = frozenset({0x034F, 0x115F, 0x1160, 0x3164, 0xFFA0, *range(0xE0000, 0xE01F0)})
+# Control, format, line and paragraph separators, private use and unassigned.
+_HIDDEN_CATEGORIES = ("Cc", "Cf", "Zl", "Zp", "Co", "Cn")
+
 
 def visible(text: str) -> str:
-    """Spell out as codes (like \\u202e) control and invisible format characters and line
-    or paragraph separators, so stored text can't drive the terminal, start a line of its
-    own or hide words in what a model reads. Only tabs are kept: a newline is spelled out
-    too, so split text that has real lines before calling this."""
-    return "".join(
-        c.encode("unicode_escape").decode()
-        if c != "\t" and unicodedata.category(c) in ("Cc", "Cf", "Zl", "Zp")
-        else c
-        for c in text
-    )
+    """Spell out as codes (like \\u202e) control and invisible characters, line or paragraph
+    separators and private-use or unassigned code points, so stored text can't drive the
+    terminal, start a line of its own or hide words in what a model reads. Tabs are kept; a
+    newline is spelled out, so split text that has real lines before calling this."""
+    return "".join(c.encode("unicode_escape").decode() if _hidden(c) else c for c in text)
+
+
+def _hidden(c: str) -> bool:
+    if c == "\t":
+        return False
+    return ord(c) in _INVISIBLE or unicodedata.category(c) in _HIDDEN_CATEGORIES
 
 
 def context_text(store: FlightStore) -> str:
@@ -58,12 +66,15 @@ def run_local(
 ) -> list[int]:
     """Run the local model on the month's draft and save its proposals. Returns their ids.
 
-    The model can take minutes and no lock is held meanwhile. only_if_draft refuses
-    (FlightConflict, nothing saved) if proposals reached the month during that time.
+    The model can take minutes and no database lock is held meanwhile. only_if_draft
+    refuses (FlightConflict, nothing saved) if proposals reached the month, or its draft
+    changed, during that time.
     """
     draft = store.draft(month)
     context = context_text(store)
     # trust_env=False: a proxy setting must never carry the month's notes past this Mac.
     with httpx.Client(trust_env=False) as client:
         items = analyse_local(draft, context, model, client)
-    return store.add_proposals(month, items, only_if_draft=only_if_draft)
+    return store.add_proposals(
+        month, items, only_if_draft=only_if_draft, analysed_draft=draft if only_if_draft else None
+    )

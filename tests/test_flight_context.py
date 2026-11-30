@@ -209,3 +209,49 @@ def test_the_local_model_gets_the_escaped_context_and_the_notes_as_saved(store, 
     assert "1: a\\u202eb" in sent and "\u202e" not in sent
     # The notes go as saved: quotes are looked up in the saved write-up.
     assert sent.endswith(notes)
+
+
+def test_a_draft_changed_during_the_run_is_refused_only_with_only_if_draft(store, monkeypatch):
+    store.save_draft("2026-10", "Made-up notes.")
+    fake_model(monkeypatch, during=lambda: store.save_draft("2026-10", "Edited made-up notes."))
+    with pytest.raises(FlightConflict, match="changed during analysis"):
+        run_local(store, "2026-10", "m", only_if_draft=True)
+    assert store.pending() == [] and store.month_status("2026-10")["status"] == "draft"
+
+
+def test_the_command_line_run_saves_even_if_the_draft_changed(store, monkeypatch):
+    store.save_draft("2026-10", "Made-up notes.")
+    fake_model(monkeypatch, during=lambda: store.save_draft("2026-10", "Edited made-up notes."))
+    assert len(run_local(store, "2026-10", "m")) == 1
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        0x034F,  # combining grapheme joiner
+        0x115F,  # Hangul fillers
+        0x1160,
+        0x3164,
+        0xFFA0,
+        0xE0000,  # the tag block
+        0xE0041,
+        0xE007F,
+        0xE0080,
+        0xE0100,  # supplementary variation selectors
+        0xE01EF,
+        0xE000,  # private use
+        0x10FFFD,
+        0x0378,  # unassigned
+        0xFFFF,
+        0xE01F0,
+    ],
+)
+def test_visible_spells_out_other_invisible_and_unreadable_code_points(code):
+    shown = chr(code).encode("unicode_escape").decode()
+    assert shown.startswith("\\")
+    assert visible(f"a{chr(code)}b") == f"a{shown}b"
+
+
+def test_visible_keeps_the_emoji_variation_selector():
+    text = "❤" + chr(0xFE0F) + " e" + chr(0x0301)
+    assert visible(text) == text

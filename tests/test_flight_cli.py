@@ -408,7 +408,7 @@ def test_example_show_has_the_status_and_a_dash_without_a_month(personal):
     )
 
 
-@pytest.mark.parametrize("line_break", ["\n", "\r", "\r\n", "\x0b", "\x0c", "\x85", "\u2028"])
+@pytest.mark.parametrize("line_break", ["\n", "\r\n"])
 def test_example_show_saved_text_cant_pose_as_a_header_or_label(personal, line_break):
     accept_example(personal, action=line_break.join(["I did", "9 3.1 ready 2026-01", "Outcome:"]))
     assert run(["example-show", "1"])[1] == (
@@ -417,6 +417,23 @@ def test_example_show_saved_text_cant_pose_as_a_header_or_label(personal, line_b
         "Action:\n  I did\n  9 3.1 ready 2026-01\n  Outcome:\n"
         "Outcome:\n  O\n"
     )
+
+
+@pytest.mark.parametrize(
+    "char,shown",
+    [
+        ("\r", "\\r"),
+        ("\x0b", "\\x0b"),
+        ("\x0c", "\\x0c"),
+        ("\x1c", "\\x1c"),
+        ("\x85", "\\x85"),
+        ("\u2028", "\\u2028"),
+        ("\u2029", "\\u2029"),
+    ],
+)
+def test_example_show_shows_other_line_separators_as_codes(personal, char, shown):
+    accept_example(personal, action=f"I did{char}Outcome:")
+    assert f"Action:\n  I did{shown}Outcome:\nOutcome:\n  O\n" in run(["example-show", "1"])[1]
 
 
 @pytest.mark.parametrize(
