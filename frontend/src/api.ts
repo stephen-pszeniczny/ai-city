@@ -1049,8 +1049,9 @@ export interface LogView {
 }
 
 export const getCareerLog = () => career<LogView>("GET", "/log");
-export const saveCareerDraft = (month: string, text: string) =>
-  career<{ saved_at: string }>("PUT", "/log/draft", { month, text });
+/** "mode" is the one the write-up was loaded in: the engine refuses it in the other. */
+export const saveCareerDraft = (month: string, text: string, mode: Mode) =>
+  career<{ saved_at: string }>("PUT", "/log/draft", { month, text, mode });
 /** An edit sends the whole payload (see editedPayload). */
 export const decideProposal = (
   id: number,

@@ -662,8 +662,8 @@ def _propose(*payloads, kind="example", month="2026-10") -> list[int]:
         return store.add_proposals(month, [{"kind": kind, "payload": p} for p in payloads])
 
 
-def _put_draft(client, text, month="2026-10"):
-    return client.put(LOG_DRAFT, json={"month": month, "text": text})
+def _put_draft(client, text, month="2026-10", mode="personal"):
+    return client.put(LOG_DRAFT, json={"month": month, "text": text, "mode": mode})
 
 
 def _decide(client, pid, action, payload=None):
@@ -674,7 +674,7 @@ def _decide(client, pid, action, payload=None):
     ("method", "path", "body"),
     [
         ("GET", LOG, None),
-        ("PUT", LOG_DRAFT, {"month": "2026-10", "text": "x"}),
+        ("PUT", LOG_DRAFT, {"month": "2026-10", "text": "x", "mode": "personal"}),
         ("POST", DECIDE.format(1), {"action": "accept", "payload": None}),
         ("POST", ANALYSE, None),
     ],
@@ -715,6 +715,33 @@ def test_a_resume_removal_before_the_import_is_409(personal_client, action):
     }
     assert [p["id"] for p in c.get(LOG).json()["pending"]] == [pid]
     assert _decide(c, pid, "reject").status_code == 200
+
+
+@pytest.mark.parametrize(
+    ("kind", "loaded"),
+    [(DbKind.PERSONAL, "sample"), (DbKind.SAMPLE, "personal")],
+    ids=["now-personal", "now-sample"],
+)
+def test_a_draft_loaded_in_the_other_mode_is_never_saved(tmp_path, monkeypatch, kind, loaded):
+    c = _client(_app(tmp_path, monkeypatch, kind=kind))
+    if kind == DbKind.PERSONAL:  # Sample mode has no key
+        _keyed(c)
+    response = _put_draft(c, "Typed in the other mode.", mode=loaded)
+    assert response.status_code == 409
+    assert response.json() == {"detail": "The app's mode changed; reload to continue."}
+    assert c.get(LOG).json()["status"] is None  # nothing written
+
+
+def test_a_draft_in_sample_mode_saves(sample_client):
+    assert _put_draft(sample_client, "Made-up notes.", mode="sample").status_code == 200
+
+
+@pytest.mark.parametrize("extra", [{}, {"mode": "other"}], ids=["missing", "unknown"])
+def test_a_draft_save_must_say_its_mode(personal_client, extra):
+    c = _keyed(personal_client)
+    response = c.put(LOG_DRAFT, json={"month": "2026-10", "text": "x"} | extra)
+    assert response.status_code == 422
+    assert c.get(LOG).json()["status"] is None
 
 
 @pytest.mark.parametrize("decided", [False, True], ids=["proposed", "done"])
@@ -767,7 +794,7 @@ def test_a_bad_draft_is_400(personal_client, text, message):
     # Sent as raw JSON: the client can't encode half a surrogate pair itself.
     response = c.put(
         LOG_DRAFT,
-        content=json.dumps({"month": "2026-10", "text": text}),
+        content=json.dumps({"month": "2026-10", "text": text, "mode": "personal"}),
         headers={"content-type": "application/json"},
     )
     assert response.status_code == 400

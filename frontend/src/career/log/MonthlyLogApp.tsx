@@ -10,12 +10,21 @@ import {
   getMode,
   saveCareerDraft,
   type LogView,
+  type Mode,
 } from "../../api";
+import { setDirty as setLeaveDirty } from "../../leaveGuard";
 import { CareerGate } from "../CareerGate";
 import { dueText, monthName } from "../web/panelRows";
 import { summaryChips } from "./logText";
 import { ReviewView } from "./ReviewView";
-import { createSaveQueue, type SaveQueue, type SaveState } from "./saveQueue";
+import {
+  createSaveQueue,
+  isMonthChanged,
+  type SaveQueue,
+  type SaveState,
+  shownView,
+  warnOnLeave,
+} from "./saveQueue";
 import "./log.css";
 
 const SAVE_AFTER_MS = 800;
@@ -46,6 +55,7 @@ function MonthlyLog() {
   // Unsaved typing holds the write-up on screen, even if proposals have arrived
   // meanwhile, so nothing typed disappears.
   const [holding, setHolding] = useState(false);
+  const held = useRef<LogView | undefined>(undefined);
 
   if (mode.data === undefined || log.data === undefined) {
     const failed = mode.error ?? log.error;
@@ -55,7 +65,9 @@ function MonthlyLog() {
       </p>
     );
   }
-  const view = log.data;
+  // Held typing also keeps its own month on screen if the log moves to another.
+  const view = shownView(held.current ?? log.data, log.data, holding);
+  held.current = view;
   const writing = view.status === null || view.status === "draft" || holding;
 
   return (
@@ -82,7 +94,7 @@ function WriteUp({
   onHold,
 }: {
   view: LogView;
-  mode: string;
+  mode: Mode;
   onHold: (holding: boolean) => void;
 }) {
   const client = useQueryClient();
@@ -91,6 +103,7 @@ function WriteUp({
   const [save, setSave] = useState<SaveState>({ kind: "saved" });
   const [ready, setReady] = useState(false);
   const [paste, setPaste] = useState<string | null>(null);
+  const monthChanged = isMonthChanged(save);
   const locked = (save.kind === "error" && save.locked) || view.status === "proposed";
   const done = view.status === "done";
 
@@ -101,9 +114,9 @@ function WriteUp({
     save: async (value) => {
       // A refetch already under way would bring back older text.
       await client.cancelQueries({ queryKey: key });
-      await saveCareerDraft(view.month, value);
+      await saveCareerDraft(view.month, value, mode);
       client.setQueryData<LogView>(key, (v) =>
-        v ? { ...v, draft: value, status: v.status ?? "draft" } : v,
+        v?.month === view.month ? { ...v, draft: value, status: v.status ?? "draft" } : v,
       );
     },
   });
@@ -112,6 +125,14 @@ function WriteUp({
   useEffect(() => {
     onHold(queue.current!.dirty());
   }, [text, save, onHold]);
+
+  // A failed save's text is unsaved: every way out asks first (leaveGuard.ts).
+  const warn = useRef(false);
+  useEffect(() => {
+    warn.current = warnOnLeave(save, queue.current!.dirty(), warn.current);
+    setLeaveDirty(warn.current);
+  }, [text, save]);
+  useEffect(() => () => setLeaveDirty(false), []);
 
   // Another writer (the helper in Claude Code) changed the draft: show it, unless there's
   // unsaved typing here.
@@ -154,6 +175,15 @@ function WriteUp({
     onError: () => void client.invalidateQueries({ queryKey: key }),
   });
 
+  /** Give up on text that can't be saved, and show what the engine has now. */
+  function moveOn() {
+    queue.current!.abandon();
+    warn.current = false;
+    setLeaveDirty(false);
+    onHold(false);
+    void client.invalidateQueries({ queryKey: key });
+  }
+
   async function finish() {
     if (!(await queue.current!.flush())) return;
     if (view.ai === "local") analyse.mutate();
@@ -165,7 +195,7 @@ function WriteUp({
     save.kind === "saving"
       ? "Saving…"
       : save.kind === "error"
-        ? `Not saved — ${save.locked ? "locked" : save.message}`
+        ? `Not saved — ${save.locked ? "locked" : monthChanged ? "the month changed" : save.message}`
         : "Draft · saved";
 
   return (
@@ -188,7 +218,7 @@ function WriteUp({
         aria-label={`What you did in ${monthName(view.month)}`}
         placeholder="Rough notes are fine."
         value={text}
-        readOnly={locked || done}
+        readOnly={locked || done || monthChanged || analyse.isPending}
         onChange={(e) => type(e.target.value)}
         onBlur={() => void queue.current!.flush()}
       />
@@ -197,25 +227,21 @@ function WriteUp({
           {length.toLocaleString("en-US")} / {view.draft_max.toLocaleString("en-US")}
         </span>
         {paste && <span className="log__chip is-warn">{paste}</span>}
-        {save.kind === "error" && save.locked && (
+        {((save.kind === "error" && save.locked) || monthChanged) && (
           <span className="log__chip is-warn">Copy anything you need first</span>
         )}
         <span className="log__spacer" />
-        {locked ? (
-          <button
-            type="button"
-            className="log__btn is-primary"
-            onClick={() => {
-              queue.current!.abandon();
-              onHold(false);
-              void client.invalidateQueries({ queryKey: key });
-            }}
-          >
+        {monthChanged ? (
+          <button type="button" className="log__btn is-primary" onClick={moveOn}>
+            Show the new month
+          </button>
+        ) : locked ? (
+          <button type="button" className="log__btn is-primary" onClick={moveOn}>
             Review proposals
           </button>
         ) : (
           <>
-            {typeof navigator.clipboard?.readText === "function" && (
+            {!analyse.isPending && typeof navigator.clipboard?.readText === "function" && (
               <button type="button" className="log__btn" onClick={() => void pasteNotes()}>
                 Paste iPad notes
               </button>

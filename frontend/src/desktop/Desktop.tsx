@@ -22,7 +22,7 @@ import { GlassButton } from "../ui/Kit";
 import { useReducedMotion } from "../ui/useReducedMotion";
 import { appsFor, type App } from "./apps";
 import { OpenAppContext } from "./DesktopContext";
-import { appExists } from "./openApp";
+import { appExists, mayLeaveApp } from "./openApp";
 import { appListLayout, switchMode } from "./appTabs";
 import { deskTheme } from "./deskTheme";
 import "./desktop.css";
@@ -67,9 +67,14 @@ export function Desktop({ id, name }: { id: BuildingId; name: string }) {
     paneRef.current?.focus({ preventScroll: true });
   }, [openApp]);
 
+  /** Every way of switching apps: unsaved changes are asked about first. */
+  function switchTo(appId: string) {
+    if (mayLeaveApp(openApp, appId)) setOpenApp(appId);
+  }
+
   function launch(app: App) {
     if (app.id === "construction") {
-      setOpenApp("construction");
+      switchTo("construction");
       return;
     }
     if (!app.ready) {
@@ -77,11 +82,11 @@ export function Desktop({ id, name }: { id: BuildingId; name: string }) {
       window.setTimeout(() => setNote(null), 2500);
       return;
     }
-    setOpenApp(app.id);
+    switchTo(app.id);
   }
 
   function openById(appId: string) {
-    if (appExists(apps, appId)) setOpenApp(appId);
+    if (appExists(apps, appId)) switchTo(appId);
   }
 
   return (

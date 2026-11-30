@@ -166,7 +166,11 @@ test("a price is always shown, even on something marked free", () => {
 test("a price that only says free isn't shown twice", () => {
   assert.deepEqual(costChips(true, "Free"), ["Free"]);
   assert.deepEqual(costChips(true, "free"), ["Free"]);
-  assert.deepEqual(costChips(false, "Free"), ["Free"]);
+});
+
+test("something not free whose price says free also says Paid", () => {
+  assert.deepEqual(costChips(false, "Free"), ["Paid", "Free"]);
+  assert.deepEqual(costChips(false, "FREE"), ["Paid", "FREE"]);
 });
 
 test("a paid recommendation with no price given says Paid, never nothing", () => {
@@ -448,14 +452,19 @@ test("the log calls send what the routes expect, with the key", async () => {
   await unlockCareer();
 
   await getCareerLog();
-  await saveCareerDraft("2026-10", "made-up notes");
+  await saveCareerDraft("2026-10", "made-up notes", "sample");
   await decideProposal(7, "accept");
   await decideProposal(8, "edit", { text: "new words" });
   await analyseLog();
 
   assert.deepEqual(sent, [
     ["GET", "/api/career/log", "k1", undefined],
-    ["PUT", "/api/career/log/draft", "k1", { month: "2026-10", text: "made-up notes" }],
+    [
+      "PUT",
+      "/api/career/log/draft",
+      "k1",
+      { month: "2026-10", text: "made-up notes", mode: "sample" },
+    ],
     ["POST", "/api/career/log/proposals/7", "k1", { action: "accept", payload: null }],
     [
       "POST",

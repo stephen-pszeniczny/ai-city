@@ -4,8 +4,9 @@ Import is two steps: preview_import reads a .docx into sections (headings start 
 a Title-styled heading starts the header, the name and contact details, which is exported
 but never shown to a model; other non-empty paragraphs become items; tables are skipped;
 no headings at all gives one "Resume" section) and saves nothing; confirm_import saves it once, labels it "v1 Mon YYYY",
-and applies any resume changes the owner accepted before the resume existed (flight_store
-now lets only additions be accepted that early).
+and applies the additions the owner accepted before the resume existed. A replace or remove
+accepted that early (flight_store refuses these now, but older ones may be stored) is never
+applied: its item id would mean some freshly imported item. It stays recorded as accepted.
 
 Changes come from accepted resume_change proposals: add (to a section, created if new),
 replace (an item by id) or remove (archives the item). A month with an applied change bumps
@@ -86,7 +87,10 @@ def confirm_import(conn: sqlite3.Connection, sections: list[Section], *, now: da
             "(SELECT proposal_id FROM fs_resume_applied) ORDER BY p.id"
         ).fetchall()
         for pid, payload in waiting:
-            apply_resume_change(conn, json.loads(payload), now=now)
+            change = json.loads(payload)
+            if change["action"] != "add":
+                continue
+            apply_resume_change(conn, change, now=now)
             record_applied(conn, pid, now=now)
         return _save_version(conn, now.astimezone(UTC).date(), stamp)
 

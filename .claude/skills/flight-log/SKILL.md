@@ -45,6 +45,8 @@ don't look for another way to run one.
    - `resume_change`: `{section, action: add|replace|remove, item: id or null, text ≤ 300}`:
      `item` is the id shown by `context` (null when adding). Only for things worth a resume
      line; one or two a month at most.
+     A `replace` or `remove` can only be accepted after `resume-import`, and an edit can't
+     change a proposal's `action` or `item`.
 6. **Save them:** write the JSON to this session's scratch folder (never inside the repo), then
    `flight.py propose 2026-11 <file>`. If it's refused, fix the item it names and try again.
 7. **Review with him, one at a time:** `flight.py pending 2026-11`; show each proposal as a few

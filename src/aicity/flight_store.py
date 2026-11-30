@@ -3,7 +3,8 @@
 A month (YYYY-MM) holds the owner's draft dump. The model's suggestions arrive as
 proposals (checked by flight_proposals.py). Nothing is applied until the owner decides:
 accept applies the payload, edit applies his edited payload (checked again), reject
-applies nothing. A proposal can be decided once.
+applies nothing. A proposal can be decided once. An edit of a resume change can't change
+its action or item.
 
 Applying: bullet -> fs_bullets; example -> a draft competency example (the owner marks
 it ready); new_skill -> a skill with its links (related skills that don't exist yet are
@@ -196,6 +197,13 @@ class FlightStore:
             if payload is None:
                 raise FlightError("An edit needs the edited proposal.")
             applied = validate_payload(kind, payload)
+            if kind == "resume_change":
+                original = json.loads(stored)
+                if any(applied[key] != original[key] for key in ("action", "item")):
+                    raise FlightError(
+                        "An edit can't change which resume change this is (its action or "
+                        "item). Reject it and propose a new one."
+                    )
         else:
             applied = json.loads(stored)
 

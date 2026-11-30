@@ -8,7 +8,8 @@
     POST /api/career/recommendations/{rec_id}/send
                                   open recommendation -> a to-do: {"task_id"}
     GET  /api/career/log          the Monthly log view (flight_log.py)
-    PUT  /api/career/log/draft    {"month", "text"} -> {"saved_at"}: that month's write-up
+    PUT  /api/career/log/draft    {"month", "text", "mode"} -> {"saved_at"}: that month's
+                                  write-up; "mode" is the one the page loaded it in
     POST /api/career/log/proposals/{proposal_id}
                                   {"action": accept|edit|reject, "payload"} -> the log view
     POST /api/career/log/analyse  run the local model on the log month's write-up and save
@@ -38,15 +39,16 @@ locked during a run, it answers 403 with no view (what was saved stays).
 
 The log month is the oldest month with a review still open, or else last month. Only its
 write-up can be saved, and only until it has proposals; the store checks that second rule
-under its write lock. An edit never takes a source quote from the browser: the stored one
-is kept.
+under its write lock. A save whose "mode" isn't the mode the request runs in is refused
+before any database is opened, so typing can't land in the other mode's. An edit never
+takes a source quote from the browser: the stored one is kept.
 
 Answers: 400 a draft or decision the engine refuses (with its message), 403 locked or
 Touch ID didn't confirm, 404 no such recommendation or proposal, 409 already waiting for
 Touch ID, the recommendation isn't open, the write-up is locked, the proposal is already
-decided or it can't be applied, or Analyse isn't allowed (not in local mode, an empty
-write-up, a month already analysed, a run already going, or the write-up changed during
-the run), 422 a draft for any month but the log month or a badly shaped request, 502 the
+decided or it can't be applied, a draft from the other mode, or Analyse isn't allowed (not
+in local mode, an empty write-up, a month already analysed, a run already going, or the
+write-up changed during the run), 422 a draft for any month but the log month or a badly shaped request, 502 the
 local model is down or its answer can't be used (nothing saved), 503 Touch ID can't run,
 or (from the app's handler, when sending or using the log) a missing or invalid settings
 file.
@@ -57,6 +59,7 @@ import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import date
+from typing import Literal
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
 from pydantic import BaseModel, ConfigDict
@@ -79,6 +82,7 @@ _DEFAULT_REMINDER_DAY = 1  # Sample mode, and when [career] can't be read
 # read the settings) and when the settings file can't be read from disk.
 _DEFAULT_STALE_DAYS = 7
 _IN_CLAUDE_CODE = "Analysis runs in Claude Code: type /flight-log."
+_MODE_CHANGED = "The app's mode changed; reload to continue."
 
 
 def _require_key(request: Request) -> None:
@@ -174,6 +178,7 @@ class _Body(BaseModel):
 class DraftIn(_Body):
     month: str
     text: str
+    mode: Literal["personal", "sample"]
 
 
 class DecisionIn(_Body):
@@ -318,6 +323,8 @@ def _check_still_allowed(request: Request) -> None:
 
 @router.put("/log/draft")
 def save_log_draft(body: DraftIn, request: Request) -> dict[str, str]:
+    if body.mode != _kind(request).value:
+        raise HTTPException(status_code=409, detail=_MODE_CHANGED)
     with _open(request) as store, _engine_errors():
         if body.month != current_log_month(store, _today(request)):
             raise HTTPException(

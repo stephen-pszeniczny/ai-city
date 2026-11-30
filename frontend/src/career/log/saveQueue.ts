@@ -1,10 +1,32 @@
 // The write-up's autosave. At most one save runs at a time and the newest text goes
 // next, so an older save can never land after a newer one. No React or DOM code here.
 
+import { isOtherMonthRefusal } from "./proposalView.ts";
+
 const LOCKED = "The write-up is locked once it's been analysed.";
 
 export type SaveState =
   { kind: "saved" } | { kind: "saving" } | { kind: "error"; message: string; locked: boolean };
+
+/** The save was refused because the log has moved to another month. */
+export const isMonthChanged = (state: SaveState) =>
+  state.kind === "error" && isOtherMonthRefusal(state.message);
+
+/**
+ * Whether leaving should ask first: a save failed and the text is still unsaved. A locked
+ * write-up doesn't ask (it can't be saved). A save on its way keeps the last answer.
+ */
+export function warnOnLeave(state: SaveState, unsaved: boolean, before: boolean): boolean {
+  if (state.kind === "saving") return before;
+  return state.kind === "error" && !state.locked && unsaved;
+}
+
+/**
+ * Which log view the write-up shows. Unsaved text keeps its own month on screen when the
+ * log moves on, so nothing typed disappears.
+ */
+export const shownView = <V extends { month: string }>(held: V, latest: V, holding: boolean): V =>
+  holding && latest.month !== held.month ? held : latest;
 
 export function createSaveQueue({
   save,
@@ -19,8 +41,7 @@ export function createSaveQueue({
   let inFlight: Promise<boolean> | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let failed: string | null = null; // text a save refused, kept as unsaved
-  let disposed = false;
-  let locked = false; // refused for good: send nothing more
+  let stopped = false; // refused for good (locked, or the month changed): send nothing more
 
   const stopTimer = () => {
     clearTimeout(timer);
@@ -29,7 +50,7 @@ export function createSaveQueue({
 
   /** Send what's waiting once nothing else is being sent. True when all is saved. */
   function send(): Promise<boolean> {
-    if (locked) return Promise.resolve(false);
+    if (stopped) return Promise.resolve(false);
     if (inFlight) return inFlight.then((ok) => (ok ? send() : false));
     const text = waiting;
     if (text === null) return Promise.resolve(failed === null);
@@ -40,15 +61,18 @@ export function createSaveQueue({
         inFlight = null;
         failed = null;
         if (waiting === null) onState({ kind: "saved" });
-        else if (timer === undefined && !disposed) void send();
+        else if (timer === undefined) void send();
         return true;
       },
       (err: unknown) => {
         inFlight = null;
         const message = err instanceof Error ? err.message : "Couldn't save.";
         if (waiting === null) failed = text;
-        if (message === LOCKED) locked = true;
+        const locked = message === LOCKED;
+        if (locked || isOtherMonthRefusal(message)) stopped = true;
         onState({ kind: "error", message, locked });
+        // Newer text whose pause is already over goes now, not at the next keystroke.
+        if (!stopped && waiting !== null && timer === undefined) return send();
         return false;
       },
     );
@@ -57,7 +81,7 @@ export function createSaveQueue({
 
   return {
     change(text: string) {
-      if (locked) return;
+      if (stopped) return;
       waiting = text;
       failed = null;
       stopTimer();
@@ -72,7 +96,7 @@ export function createSaveQueue({
       if (waiting === null && failed !== null) waiting = failed; // try again
       return send();
     },
-    /** Give up on unsaved text (the write-up is locked and the owner is moving on). */
+    /** Give up on unsaved text (it can't be saved and the owner is moving on). */
     abandon() {
       stopTimer();
       waiting = null;
@@ -80,9 +104,11 @@ export function createSaveQueue({
     },
     /** Whether any typed text isn't saved yet. */
     dirty: () => waiting !== null || inFlight !== null || failed !== null,
-    /** Stop the waiting timer (the screen has gone). */
+    /**
+     * Stop the waiting timer (the screen has gone). The queue still works if used again:
+     * React's StrictMode runs the cleanup and then keeps the same queue.
+     */
     dispose() {
-      disposed = true;
       stopTimer();
     },
   };

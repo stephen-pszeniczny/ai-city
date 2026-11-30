@@ -53,7 +53,7 @@ export function proposalView(p: LogProposal): ProposalWords {
       // A price always shows: "Free" mustn't hide a figure.
       const saysFree = free && price.toLowerCase() === "free";
       return words(kind === "course" ? "Course" : "Task", title, [
-        free ? "Free" : price ? "" : "Paid",
+        free ? "Free" : price && price.toLowerCase() !== "free" ? "" : "Paid",
         saysFree ? "" : price,
         hours === undefined ? "" : `${hours} h`,
         provider,

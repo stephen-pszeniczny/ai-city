@@ -285,7 +285,7 @@ def test_a_resume_replace_or_remove_can_be_rejected_before_the_import(store, act
 def test_an_edit_cant_turn_an_addition_into_a_replacement_before_the_import(store):
     added = item("resume_change", section="Experience", action="add", item=None, text="Widgets")
     [pid] = propose(store, added)
-    with pytest.raises(FlightConflict, match="Import your resume first"):
+    with pytest.raises(FlightError, match="can't change which resume change"):
         store.decide(pid, "edit", resume_edit("replace")["payload"])
     assert [p["id"] for p in store.pending()] == [pid]
 
