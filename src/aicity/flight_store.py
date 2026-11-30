@@ -69,19 +69,37 @@ class FlightStore:
 
     # --- Drafts -----------------------------------------------------------------
 
-    def save_draft(self, month: str, text: str) -> None:
+    def save_draft(self, month: str, text: str, *, lock_once_proposed: bool = False) -> str:
+        """Save the month's write-up. Returns the saved stamp.
+
+        lock_once_proposed refuses a month that has proposals (or is done), so the words
+        their quotes came from aren't overwritten. The command line doesn't set it: it
+        may still add to a proposed month's draft.
+        """
         _check_month(month)
         if not isinstance(text, str) or len(text) > DRAFT_MAX:
             raise FlightError(f"The draft can be at most {DRAFT_MAX} characters.")
+        try:
+            text.encode()
+        except UnicodeEncodeError:
+            raise FlightError(
+                "The draft has a broken character (half of an emoji or symbol pair)."
+            ) from None
 
-        def work() -> None:
+        def work() -> str:
+            # Checked under the write lock: another program can't add proposals between
+            # this check and the write.
+            if lock_once_proposed and self.month_status(month)["status"] in ("proposed", "done"):
+                raise FlightConflict("The write-up is locked once it's been analysed.")
             self._ensure_open_month(month)
+            stamp = self._stamp()
             self._conn.execute(
                 "UPDATE fs_months SET draft = ?, updated_at = ? WHERE month = ?",
-                (text, self._stamp(), month),
+                (text, stamp, month),
             )
+            return stamp
 
-        with_transaction(self._conn, work, immediate=True)
+        return with_transaction(self._conn, work, immediate=True)
 
     def draft(self, month: str) -> str:
         _check_month(month)

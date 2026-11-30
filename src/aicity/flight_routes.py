@@ -7,6 +7,10 @@
     GET  /api/career/overview     the Overview numbers, plus "experience" as above
     POST /api/career/recommendations/{rec_id}/send
                                   open recommendation -> a to-do: {"task_id"}
+    GET  /api/career/log          the Monthly log view of last month (flight_log.py)
+    PUT  /api/career/log/draft    {"month", "text"} -> {"saved_at"}: last month's write-up
+    POST /api/career/log/proposals/{proposal_id}
+                                  {"action": accept|edit|reject, "payload"} -> the log view
 
 Career data is sensitive (spec section 4): in Personal mode every route but unlock and
 badge needs the X-Career-Key header from unlock (403 without it). A new route goes on
@@ -21,12 +25,19 @@ settings. Sample mode uses an invented start six months back.
 
 The overview's next log date uses the settings' reminder day, or the 1st in Sample mode,
 with no [career] section or with unreadable settings. The web and the overview don't
-need the settings file to be readable. Sending uses the default stale days if the file
-can't be read from disk.
+need the settings file to be readable. Sending and the log routes use the default stale
+days if the file can't be read from disk.
 
-Answers: 403 locked or Touch ID didn't confirm, 404 no such recommendation, 409 already
-waiting for Touch ID or the recommendation isn't open, 503 Touch ID can't run, or (from
-the app's handler, when sending) a missing or invalid settings file.
+The write-up can be saved only for last month, and only until it has proposals; the store
+checks that under its write lock. An edit never takes a source quote from the browser:
+the stored one is kept.
+
+Answers: 400 a draft or decision the engine refuses (with its message), 403 locked or
+Touch ID didn't confirm, 404 no such recommendation or proposal, 409 already waiting for
+Touch ID, the recommendation isn't open, the write-up is locked, the proposal is already
+decided or it can't be applied, 422 a draft for any month but last month or a badly
+shaped request, 503 Touch ID can't run, or (from the app's handler, when sending or
+using the log) a missing or invalid settings file.
 """
 
 import sqlite3
@@ -35,13 +46,15 @@ from contextlib import contextmanager
 from datetime import date
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
+from pydantic import BaseModel, ConfigDict
 
 from aicity.career_settings import CareerSettings
 from aicity.competencies import COMPETENCIES
 from aicity.db import DatabaseError, DbKind, db_path, open_database
 from aicity.experience import DEFAULT_TARGET, progress, sample_start
+from aicity.flight_log import log_month, log_view
 from aicity.flight_reminder import log_due
-from aicity.flight_store import FlightConflict, FlightNotFound, FlightStore
+from aicity.flight_store import FlightConflict, FlightError, FlightNotFound, FlightStore
 from aicity.flight_web import overview, web_graph
 from aicity.settings import SettingsError, load_settings
 from aicity.tasks import TaskStore
@@ -121,6 +134,38 @@ def _open(request: Request) -> Iterator[FlightStore]:
         yield FlightStore(conn, tasks, clock=clock)
 
 
+@contextmanager
+def _engine_errors() -> Iterator[None]:
+    """The engine's refusals as HTTP answers, with its message."""
+    try:
+        yield
+    except FlightNotFound as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from None
+    except FlightConflict as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from None
+    except FlightError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from None
+
+
+class _Body(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class DraftIn(_Body):
+    month: str
+    text: str
+
+
+class DecisionIn(_Body):
+    action: str
+    payload: dict | None = None
+
+
+def _today(request: Request) -> date:
+    """The Mac's local date."""
+    return request.app.state.clock().astimezone().date()
+
+
 # --- Routes ------------------------------------------------------------------------------
 
 
@@ -187,6 +232,43 @@ def send_recommendation(rec_id: int, request: Request) -> dict[str, int]:
             raise HTTPException(status_code=404, detail=str(exc)) from None
         except FlightConflict as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from None
+
+
+@router.get("/log")
+def monthly_log(request: Request) -> dict:
+    with _open(request) as store:
+        return log_view(store, _today(request))
+
+
+@router.put("/log/draft")
+def save_log_draft(body: DraftIn, request: Request) -> dict[str, str]:
+    if body.month != log_month(_today(request)):
+        raise HTTPException(status_code=422, detail="Only last month's write-up can be saved.")
+    with _open(request) as store, _engine_errors():
+        stamp = store.save_draft(body.month, body.text, lock_once_proposed=True)
+    return {"saved_at": stamp}
+
+
+@router.post("/log/proposals/{proposal_id}")
+def decide_proposal(proposal_id: int, body: DecisionIn, request: Request) -> dict:
+    with _open(request) as store:
+        payload = body.payload
+        if body.action == "edit" and payload is not None:
+            payload = _with_stored_quote(store, proposal_id, payload)
+        with _engine_errors():
+            store.decide(proposal_id, body.action, payload)
+        return log_view(store, _today(request))
+
+
+def _with_stored_quote(store: FlightStore, proposal_id: int, edited: dict) -> dict:
+    """The edited payload with the stored source quote, never one the browser sent."""
+    payload = {key: value for key, value in edited.items() if key != "source"}
+    # A pending proposal's payload never changes, so this can't go stale; for one that
+    # isn't pending, decide refuses.
+    for waiting in store.pending():
+        if waiting["id"] == proposal_id and "source" in waiting["payload"]:
+            payload["source"] = waiting["payload"]["source"]
+    return payload
 
 
 def register(app: FastAPI) -> None:

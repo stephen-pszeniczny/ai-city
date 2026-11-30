@@ -80,6 +80,69 @@ def test_draft_too_long(store):
         store.save_draft("2026-11", "x" * 20001)
 
 
+def test_save_draft_returns_the_saved_stamp(store, conn):
+    stamp = store.save_draft("2026-11", "Did a load review.")
+    assert stamp == "2026-12-02T15:00:00Z"
+    assert conn.execute("SELECT updated_at FROM fs_months").fetchone()[0] == stamp
+
+
+def test_a_locking_save_works_while_the_month_is_a_draft(store):
+    store.save_draft("2026-11", "One", lock_once_proposed=True)  # no month yet
+    store.save_draft("2026-11", "Two", lock_once_proposed=True)
+    assert store.draft("2026-11") == "Two"
+
+
+@pytest.mark.parametrize("decided", [False, True], ids=["proposed", "done"])
+def test_a_locking_save_is_refused_once_proposals_exist(store, decided):
+    store.save_draft("2026-11", "The words the quotes came from.")
+    [pid] = propose(store, EXAMPLE)
+    if decided:
+        store.decide(pid, "accept")
+    with pytest.raises(FlightConflict, match="locked once it's been analysed"):
+        store.save_draft("2026-11", "Overwritten", lock_once_proposed=True)
+    assert store.draft("2026-11") == "The words the quotes came from."
+
+
+def test_a_plain_save_still_changes_a_proposed_months_draft(store):
+    propose(store, EXAMPLE)
+    store.save_draft("2026-11", "Added by the helper")
+    assert store.draft("2026-11") == "Added by the helper"
+
+
+def test_a_locking_save_sees_proposals_another_program_just_added(tmp_path):
+    """The lock is checked under the write lock, not before it."""
+    path = tmp_path / "sample.db"
+    mine = open_database(path, DbKind.SAMPLE)
+    theirs = open_database(path, DbKind.SAMPLE)
+    try:
+
+        def store_on(c):
+            return FlightStore(c, TaskStore(c, stale_after_days=7), clock=lambda: NOW)
+
+        store_on(mine).save_draft("2026-11", "Original")
+        added = []
+
+        def add_just_before_the_write_lock(sql: str) -> None:
+            if sql.startswith("BEGIN IMMEDIATE") and not added:
+                added.append(True)
+                propose(store_on(theirs), EXAMPLE)
+
+        mine.set_trace_callback(add_just_before_the_write_lock)
+        with pytest.raises(FlightConflict, match="locked"):
+            store_on(mine).save_draft("2026-11", "Overwritten", lock_once_proposed=True)
+        mine.set_trace_callback(None)
+        assert added
+        assert store_on(mine).draft("2026-11") == "Original"
+    finally:
+        mine.close()
+        theirs.close()
+
+
+def test_a_draft_with_half_a_character_is_refused(store):
+    with pytest.raises(FlightError, match="broken character"):
+        store.save_draft("2026-11", "bad \ud800")
+
+
 # --- Proposals and deciding --------------------------------------------------------
 
 

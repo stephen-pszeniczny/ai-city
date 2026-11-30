@@ -4,9 +4,11 @@ Each test gets a temporary data folder with the example settings (plus a [career
 section), a fake clock and a fake Touch ID.
 """
 
+import json
 import shutil
 import sqlite3
 import time
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -231,7 +233,13 @@ OPEN_ROUTES = {("POST", "/api/career/unlock"), ("GET", "/api/career/badge")}
 WEB = "/api/career/web"
 OVERVIEW = "/api/career/overview"
 SEND = "/api/career/recommendations/{}/send"
+LOG = "/api/career/log"
+LOG_DRAFT = "/api/career/log/draft"
+DECIDE = "/api/career/log/proposals/{}"
 KEYED_ROUTES = {
+    ("GET", LOG),
+    ("PUT", LOG_DRAFT),
+    ("POST", DECIDE.format("{proposal_id}")),
     ("GET", EXPERIENCE),
     ("GET", WEB),
     ("GET", OVERVIEW),
@@ -616,3 +624,228 @@ def test_send_works_when_the_settings_path_cant_be_read(tmp_path, monkeypatch):
     response = c.post(SEND.format(rid), headers=headers)
     assert response.status_code == 200
     assert _tasks_titled(DbKind.PERSONAL, title) == [response.json()["task_id"]]
+
+
+# --- Monthly log --------------------------------------------------------------------
+
+LOCKED = {"detail": "The write-up is locked once it's been analysed."}
+QUOTED = {
+    "competency": "2.2",
+    "situation": "S",
+    "action": "I wrote",
+    "outcome": "O",
+    "source": "wrote the test note",
+}
+
+
+def _keyed(client) -> TestClient:
+    client.headers["X-Career-Key"] = client.post("/api/career/unlock").json()["key"]
+    return client
+
+
+@contextmanager
+def _personal_store():
+    conn = open_database(db_path(DbKind.PERSONAL), DbKind.PERSONAL)
+    try:
+        yield FlightStore(conn, TaskStore(conn, stale_after_days=7), clock=lambda: NOW)
+    finally:
+        conn.close()
+
+
+def _propose(*payloads, kind="example", month="2026-10") -> list[int]:
+    """Made-up proposals. NOW is 2026-11-29, so the log month is October."""
+    with _personal_store() as store:
+        return store.add_proposals(month, [{"kind": kind, "payload": p} for p in payloads])
+
+
+def _put_draft(client, text, month="2026-10"):
+    return client.put(LOG_DRAFT, json={"month": month, "text": text})
+
+
+def _decide(client, pid, action, payload=None):
+    return client.post(DECIDE.format(pid), json={"action": action, "payload": payload})
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "body"),
+    [
+        ("GET", LOG, None),
+        ("PUT", LOG_DRAFT, {"month": "2026-10", "text": "x"}),
+        ("POST", DECIDE.format(1), {"action": "accept", "payload": None}),
+    ],
+)
+def test_log_routes_refuse_no_key_and_a_vault_key(personal_client, method, path, body):
+    personal_client.post("/api/career/unlock")
+    vault_key = personal_client.post("/api/vault/unlock").json()["key"]
+    _propose(QUOTED)
+    for headers in ({}, {"X-Career-Key": vault_key}):
+        response = personal_client.request(method, path, json=body, headers=headers)
+        assert response.status_code == 403, headers
+        assert response.json() == {"detail": "Flight School is locked."}
+    with _personal_store() as store:  # nothing was changed
+        assert len(store.pending("2026-10")) == 1
+        assert store.draft("2026-10") == ""
+
+
+def test_save_the_draft_and_read_it_back(personal_client):
+    c = _keyed(personal_client)
+    assert c.get(LOG).json()["status"] is None
+    response = _put_draft(c, "I wrote the test note.")
+    assert response.status_code == 200
+    assert response.json() == {"saved_at": "2026-11-29T15:00:00Z"}
+    view = c.get(LOG).json()
+    assert (view["month"], view["status"]) == ("2026-10", "draft")
+    assert view["draft"] == "I wrote the test note."
+
+
+@pytest.mark.parametrize("decided", [False, True], ids=["proposed", "done"])
+def test_draft_save_is_refused_once_analysed(personal_client, decided):
+    c = _keyed(personal_client)
+    _put_draft(c, "Original")
+    [pid] = _propose(QUOTED)
+    if decided:
+        assert _decide(c, pid, "accept").status_code == 200
+    response = _put_draft(c, "Overwritten")
+    assert response.status_code == 409
+    assert response.json() == LOCKED
+    assert c.get(LOG).json()["draft"] == "Original"
+
+
+@pytest.mark.parametrize("month", ["2026-11", "2026-09", "October"])
+def test_draft_save_for_another_month_is_refused(personal_client, month):
+    c = _keyed(personal_client)
+    response = _put_draft(c, "x", month=month)
+    assert response.status_code == 422
+    assert response.json() == {"detail": "Only last month's write-up can be saved."}
+    with _personal_store() as store:
+        assert store.conn.execute("SELECT count(*) FROM fs_months").fetchone()[0] == 0
+
+
+@pytest.mark.parametrize(
+    ("text", "message"),
+    [("x" * 20_001, "at most 20000"), ("bad \ud800", "broken character")],
+    ids=["too-long", "half-a-character"],
+)
+def test_a_bad_draft_is_400(personal_client, text, message):
+    c = _keyed(personal_client)
+    # Sent as raw JSON: the client can't encode half a surrogate pair itself.
+    response = c.put(
+        LOG_DRAFT,
+        content=json.dumps({"month": "2026-10", "text": text}),
+        headers={"content-type": "application/json"},
+    )
+    assert response.status_code == 400
+    assert message in response.json()["detail"]
+
+
+def test_accept_answers_with_the_new_view(personal_client):
+    c = _keyed(personal_client)
+    [first, second] = _propose(QUOTED, QUOTED)
+    response = _decide(c, first, "accept")
+    assert response.status_code == 200
+    view = response.json()
+    assert [p["id"] for p in view["pending"]] == [second]
+    assert view["decided"] == {"accepted": 1, "edited": 0, "rejected": 0}
+    assert view["counts"]["example"] == {"decided": 1, "total": 2}
+
+
+def test_reject_applies_nothing_and_finishes_the_month(personal_client):
+    c = _keyed(personal_client)
+    [pid] = _propose(QUOTED)
+    view = _decide(c, pid, "reject").json()
+    assert (view["status"], view["decided"]["rejected"]) == ("done", 1)
+    assert view["summary"]["bullets"] == 0
+    with _personal_store() as store:
+        assert store.examples() == []
+
+
+@pytest.mark.parametrize(
+    ("payload", "message"),
+    [
+        ({**QUOTED, "action": "x" * 1651}, "action needs 1 to 1650"),
+        (None, "An edit needs the edited proposal."),
+    ],
+    ids=["too-long", "no-payload"],
+)
+def test_a_bad_edit_is_400_and_applies_nothing(personal_client, payload, message):
+    c = _keyed(personal_client)
+    [pid] = _propose(QUOTED)
+    response = _decide(c, pid, "edit", payload)
+    assert response.status_code == 400
+    assert message in response.json()["detail"]
+    with _personal_store() as store:
+        assert store.examples() == []
+        assert [p["id"] for p in store.pending("2026-10")] == [pid]
+
+
+@pytest.mark.parametrize("sent", [None, "words the browser made up"], ids=["none", "forged"])
+def test_an_edit_keeps_the_stored_quote(personal_client, sent):
+    c = _keyed(personal_client)
+    [pid] = _propose(QUOTED)
+    edited = {k: v for k, v in QUOTED.items() if k != "source"} | {"outcome": "Better"}
+    if sent is not None:
+        edited["source"] = sent
+    assert _decide(c, pid, "edit", edited).status_code == 200
+    with _personal_store() as store:
+        assert store.examples()[0]["outcome"] == "Better"
+        stored = store.conn.execute("SELECT payload_json FROM fs_proposals").fetchone()[0]
+    assert json.loads(stored)["source"] == QUOTED["source"]
+
+
+def test_an_edit_cannot_add_a_quote(personal_client):
+    c = _keyed(personal_client)
+    plain = {k: v for k, v in QUOTED.items() if k != "source"}
+    [pid] = _propose(plain)
+    assert _decide(c, pid, "edit", {**plain, "source": "made up"}).status_code == 200
+    with _personal_store() as store:
+        stored = store.conn.execute("SELECT payload_json FROM fs_proposals").fetchone()[0]
+    assert "source" not in json.loads(stored)
+
+
+@pytest.mark.parametrize("again", ["accept", "edit", "reject"])
+def test_deciding_twice_is_409(personal_client, again):
+    c = _keyed(personal_client)
+    [pid, _other] = _propose(QUOTED, QUOTED)
+    assert _decide(c, pid, "accept").status_code == 200
+    response = _decide(c, pid, again, QUOTED if again == "edit" else None)
+    assert response.status_code == 409
+    assert response.json() == {"detail": "That proposal has already been decided."}
+    with _personal_store() as store:
+        assert len(store.examples()) == 1
+
+
+@pytest.mark.parametrize("action", ["accept", "edit", "reject"])
+def test_deciding_an_unknown_proposal_is_404(personal_client, action):
+    response = _decide(_keyed(personal_client), 999, action, QUOTED)
+    assert response.status_code == 404
+    assert response.json() == {"detail": "No proposal with that id."}
+
+
+def test_an_unknown_action_is_400(personal_client):
+    c = _keyed(personal_client)
+    [pid] = _propose(QUOTED)
+    response = _decide(c, pid, "maybe")
+    assert response.status_code == 400
+    assert response.json() == {"detail": "Decide with accept, edit or reject."}
+
+
+def test_an_engine_conflict_while_applying_is_409(personal_client):
+    c = _keyed(personal_client)
+    skill = {
+        "name": "Design review",
+        "category": 1,
+        "level": 2,
+        "related": [],
+        "competencies": [],
+    }
+    [first, second] = _propose(skill, skill, kind="new_skill")
+    assert _decide(c, first, "accept").status_code == 200
+    response = _decide(c, second, "accept")
+    assert response.status_code == 409
+    assert response.json() == {"detail": "A skill with that name already exists."}
+
+
+def test_sample_log_needs_no_key(sample_client):
+    response = sample_client.get(LOG)
+    assert response.status_code == 200
+    assert response.json()["month"] == "2026-10"
