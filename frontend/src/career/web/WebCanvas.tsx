@@ -2,7 +2,7 @@
 // rebuilt only when its shape changes, so a data refresh (say after Send to to-dos)
 // never replays the build-in or moves the camera.
 import { Canvas } from "@react-three/fiber";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 
 import type { WebGraph } from "../../api.ts";
 import { buildScene, type SceneNode } from "./graph.ts";
@@ -21,6 +21,8 @@ interface Props {
   selected: Pick | null;
   onSelect: (id: string | null) => void;
   reduceMotion: boolean;
+  /** When the web first opened. Kept by the app, so expanding doesn't replay the build-in. */
+  clock: RefObject<number | null>;
 }
 
 /** Everything that changes what is drawn. Recommendations only change the side panel. */
@@ -39,7 +41,7 @@ function readSeen(mode: Mode): string | null {
   }
 }
 
-export function WebCanvas({ graph, mode, selected, onSelect, reduceMotion }: Props) {
+export function WebCanvas({ graph, mode, selected, onSelect, reduceMotion, clock }: Props) {
   const shape = shapeOf(graph);
   const built = useMemo(() => {
     const scene = buildScene(graph);
@@ -61,7 +63,6 @@ export function WebCanvas({ graph, mode, selected, onSelect, reduceMotion }: Pro
     }
   }, [mode, swellMonth]);
 
-  const clock = useRef<number | null>(null);
   const labels = useRef<LabelRefs>({ fixed: new Map(), hover: null, hoverText: () => "" });
   useEffect(() => {
     labels.current.hoverText = (i) => hoverText(scene.nodes, i);

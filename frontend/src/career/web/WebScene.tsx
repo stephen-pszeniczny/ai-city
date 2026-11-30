@@ -158,9 +158,12 @@ export function WebScene(props: Props) {
   // Fly to the selected node. The camera keeps its angle and closes in.
   const goal = useRef<{ target: THREE.Vector3; camera: THREE.Vector3 } | null>(null);
   const selectedIndex = selected ? scene.nodes.findIndex((n) => n.id === selected.id) : -1;
+  // The pick this web opened with (say, when it moves to the full view) doesn't fly:
+  // opening shows the whole web, with that node's panel still open.
+  const openedWith = useRef(selected?.nonce);
   useEffect(() => {
     const c = controls.current;
-    if (!selected || selectedIndex < 0 || !c) return;
+    if (!selected || selectedIndex < 0 || !c || selected.nonce === openedWith.current) return;
     c.autoRotate = false; // stays off once the owner starts exploring
     const target = new THREE.Vector3().fromArray(home, selectedIndex * 3);
     const away = camera.position.clone().sub(c.target).normalize();
