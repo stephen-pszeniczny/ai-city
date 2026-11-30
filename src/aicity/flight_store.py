@@ -9,8 +9,9 @@ Applying: bullet -> fs_bullets; example -> a draft competency example (the owner
 it ready); new_skill -> a skill with its links (related skills that don't exist yet are
 skipped) and a first level event; level_change -> the skill's new level and an event;
 recommendation -> an open recommendation; resume_change -> applied to the master resume
-at once if it has been imported, otherwise when it is (flight_resume.py). A month with
-an applied resume change bumps the resume version.
+at once if it has been imported. Before the import, an addition is applied when it is
+(flight_resume.py), and a replace or remove can't be accepted (there's no text to show
+the owner). A month with an applied resume change bumps the resume version.
 
 Only ready examples count towards coverage. Accepting never makes one ready, only
 set_example_status does, and editing an example's text leaves its status alone.
@@ -401,11 +402,16 @@ class FlightStore:
         )
 
     def _apply_resume_change(self, month: str, pid: int, p: dict, stamp: str) -> None:
-        """Applied at once if the resume exists; otherwise at import (flight_resume.py)."""
+        """Applied at once if the resume exists; an addition otherwise waits for the import
+        (flight_resume.py). Runs inside decide's transaction, so a refusal undoes it all."""
         if resume_imported(self._conn):
             now = self._clock()
             apply_resume_change(self._conn, p, now=now)
             record_applied(self._conn, pid, now=now)
+        elif p["action"] != "add":
+            raise FlightConflict(
+                "Import your resume first (flight.py resume-import), or reject this change."
+            )
 
     # --- Helpers ----------------------------------------------------------------
 

@@ -16,6 +16,7 @@ import {
 } from "../src/api.ts";
 import { keyAction, type KeyPress } from "../src/career/log/keys.ts";
 import {
+  canEdit,
   charCount,
   editedPayload,
   editFields,
@@ -150,9 +151,26 @@ test("a recommendation is a Course or a Task, with chips for what it adds", () =
   });
 });
 
+// The chips about cost: those before the hours.
+const costChips = (free: boolean, price: string) => {
+  const { chips } = proposalView({ ...course, payload: { ...course.payload, free, price } });
+  return chips.slice(0, chips.indexOf("6 h"));
+};
+
+test("a price is always shown, even on something marked free", () => {
+  assert.deepEqual(costChips(true, "$499"), ["Free", "$499"]);
+  assert.deepEqual(costChips(false, "$499"), ["$499"]);
+  assert.deepEqual(costChips(true, ""), ["Free"]);
+});
+
+test("a price that only says free isn't shown twice", () => {
+  assert.deepEqual(costChips(true, "Free"), ["Free"]);
+  assert.deepEqual(costChips(true, "free"), ["Free"]);
+  assert.deepEqual(costChips(false, "Free"), ["Free"]);
+});
+
 test("a paid recommendation with no price given says Paid, never nothing", () => {
-  const payload = { ...course.payload, free: false };
-  assert.equal(proposalView({ ...course, payload }).chips[0], "Paid");
+  assert.deepEqual(costChips(false, ""), ["Paid"]);
 });
 
 test("a recommendation's link shows as its host name only", () => {
@@ -201,6 +219,16 @@ test("a resume removal shows what would be removed, or a dash if it isn't there"
   assert.deepEqual(proposalView({ ...resume, payload, current_item_text: null }).details, [
     { label: "Now", text: "—" },
   ]);
+});
+
+test("a resume change names the section the item is really in", () => {
+  const payload = { ...resume.payload, action: "remove" as const, item: 4, text: "" };
+  const known = { ...resume, payload, current_item_section: "Experience" };
+  assert.equal(proposalView(known).headline, "remove · Experience");
+  const replaced = { ...known, payload: { ...payload, action: "replace" as const, text: "New" } };
+  assert.deepEqual(proposalView(replaced).chips, ["replace · Experience"]);
+  const unknown = { ...known, current_item_section: null };
+  assert.equal(proposalView(unknown).headline, "remove · Projects");
 });
 
 test("progress runs Bullets, Examples, Levels, Resume, Courses; Levels counts two kinds", () => {
@@ -273,8 +301,16 @@ test("letters typed into a field are left alone", () => {
 const limits = { situation: 11, action: 22, outcome: 33 };
 
 // A text field as [name, label, cap, multiline]; a choice as [name, label, its options].
+const proposals: Record<ProposalKind, LogProposal> = {
+  bullet,
+  example,
+  new_skill: newSkill,
+  level_change: levelChange,
+  recommendation: course,
+  resume_change: resume,
+};
 const form = (kind: ProposalKind) =>
-  editFields(kind).map((f) =>
+  editFields(proposals[kind]).map((f) =>
     f.type === "text"
       ? [f.name, f.label, f.max?.(limits), f.multiline]
       : [f.name, f.label, f.options.map((o) => [o.value, o.label])],
@@ -330,6 +366,22 @@ test("a resume change's edit form: its text, 300", () => {
   assert.deepEqual(form("resume_change"), [["text", "Text", 300, true]]);
 });
 
+test("a resume removal has nothing to edit", () => {
+  const payload = { ...resume.payload, action: "remove" as const, item: 4, text: "" };
+  const removal: LogProposal = { ...resume, payload };
+  assert.deepEqual(editFields(removal), []);
+  assert.equal(canEdit(removal), false);
+  assert.deepEqual(editedPayload(removal, { text: "changed" }), payload);
+});
+
+test("every other proposal can be edited, a resume replacement too", () => {
+  for (const proposal of Object.values(proposals)) {
+    assert.equal(canEdit(proposal), true, proposal.kind);
+  }
+  const payload = { ...resume.payload, action: "replace" as const, item: 4 };
+  assert.equal(canEdit({ ...resume, payload }), true);
+});
+
 test("an edit sends the whole payload with only the form's fields changed", () => {
   const before = structuredClone(course.payload);
   assert.deepEqual(editedPayload(course, { title: "Folding, part two", price: "$5" }), {
@@ -367,6 +419,8 @@ test("characters are counted as the engine counts them", () => {
   assert.equal(charCount(""), 0);
   assert.equal(charCount("abc"), 3);
   assert.equal(charCount("a\u{1F600}"), 2); // two UTF-16 units, one character
+  assert.equal(charCount("  a b \n"), 3); // the ends are trimmed first, as the engine does
+  assert.equal(charCount(" \n\t "), 0);
 });
 
 test("the draft's wrong-month refusal is told apart by its words", () => {

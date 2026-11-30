@@ -254,6 +254,42 @@ def test_resume_change_is_recorded_only(store, conn):
     assert status == "accepted"
 
 
+NEEDS_IMPORT = "Import your resume first (flight.py resume-import), or reject this change."
+
+
+def resume_edit(action):
+    return item("resume_change", section="Experience", action=action, item=3, text="New words")
+
+
+@pytest.mark.parametrize("action", ["replace", "remove"])
+@pytest.mark.parametrize("decision", ["accept", "edit"])
+def test_a_resume_replace_or_remove_needs_the_resume_imported(store, conn, action, decision):
+    [pid] = propose(store, resume_edit(action))
+    payload = resume_edit(action)["payload"] if decision == "edit" else None
+    with pytest.raises(FlightConflict) as refused:
+        store.decide(pid, decision, payload)
+    assert str(refused.value) == NEEDS_IMPORT
+    # Nothing was saved: it still waits, and the month isn't finished.
+    row = conn.execute("SELECT status, decided_at FROM fs_proposals WHERE id = ?", (pid,))
+    assert row.fetchone() == ("pending", None)
+    assert store.month_status("2026-11")["status"] == "proposed"
+
+
+@pytest.mark.parametrize("action", ["replace", "remove"])
+def test_a_resume_replace_or_remove_can_be_rejected_before_the_import(store, action):
+    [pid] = propose(store, resume_edit(action))
+    store.decide(pid, "reject")
+    assert store.month_status("2026-11")["status"] == "done"
+
+
+def test_an_edit_cant_turn_an_addition_into_a_replacement_before_the_import(store):
+    added = item("resume_change", section="Experience", action="add", item=None, text="Widgets")
+    [pid] = propose(store, added)
+    with pytest.raises(FlightConflict, match="Import your resume first"):
+        store.decide(pid, "edit", resume_edit("replace")["payload"])
+    assert [p["id"] for p in store.pending()] == [pid]
+
+
 def test_done_month_refuses_new_drafts_and_proposals(store):
     [pid] = propose(store, EXAMPLE)
     store.decide(pid, "accept")

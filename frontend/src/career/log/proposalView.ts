@@ -50,8 +50,11 @@ export function proposalView(p: LogProposal): ProposalWords {
     }
     case "recommendation": {
       const { kind, title, free, price, hours, provider, skill, url } = p.payload;
+      // A price always shows: "Free" mustn't hide a figure.
+      const saysFree = free && price.toLowerCase() === "free";
       return words(kind === "course" ? "Course" : "Task", title, [
-        free ? "Free" : price || "Paid",
+        free ? "Free" : price ? "" : "Paid",
+        saysFree ? "" : price,
         hours === undefined ? "" : `${hours} h`,
         provider,
         `For ${skill}`,
@@ -60,7 +63,8 @@ export function proposalView(p: LogProposal): ProposalWords {
     }
     case "resume_change": {
       const { action, section, text } = p.payload;
-      const what = `${action} · ${section}`;
+      // An item is changed by its id, so name the section it's really in.
+      const what = `${action} · ${p.current_item_section ?? section}`;
       if (action === "add") return words("Resume change", text, [what]);
       const now = { label: "Now", text: p.current_item_text ?? "—" };
       return action === "remove"
@@ -172,7 +176,12 @@ const FIELDS: Record<ProposalKind, EditField[]> = {
   resume_change: [fixed("text", "Text", 300, true)],
 };
 
-export const editFields = (kind: ProposalKind): EditField[] => FIELDS[kind];
+/** None for a resume removal: there's no new text, so it's accepted or rejected. */
+export const editFields = (p: LogProposal): EditField[] =>
+  p.kind === "resume_change" && p.payload.action === "remove" ? [] : FIELDS[p.kind];
+
+/** Whether to offer Edit (and act on the E key). */
+export const canEdit = (p: LogProposal) => editFields(p).length > 0;
 
 /**
  * What an edit sends: the whole payload, with the form's values put over it. The engine
@@ -185,7 +194,7 @@ export function editedPayload(
   values: Record<string, string>,
 ): Record<string, unknown> {
   const payload: Record<string, unknown> = { ...p.payload };
-  for (const field of editFields(p.kind)) {
+  for (const field of editFields(p)) {
     if (!Object.hasOwn(values, field.name)) continue;
     const value = values[field.name];
     const chosen =
@@ -195,8 +204,11 @@ export function editedPayload(
   return payload;
 }
 
-/** The length as the engine counts it: an emoji is one character, not two. */
-export const charCount = (text: string) => [...text].length;
+/**
+ * A proposal field's length as the engine counts it: the ends trimmed, and an emoji one
+ * character, not two. Not for the write-up, which the engine counts untrimmed.
+ */
+export const charCount = (text: string) => [...text.trim()].length;
 
 /**
  * A refused draft save because the log month isn't that one any more. It answers 422, as

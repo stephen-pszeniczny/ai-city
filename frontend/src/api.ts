@@ -1024,6 +1024,8 @@ export type LogProposal = {
       payload: ResumeChangePayload;
       /** Replace and remove only: the item's text now; null if it isn't in the resume. */
       current_item_text?: string | null;
+      /** Replace and remove only: the section it's really in; null if it isn't in the resume. */
+      current_item_section?: string | null;
     }
 );
 

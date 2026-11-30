@@ -5,7 +5,7 @@ so an unfinished review stays reachable; with none, it's the month before today
 (current_log_month). Each waiting proposal gets a display category (its colour) and its
 source quote, lifted out of the payload and looked up in the write-up. A quote that isn't
 found is flagged; it never blocks a decision. A resume replace or remove also carries the
-item's text as it is now, so nothing is changed or removed unseen.
+item's text and section as they are now, so nothing is changed or removed unseen.
 """
 
 import json
@@ -48,9 +48,13 @@ def _read(store: FlightStore, month: str) -> dict:
     draft = store.draft(month)
     skills = {s["name"].lower(): s for s in store.skills()}
     # Read whole, not looked up by id: a proposed id can be too big for the database.
-    resume = dict(
-        store.conn.execute("SELECT id, text FROM fs_resume_items WHERE archived_at IS NULL")
-    )
+    resume = {
+        item_id: (text, section)
+        for item_id, text, section in store.conn.execute(
+            "SELECT i.id, i.text, s.title FROM fs_resume_items i "
+            "JOIN fs_resume_sections s ON s.id = i.section_id WHERE i.archived_at IS NULL"
+        )
+    }
     counts = {kind: {"decided": 0, "total": 0} for kind in KINDS}
     decided = dict.fromkeys(_DECIDED, 0)
     for kind, state, number in store.conn.execute(
@@ -74,7 +78,9 @@ def _read(store: FlightStore, month: str) -> dict:
     }
 
 
-def _card(proposal: dict, draft: str, skills: dict[str, dict], resume: dict[int, str]) -> dict:
+def _card(
+    proposal: dict, draft: str, skills: dict[str, dict], resume: dict[int, tuple[str, str]]
+) -> dict:
     kind = proposal["kind"]
     # The quote travels beside the payload, so an edit of the payload can't change it.
     payload = dict(proposal["payload"])
@@ -93,7 +99,8 @@ def _card(proposal: dict, draft: str, skills: dict[str, dict], resume: dict[int,
         skill = _skill(payload["skill"], skills)
         card["current_level"] = None if skill is None else skill["level"]
     elif kind == "resume_change" and payload["action"] != "add":
-        card["current_item_text"] = resume.get(payload["item"])
+        now = resume.get(payload["item"], (None, None))
+        card["current_item_text"], card["current_item_section"] = now
     return card
 
 

@@ -703,6 +703,20 @@ def test_save_the_draft_and_read_it_back(personal_client):
     assert view["draft"] == "I wrote the test note."
 
 
+@pytest.mark.parametrize("action", ["accept", "edit"])
+def test_a_resume_removal_before_the_import_is_409(personal_client, action):
+    c = _keyed(personal_client)
+    removal = {"section": "Experience", "action": "remove", "item": 3, "text": ""}
+    [pid] = _propose(removal, kind="resume_change")
+    response = _decide(c, pid, action, removal if action == "edit" else None)
+    assert response.status_code == 409
+    assert response.json() == {
+        "detail": "Import your resume first (flight.py resume-import), or reject this change."
+    }
+    assert [p["id"] for p in c.get(LOG).json()["pending"]] == [pid]
+    assert _decide(c, pid, "reject").status_code == 200
+
+
 @pytest.mark.parametrize("decided", [False, True], ids=["proposed", "done"])
 def test_draft_save_is_refused_once_analysed(personal_client, decided):
     c = _keyed(personal_client)

@@ -174,7 +174,7 @@ def resume_change(action, item_id, text="New widgets"):
 
 def test_a_resume_replace_or_remove_shows_the_items_current_text(store, conn):
     stamp = "2026-12-01T00:00:00Z"
-    conn.execute("INSERT INTO fs_resume_sections (id, position, title) VALUES (1, 0, 'Experience')")
+    conn.execute("INSERT INTO fs_resume_sections (id, position, title) VALUES (1, 0, 'Projects')")
     conn.executemany(
         "INSERT INTO fs_resume_items (id, section_id, position, text, archived_at, updated_at) "
         "VALUES (?, 1, ?, ?, ?, ?)",
@@ -199,7 +199,15 @@ def test_a_resume_replace_or_remove_shows_the_items_current_text(store, conn):
         None,
         None,
     ]
-    assert "current_item_text" not in added
+    # The section the item is really in, whatever the proposal calls it ("Experience").
+    assert [p["current_item_section"] for p in changes] == [
+        "Projects",
+        "Projects",
+        None,
+        None,
+        None,
+    ]
+    assert "current_item_text" not in added and "current_item_section" not in added
 
 
 def test_the_quote_is_lifted_out_and_checked(store):

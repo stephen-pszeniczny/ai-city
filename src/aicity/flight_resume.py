@@ -4,7 +4,8 @@ Import is two steps: preview_import reads a .docx into sections (headings start 
 a Title-styled heading starts the header, the name and contact details, which is exported
 but never shown to a model; other non-empty paragraphs become items; tables are skipped;
 no headings at all gives one "Resume" section) and saves nothing; confirm_import saves it once, labels it "v1 Mon YYYY",
-and applies any resume changes the owner accepted before the resume existed.
+and applies any resume changes the owner accepted before the resume existed (flight_store
+now lets only additions be accepted that early).
 
 Changes come from accepted resume_change proposals: add (to a section, created if new),
 replace (an item by id) or remove (archives the item). A month with an applied change bumps
