@@ -61,6 +61,8 @@ export function flowLinks(scene: Scene): [number, number][] {
 
 /** The approved mockup's canvas height, in CSS pixels. */
 const MOCKUP_HEIGHT = 822;
+/** A very short window mustn't make the glow's buffers huge. */
+const MAX_BLOOM_SCALE = 2;
 
 /**
  * How much bigger than the canvas to work out the glow. The glow's blur is a fixed
@@ -69,5 +71,6 @@ const MOCKUP_HEIGHT = 822;
  * below the canvas's own size.
  */
 export function bloomScale(cssHeight: number): number {
-  return cssHeight > 0 && cssHeight < MOCKUP_HEIGHT ? MOCKUP_HEIGHT / cssHeight : 1;
+  if (!(cssHeight > 0) || cssHeight >= MOCKUP_HEIGHT) return 1;
+  return Math.min(MAX_BLOOM_SCALE, MOCKUP_HEIGHT / cssHeight);
 }

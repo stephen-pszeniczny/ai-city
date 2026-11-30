@@ -61,7 +61,7 @@ function Body({
               <Rows rows={overviewRows(overview, new Date())} />
             </>
           ) : (
-            <p className="sw-note" role="status">
+            <p className="web__panel-note" role="status">
               {overviewError ? overviewError.message : "Loading…"}
             </p>
           )}

@@ -1234,13 +1234,15 @@ def _more_bullets() -> tuple[tuple[SampleBullet, ...], ...]:
             if partner is not None and count % 2 == 0:
                 waiting.remove(partner)
                 skills.append(partner)
-            while True:
+            for _ in range(len(_PRACTICE_PROJECTS) * len(_PRACTICE_ACTIONS)):
                 project = _PRACTICE_PROJECTS[count % len(_PRACTICE_PROJECTS)]
                 action = _PRACTICE_ACTIONS[(count // len(_PRACTICE_PROJECTS)) % 6]
                 text = f"{project}: {action} {' and '.join(skills)}."
                 count += 1
                 if text not in used:
                     break
+            else:  # every wording for these skills is taken: add projects or actions
+                raise AssertionError(f"No unused sample wording left for {skills}")
             used.add(text)
             bullets.append(SampleBullet(text, tuple(skills)))
         groups.append(tuple(bullets))

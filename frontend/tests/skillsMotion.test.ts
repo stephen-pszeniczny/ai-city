@@ -105,4 +105,5 @@ test("the glow is worked out as if the screen were the mockup's height, never sm
   assert.equal(bloomScale(1200), 1);
   assert.equal(bloomScale(0), 1);
   assert.equal(bloomScale(Number.NaN), 1);
+  assert.equal(bloomScale(60), 2); // capped: a very short window keeps small buffers
 });

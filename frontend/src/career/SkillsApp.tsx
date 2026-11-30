@@ -50,12 +50,22 @@ function Skills() {
 
   // When each mode's web first opened: kept here, so expanding (which draws the web
   // afresh in the full window) carries on instead of building in again.
-  const clocks = useRef(new Map<string, { current: number | null }>());
+  const clocks = useRef<Map<string, { current: number | null }> | null>(null);
   const clockFor = (m: string) => {
+    clocks.current ??= new Map();
     let clock = clocks.current.get(m);
     if (!clock) clocks.current.set(m, (clock = { current: null }));
     return clock;
   };
+
+  // The view is drawn afresh on each switch, so keyboard focus goes back to the
+  // toggle (not lost behind the full view, nor left on the page).
+  const toggle = useRef<HTMLButtonElement>(null);
+  const switched = useRef(false);
+  useEffect(() => {
+    if (!switched.current) return;
+    toggle.current?.focus({ preventScroll: true });
+  }, [expanded]);
 
   // Escape closes the panel first, then the full view; only then is it the app's Back.
   // Capture phase, so the app sees it handled. Only while a panel shows: a pick that
@@ -66,7 +76,10 @@ function Skills() {
       if (e.key !== "Escape" || e.repeat) return;
       e.preventDefault();
       if (panelShown) setSelected(null);
-      else setExpanded(false);
+      else {
+        switched.current = true;
+        setExpanded(false);
+      }
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
@@ -96,10 +109,13 @@ function Skills() {
       <button
         type="button"
         className="web__expand"
-        aria-pressed={expanded}
+        ref={toggle}
         aria-label={expanded ? "Close full view" : "Expand the skills web"}
         title={expanded ? "Close full view (Escape)" : "Expand"}
-        onClick={() => setExpanded((on) => !on)}
+        onClick={() => {
+          switched.current = true;
+          setExpanded((on) => !on);
+        }}
       >
         {expanded ? "⤡" : "⤢"}
       </button>
@@ -132,6 +148,15 @@ function Skills() {
 }
 
 function FullView({ children }: { children: ReactNode }) {
+  // A modal view: the app behind it can't be reached by keyboard or pointer while open.
+  useEffect(() => {
+    const app = document.getElementById("root");
+    if (!app) return;
+    app.inert = true;
+    return () => {
+      app.inert = false;
+    };
+  }, []);
   return createPortal(
     <div className="web-full" role="dialog" aria-modal="true" aria-label="Skills web, full view">
       {children}

@@ -360,6 +360,12 @@
   color: #aab3c5;
 }
 
+.web__panel-note {
+  margin: 4px 0 0;
+  font-size: 11.5px;
+  color: #8d97ab;
+}
+
 .web__official {
   margin: 10px 0 0;
   font-size: 10.5px;
