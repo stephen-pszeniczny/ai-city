@@ -126,11 +126,20 @@ class FlightStore:
 
     # --- Proposals --------------------------------------------------------------
 
-    def add_proposals(self, month: str, items: list[dict]) -> list[int]:
-        """Save already-validated proposals for a month (it becomes 'proposed')."""
+    def add_proposals(
+        self, month: str, items: list[dict], *, only_if_draft: bool = False
+    ) -> list[int]:
+        """Save already-validated proposals for a month (it becomes 'proposed').
+
+        only_if_draft refuses a month that isn't an unanalysed draft. The command line's
+        propose doesn't set it: it may add more proposals to a proposed month.
+        """
         _check_month(month)
 
         def work() -> list[int]:
+            # Checked under the write lock, like the draft lock in save_draft.
+            if only_if_draft and self.month_status(month)["status"] != "draft":
+                raise FlightConflict("This month has already been analysed.")
             self._ensure_open_month(month)
             stamp = self._stamp()
             ids = [

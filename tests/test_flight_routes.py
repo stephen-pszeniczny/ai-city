@@ -13,11 +13,12 @@ from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 
+import httpx
 import pytest
 from fastapi.routing import iter_route_contexts
 from fastapi.testclient import TestClient
 
-from aicity import config, flight_routes
+from aicity import config, flight_context, flight_routes
 from aicity.db import (
     DatabaseError,
     DbKind,
@@ -26,6 +27,7 @@ from aicity.db import (
     open_database,
     schema_version,
 )
+from aicity.flight_local import OLLAMA_URL
 from aicity.flight_store import FlightStore
 from aicity.main import create_app
 from aicity.mode import OwnerCheck
@@ -236,7 +238,9 @@ SEND = "/api/career/recommendations/{}/send"
 LOG = "/api/career/log"
 LOG_DRAFT = "/api/career/log/draft"
 DECIDE = "/api/career/log/proposals/{}"
+ANALYSE = "/api/career/log/analyse"
 KEYED_ROUTES = {
+    ("POST", ANALYSE),
     ("GET", LOG),
     ("PUT", LOG_DRAFT),
     ("POST", DECIDE.format("{proposal_id}")),
@@ -672,6 +676,7 @@ def _decide(client, pid, action, payload=None):
         ("GET", LOG, None),
         ("PUT", LOG_DRAFT, {"month": "2026-10", "text": "x"}),
         ("POST", DECIDE.format(1), {"action": "accept", "payload": None}),
+        ("POST", ANALYSE, None),
     ],
 )
 def test_log_routes_refuse_no_key_and_a_vault_key(personal_client, method, path, body):
@@ -866,3 +871,164 @@ def test_sample_log_needs_no_key(sample_client):
     response = sample_client.get(LOG)
     assert response.status_code == 200
     assert response.json()["month"] == "2026-10"
+
+
+# --- Local analysis (the model is always a fake transport) ------------------------------
+
+LOCAL_BLOCK = '[career]\nai = "local"\nlocal_model = "some-model:8b"\n'
+IN_CLAUDE_CODE = {"detail": "Analysis runs in Claude Code: type /flight-log."}
+ANALYSED = {"detail": "This month has already been analysed."}
+EMPTY = {"detail": "The write-up is empty: add it first."}
+ANSWER = [{"kind": "example", "payload": QUOTED}]
+
+
+def _fake_model(monkeypatch, content=None, *, status=200, down=False, during=None):
+    """Swap the HTTP client for one that answers itself. Returns what was built and sent."""
+    seen = {"kwargs": [], "requests": []}
+    real = httpx.Client
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["requests"].append(request)
+        if during is not None:
+            during()
+        if down:
+            raise httpx.ConnectError("refused", request=request)
+        answer = json.dumps(ANSWER) if content is None else content
+        return httpx.Response(status, json={"message": {"content": answer}})
+
+    def client(**kwargs):
+        seen["kwargs"].append(kwargs)
+        return real(transport=httpx.MockTransport(handler), **kwargs)
+
+    monkeypatch.setattr(flight_context.httpx, "Client", client)
+    return seen
+
+
+def _local_client(tmp_path, monkeypatch, draft="I wrote the test note."):
+    c = _keyed(_client(_app(tmp_path, monkeypatch, career=LOCAL_BLOCK)))
+    if draft is not None:
+        assert _put_draft(c, draft).status_code == 200
+    return c
+
+
+def _all_proposals() -> list[str]:
+    with _personal_store() as store:
+        return [r[0] for r in store.conn.execute("SELECT kind FROM fs_proposals ORDER BY id")]
+
+
+def test_analyse_saves_the_local_models_proposals(tmp_path, monkeypatch):
+    c = _local_client(tmp_path, monkeypatch)
+    seen = _fake_model(monkeypatch)
+    response = c.post(ANALYSE)
+    assert response.status_code == 200
+    view = response.json()
+    assert (view["month"], view["status"], view["ai"]) == ("2026-10", "proposed", "local")
+    assert [card["kind"] for card in view["pending"]] == ["example"]
+    assert view["pending"][0]["quote_found"] is True
+    assert seen["kwargs"] == [{"trust_env": False}]
+    [request] = seen["requests"]
+    assert str(request.url) == OLLAMA_URL
+    body = json.loads(request.content)
+    assert body["model"] == "some-model:8b"
+    assert body["messages"][1]["content"].endswith("I wrote the test note.")
+
+
+@pytest.mark.parametrize(
+    "career",
+    [None, CAREER_BLOCK, '[career]\nai = "claude_code"\nlocal_model = "some-model:8b"\n'],
+    ids=["no-section", "default", "claude-code"],
+)
+def test_analyse_needs_local_mode(tmp_path, monkeypatch, career):
+    c = _keyed(_client(_app(tmp_path, monkeypatch, career=career)))
+    _put_draft(c, "Made-up notes.")
+    seen = _fake_model(monkeypatch)
+    response = c.post(ANALYSE)
+    assert (response.status_code, response.json()) == (409, IN_CLAUDE_CODE)
+    assert seen["requests"] == [] and _all_proposals() == []
+
+
+@pytest.mark.parametrize("content", ["not toml [", LOCAL_BLOCK], ids=["broken", "local"])
+def test_analyse_in_sample_never_runs_a_model_or_reads_settings(tmp_path, monkeypatch, content):
+    app = _app(tmp_path, monkeypatch, kind=DbKind.SAMPLE, career=content)
+
+    def never():
+        raise AssertionError("Sample mode must not read the settings")
+
+    monkeypatch.setattr(flight_routes, "load_settings", never)
+    seen = _fake_model(monkeypatch)
+    c = _client(app)
+    response = c.post(ANALYSE)
+    assert (response.status_code, response.json()) == (409, IN_CLAUDE_CODE)
+    assert c.get(LOG).json()["ai"] == "claude_code"
+    assert seen["requests"] == []
+
+
+@pytest.mark.parametrize("draft", [None, "", " \n "], ids=["none", "empty", "blank"])
+def test_analyse_refuses_an_empty_draft(tmp_path, monkeypatch, draft):
+    c = _local_client(tmp_path, monkeypatch, draft=draft)
+    seen = _fake_model(monkeypatch)
+    response = c.post(ANALYSE)
+    assert (response.status_code, response.json()) == (409, EMPTY)
+    assert seen["requests"] == []
+
+
+@pytest.mark.parametrize("month", ["2026-10", "2026-09"], ids=["last-month", "older-review"])
+def test_analyse_refuses_a_month_under_review(tmp_path, monkeypatch, month):
+    c = _local_client(tmp_path, monkeypatch)
+    _propose(QUOTED, month=month)
+    seen = _fake_model(monkeypatch)
+    response = c.post(ANALYSE)
+    assert (response.status_code, response.json()) == (409, ANALYSED)
+    assert seen["requests"] == [] and _all_proposals() == ["example"]
+
+
+def test_analyse_refuses_a_done_month(tmp_path, monkeypatch):
+    c = _local_client(tmp_path, monkeypatch)
+    [pid] = _propose(QUOTED)
+    assert _decide(c, pid, "reject").status_code == 200
+    seen = _fake_model(monkeypatch)
+    response = c.post(ANALYSE)
+    assert (response.status_code, response.json()) == (409, ANALYSED)
+    assert seen["requests"] == []
+
+
+UNUSABLE = "The local model's answer couldn't be used. Nothing was saved."
+
+
+@pytest.mark.parametrize(
+    ("fault", "message"),
+    [
+        ({"content": "not json"}, UNUSABLE),
+        ({"content": "[]"}, UNUSABLE),
+        ({"down": True}, "Start Ollama first."),
+        ({"status": 404}, "Ollama answered 404; is the model downloaded?"),
+    ],
+    ids=["bad-reply", "no-proposals", "down", "no-model"],
+)
+def test_a_model_failure_is_502_and_saves_nothing(tmp_path, monkeypatch, fault, message):
+    c = _local_client(tmp_path, monkeypatch)
+    _fake_model(monkeypatch, **fault)
+    response = c.post(ANALYSE)
+    assert (response.status_code, response.json()) == (502, {"detail": message})
+    assert _all_proposals() == []
+    assert c.get(LOG).json()["status"] == "draft"
+
+
+def test_proposals_arriving_during_the_model_run_are_409_and_nothing_more_is_saved(
+    tmp_path, monkeypatch
+):
+    c = _local_client(tmp_path, monkeypatch)
+    # The command line saves a bullet while the model is still thinking.
+    bullet = {"text": "Made-up bullet", "skills": [], "competencies": []}
+    _fake_model(monkeypatch, during=lambda: _propose(bullet, kind="bullet"))
+    response = c.post(ANALYSE)
+    assert (response.status_code, response.json()) == (409, ANALYSED)
+    assert _all_proposals() == ["bullet"]
+
+
+@pytest.mark.parametrize(("career", "ai"), [(CAREER_BLOCK, "claude_code"), (LOCAL_BLOCK, "local")])
+def test_every_log_view_says_which_ai_analyses(tmp_path, monkeypatch, career, ai):
+    c = _keyed(_client(_app(tmp_path, monkeypatch, career=career)))
+    assert c.get(LOG).json()["ai"] == ai
+    [pid] = _propose(QUOTED)
+    assert _decide(c, pid, "reject").json()["ai"] == ai

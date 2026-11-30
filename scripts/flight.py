@@ -39,19 +39,16 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 # The app code lives in src/; add it to the path before importing from it.
 sys.path.insert(0, str(REPO_ROOT / "src"))
 
-import httpx
-
-from aicity.competencies import CATEGORIES, COMPETENCIES, LIMITS
+from aicity.competencies import LIMITS
 from aicity.db import DbKind, db_path, open_database
 from aicity.experience import progress
-from aicity.flight_local import analyse_local
+from aicity.flight_context import context_text, run_local
 from aicity.flight_proposals import validate_proposals
 from aicity.flight_resume import (
     confirm_import,
     export_docx,
     preview_import,
     resume_imported,
-    resume_sections,
 )
 from aicity.flight_store import (
     FlightConflict,
@@ -141,30 +138,7 @@ def _status(store: FlightStore, args, stdin, stdout) -> None:
 
 
 def _context(store: FlightStore, args, stdin, stdout) -> None:
-    print(_context_text(store), file=stdout)
-
-
-def _context_text(store: FlightStore) -> str:
-    lines = ["SKILLS"]
-    lines += [
-        f"- {s['name']} (category {s['category']}, level {s['level']})" for s in store.skills()
-    ]
-    examples = store.examples()
-    ready = {e["competency_id"] for e in examples if e["status"] == "ready"}
-    started = {e["competency_id"] for e in examples}
-    lines.append("COMPETENCIES")
-    for c in COMPETENCIES:
-        mark = "ready" if c.id in ready else "draft" if c.id in started else "empty"
-        lines.append(f"[{mark}] {c.id} {CATEGORIES[c.category]}: {c.name}")
-    lines.append("OPEN RECOMMENDATIONS")
-    lines += [
-        f"- {r['skill']}: {r['title']}" for r in store.recommendations() if r["status"] == "open"
-    ]
-    lines.append("RESUME (section, then item id: text; the name and contact details are left out)")
-    for s in resume_sections(store.conn, include_header=False):
-        lines.append(f"## {s['title']}")
-        lines += [f"{item['id']}: {item['text']}" for item in s["items"]]
-    return "\n".join(lines)
+    print(context_text(store), file=stdout)
 
 
 def _examples(store: FlightStore, args, stdin, stdout) -> None:
@@ -210,13 +184,8 @@ def _analyse(store: FlightStore, args, stdin, stdout) -> None:
         raise _Stop(
             'The local model is used only when [career] ai = "local"; otherwise run /flight-log in Claude Code.'
         )
-    # trust_env=False: a proxy setting must never carry the month's notes past this Mac.
-    with httpx.Client(trust_env=False) as client:
-        items = analyse_local(
-            store.draft(args.month), _context_text(store), career.local_model, client
-        )
-    store.add_proposals(args.month, items)
-    _print_counts(items, stdout)
+    ids = set(run_local(store, args.month, career.local_model))
+    _print_counts([p for p in store.pending(args.month) if p["id"] in ids], stdout)
 
 
 def _resume_import(store: FlightStore, args, stdin, stdout) -> None:

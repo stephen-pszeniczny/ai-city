@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from aicity import config
+from aicity import config, flight_context
 from aicity.db import DbKind, db_path, open_database
 from aicity.flight_store import FlightStore
 from aicity.tasks import TaskStore
@@ -258,7 +258,7 @@ def test_analyse_with_the_local_model(personal, monkeypatch):
         calls.append((draft, model, "COMPETENCIES" in context))
         return [EXAMPLE]
 
-    monkeypatch.setattr(flight, "analyse_local", fake)
+    monkeypatch.setattr(flight_context, "analyse_local", fake)
     code, out, _ = run(["analyse", "2026-11"])
     assert code == 0 and "example: 1" in out
     assert calls == [("Did a load review.", "some-model:8b", True)]
@@ -546,14 +546,14 @@ def test_the_local_model_client_ignores_proxy_settings(personal, monkeypatch):
     settings_with(personal, '\n[career]\nai = "local"\nlocal_model = "some-model:8b"\n')
     run(["save-draft", "2026-11"], "Did a load review.")
     built = []
-    real = flight.httpx.Client
+    real = flight_context.httpx.Client
 
     def client(*args, **kwargs):
         built.append(kwargs)
         return real(*args, **kwargs)
 
-    monkeypatch.setattr(flight.httpx, "Client", client)
-    monkeypatch.setattr(flight, "analyse_local", lambda *a: [EXAMPLE])
+    monkeypatch.setattr(flight_context.httpx, "Client", client)
+    monkeypatch.setattr(flight_context, "analyse_local", lambda *a: [EXAMPLE])
     assert run(["analyse", "2026-11"])[0] == 0
     assert built == [{"trust_env": False}]
 
