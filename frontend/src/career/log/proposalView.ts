@@ -20,7 +20,7 @@ export interface ProposalWords {
 export function proposalView(p: LogProposal): ProposalWords {
   switch (p.kind) {
     case "bullet":
-      return words("Bullet", p.payload.text, p.payload.skills);
+      return words("Bullet", p.payload.text, [...p.payload.skills, ...p.payload.competencies]);
     case "example": {
       const { competency, situation, action, outcome } = p.payload;
       return words(
@@ -35,10 +35,11 @@ export function proposalView(p: LogProposal): ProposalWords {
       );
     }
     case "new_skill": {
-      const { name, level, category, competencies } = p.payload;
+      const { name, level, category, competencies, related } = p.payload;
       return words("New skill", `${name} · level ${level}`, [
         CATEGORY_SHORT[category as Category],
         ...competencies,
+        ...related.map((other) => `Links: ${other}`),
       ]);
     }
     case "level_change": {
@@ -48,11 +49,13 @@ export function proposalView(p: LogProposal): ProposalWords {
       return words("Level change", `${skill} ${from}→ ${to}`, [], why);
     }
     case "recommendation": {
-      const { kind, title, free, price, hours, provider } = p.payload;
+      const { kind, title, free, price, hours, provider, skill, url } = p.payload;
       return words(kind === "course" ? "Course" : "Task", title, [
         free ? "Free" : price || "Paid",
         hours === undefined ? "" : `${hours} h`,
         provider,
+        `For ${skill}`,
+        url === null ? "" : linkHost(url),
       ]);
     }
     case "resume_change": {
@@ -64,6 +67,15 @@ export function proposalView(p: LogProposal): ProposalWords {
         ? words("Resume change", what, [], [now])
         : words("Resume change", text, [what], [now, { label: "New", text }]);
     }
+  }
+}
+
+/** Just the site a link goes to: no scheme, sign-in part, port or path. */
+function linkHost(url: string): string {
+  try {
+    return new URL(url).hostname || "Has a link";
+  } catch {
+    return "Has a link";
   }
 }
 

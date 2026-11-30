@@ -77,9 +77,18 @@ test("a bullet's card is its text", () => {
   });
 });
 
-test("a bullet shows the skills it will be linked to", () => {
-  const payload = { ...bullet.payload, skills: ["Origami", "Sketching"] };
-  assert.deepEqual(proposalView({ ...bullet, payload }).chips, ["Origami", "Sketching"]);
+test("a bullet shows the skills and competencies it will be linked to", () => {
+  const payload = {
+    ...bullet.payload,
+    skills: ["Origami", "Sketching"],
+    competencies: ["1.5", "2.2"],
+  };
+  assert.deepEqual(proposalView({ ...bullet, payload }).chips, [
+    "Origami",
+    "Sketching",
+    "1.5",
+    "2.2",
+  ]);
 });
 
 test("an example's card names the competency and shows all three parts", () => {
@@ -99,11 +108,17 @@ test("a new skill's card has its name, level, category and competencies", () => 
   assert.deepEqual(proposalView(newSkill), {
     kind: "New skill",
     headline: "Origami · level 2",
-    chips: ["Technical competence", "1.4"],
+    chips: ["Technical competence", "1.4", "Links: Folding"],
     details: [],
   });
-  const payload = { ...newSkill.payload, category: 7, competencies: [] };
+  const payload = { ...newSkill.payload, category: 7, competencies: [], related: [] };
   assert.deepEqual(proposalView({ ...newSkill, payload }).chips, ["Continuing learning"]);
+  const two = { ...payload, related: ["Folding", "Paper craft"] };
+  assert.deepEqual(proposalView({ ...newSkill, payload: two }).chips, [
+    "Continuing learning",
+    "Links: Folding",
+    "Links: Paper craft",
+  ]);
 });
 
 test("a level change shows from and to, or only to for a skill with no level now", () => {
@@ -118,19 +133,19 @@ test("a level change shows from and to, or only to for a skill with no level now
   assert.equal(proposalView({ ...levelChange, current_level: null }).headline, "Origami → 3");
 });
 
-test("a recommendation is a Course or a Task, with price, hours and provider chips", () => {
+test("a recommendation is a Course or a Task, with chips for what it adds", () => {
   assert.deepEqual(proposalView(course), {
     kind: "Course",
     headline: "Paper folding basics",
-    chips: ["Free", "6 h", "Example School"],
+    chips: ["Free", "6 h", "Example School", "For Origami", "example.com"],
     details: [],
   });
-  const paid = { ...course.payload, free: false, price: "$20", provider: "" };
+  const paid = { ...course.payload, free: false, price: "$20", provider: "", url: null };
   delete paid.hours;
   assert.deepEqual(proposalView({ ...course, payload: { ...paid, kind: "task" } }), {
     kind: "Task",
     headline: "Paper folding basics",
-    chips: ["$20"],
+    chips: ["$20", "For Origami"],
     details: [],
   });
 });
@@ -138,6 +153,19 @@ test("a recommendation is a Course or a Task, with price, hours and provider chi
 test("a paid recommendation with no price given says Paid, never nothing", () => {
   const payload = { ...course.payload, free: false };
   assert.equal(proposalView({ ...course, payload }).chips[0], "Paid");
+});
+
+test("a recommendation's link shows as its host name only", () => {
+  const linkChip = (url: string) =>
+    proposalView({ ...course, payload: { ...course.payload, url } }).chips.at(-1);
+  assert.equal(linkChip("https://learn.example.org/a/b?c=d#e"), "learn.example.org");
+  assert.equal(linkChip("https://www.example.com:8443/x"), "www.example.com");
+  // What comes before an @ isn't the site.
+  assert.equal(linkChip("https://example.com@other.example/x"), "other.example");
+  // A look-alike letter (a Cyrillic "а") shows in its encoded form.
+  assert.match(linkChip("https://ex\u0430mple.com/") ?? "", /^xn--/);
+  assert.equal(linkChip("https://"), "Has a link");
+  assert.equal(linkChip("https://bad host/"), "Has a link");
 });
 
 test("a resume addition leads with the text", () => {
