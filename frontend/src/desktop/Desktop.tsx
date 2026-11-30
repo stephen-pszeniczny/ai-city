@@ -6,6 +6,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 
 import type { BuildingId } from "../api";
+import { SkillsApp } from "../career/SkillsApp";
 import { CheckinPanel } from "../plan/CheckinPanel";
 import { GroceryPanel } from "../plan/GroceryPanel";
 import { LogPanel } from "../jobs/LogPanel";
@@ -17,6 +18,7 @@ import { SideWorkPanel } from "../vault/SideWorkPanel";
 import { StatementsPanel } from "../vault/StatementsPanel";
 import { useSampleReminder } from "../todo/useMode";
 import { GlassButton } from "../ui/Kit";
+import { useReducedMotion } from "../ui/useReducedMotion";
 import { appsFor, type App } from "./apps";
 import { OpenAppContext } from "./DesktopContext";
 import { appExists } from "./openApp";
@@ -54,6 +56,8 @@ export function Desktop({ id, name }: { id: BuildingId; name: string }) {
   const reduceMotion = useReducedMotion();
   const theme = deskTheme(id);
   const layout = appListLayout(apps.length);
+  // The skills web fills the whole pane, edge to edge.
+  const skillsWeb = id === "career" && openApp === "skills";
   const paneRef = useRef<HTMLDivElement>(null);
 
   // Keyboard and screen-reader focus moves into the open app.
@@ -123,13 +127,17 @@ export function Desktop({ id, name }: { id: BuildingId; name: string }) {
               <OpenAppContext.Provider value={openById}>
                 <div
                   key={openApp}
-                  className={`window__pane window__pane--${switchMode(reduceMotion)}`}
+                  className={`window__pane window__pane--${switchMode(reduceMotion)}${
+                    skillsWeb ? " window__pane--full" : ""
+                  }`}
                   role="region"
                   aria-label={windowTitle(openApp, apps)}
                   ref={paneRef}
                   tabIndex={-1}
                 >
-                  {openApp === "todo" ? (
+                  {skillsWeb ? (
+                    <SkillsApp />
+                  ) : openApp === "todo" ? (
                     <TodoPanel />
                   ) : openApp === "plan" ? (
                     <PlanPanel />
@@ -145,9 +153,8 @@ export function Desktop({ id, name }: { id: BuildingId; name: string }) {
                     <StatementsPanel />
                   ) : openApp === "platforms" ? (
                     <PlatformsPanel />
-                  ) : // Opportunity Office's. Flight School also has a "log" app: before it is
-                  // made ready, this needs a building check or Flight School's needs a new id.
-                  openApp === "log" ? (
+                  ) : // Flight School has a "log" app too; only Opportunity Office's opens this.
+                  id === "jobs" && openApp === "log" ? (
                     <LogPanel />
                   ) : (
                     <UnderConstruction name={name} />
@@ -169,20 +176,6 @@ export function Desktop({ id, name }: { id: BuildingId; name: string }) {
       </section>
     </div>
   );
-}
-
-/** True when the Mac asks for less motion (switching apps is then instant). */
-function useReducedMotion(): boolean {
-  const query = "(prefers-reduced-motion: reduce)";
-  const [reduce, setReduce] = useState(() => window.matchMedia?.(query).matches ?? false);
-  useEffect(() => {
-    const mq = window.matchMedia?.(query);
-    if (!mq) return;
-    const on = () => setReduce(mq.matches);
-    mq.addEventListener("change", on);
-    return () => mq.removeEventListener("change", on);
-  }, []);
-  return reduce;
 }
 
 function windowTitle(openApp: string, apps: App[]): string {

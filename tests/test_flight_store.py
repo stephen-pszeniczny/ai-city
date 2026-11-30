@@ -4,6 +4,8 @@ Every log, skill and example here is made up.
 """
 
 import re
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -544,3 +546,59 @@ def test_a_decision_that_loses_the_race_changes_nothing(
     expected = {"reject": "rejected", "accept": "accepted"}[first]
     row = conn.execute("SELECT status FROM fs_proposals WHERE id = ?", (pid,)).fetchone()
     assert row[0] == expected
+
+
+def test_two_overlapping_sends_make_one_todo(store, conn, tmp_path, monkeypatch):
+    # Both are held at the door of their transaction, so anything read before it is stale.
+    for pid in propose(
+        store,
+        SKILL,
+        item(
+            "recommendation",
+            skill="Design review",
+            kind="task",
+            title="Practise an imaginary review",
+            provider="",
+            url=None,
+            price="",
+            free=True,
+        ),
+    ):
+        store.decide(pid, "accept")
+    [rec_id] = [r["id"] for r in store.recommendations()]
+    barrier = threading.Barrier(2, timeout=5)
+    real = flight_store.with_transaction
+    held = threading.local()
+
+    def together(c, work, **kwargs):
+        if not getattr(held, "done", False):  # once each, not for the calls nested inside
+            held.done = True
+            barrier.wait()
+        return real(c, work, **kwargs)
+
+    monkeypatch.setattr(flight_store, "with_transaction", together)
+
+    def send() -> int | str:  # its own connection, as two requests have
+        own = open_database(tmp_path / "sample.db", DbKind.SAMPLE)
+        try:
+            tasks = TaskStore(own, stale_after_days=7, clock=lambda: NOW)
+            return FlightStore(own, tasks, clock=lambda: NOW).send_recommendation(rec_id)
+        except FlightConflict as exc:
+            return str(exc)
+        finally:
+            own.close()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        futures = [pool.submit(send) for _ in range(2)]
+        results = [f.result(timeout=15) for f in futures]  # raises a thread's own error
+    sent = [r for r in results if isinstance(r, int)]
+    refused = [r for r in results if isinstance(r, str)]
+    assert refused == ["Only an open recommendation can be sent to the to-do list."]
+    [task_id] = sent
+    rows = conn.execute(
+        "SELECT id FROM tasks WHERE title = 'Practise an imaginary review'"
+    ).fetchall()
+    assert rows == [(task_id,)]
+    assert conn.execute(
+        "SELECT status, task_id FROM fs_recommendations WHERE id = ?", (rec_id,)
+    ).fetchone() == ("sent", task_id)

@@ -273,15 +273,17 @@ class FlightStore:
     # --- Recommendations --------------------------------------------------------
 
     def send_recommendation(self, rec_id: int) -> int:
-        row = self._conn.execute(
-            "SELECT title, status FROM fs_recommendations WHERE id = ?", (rec_id,)
-        ).fetchone()
-        if row is None:
-            raise FlightNotFound("No recommendation with that id.")
-        if row[1] != "open":
-            raise FlightConflict("Only an open recommendation can be sent to the to-do list.")
+        """Make a to-do from an open recommendation, once. Returns the task's id."""
 
         def work() -> int:
+            # Read under the write lock, so two sends at once can't both find it open.
+            row = self._conn.execute(
+                "SELECT title, status FROM fs_recommendations WHERE id = ?", (rec_id,)
+            ).fetchone()
+            if row is None:
+                raise FlightNotFound("No recommendation with that id.")
+            if row[1] != "open":
+                raise FlightConflict("Only an open recommendation can be sent to the to-do list.")
             task = self._tasks.create(title=row[0], category="personal")
             self._conn.execute(
                 "UPDATE fs_recommendations SET status = 'sent', task_id = ? WHERE id = ?",

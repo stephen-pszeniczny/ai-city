@@ -3,6 +3,10 @@
     POST /api/career/unlock    Touch ID -> {"key"} (null in Sample mode)
     GET  /api/career/badge     {"text", "ready", "total"}: "Log due" or null, plus counts
     GET  /api/career/experience   {"months", "target"}: whole months toward the target
+    GET  /api/career/web          the skills web graph (flight_web.py)
+    GET  /api/career/overview     the Overview numbers, plus "experience" as above
+    POST /api/career/recommendations/{rec_id}/send
+                                  open recommendation -> a to-do: {"task_id"}
 
 Career data is sensitive (spec section 4): in Personal mode every route but unlock and
 badge needs the X-Career-Key header from unlock (403 without it). A new route goes on
@@ -15,28 +19,38 @@ Experience months come from a private start date, so they are keyed and never on
 badge; the date itself is never sent. months is null with no start date or unreadable
 settings. Sample mode uses an invented start six months back.
 
-Answers: 403 locked or Touch ID didn't confirm, 409 already waiting for Touch ID,
-503 Touch ID can't run.
+The overview's next log date uses the settings' reminder day, or the 1st in Sample mode,
+with no [career] section or with unreadable settings. The web and the overview don't
+need the settings file to be readable. Sending uses the default stale days if the file
+can't be read from disk.
+
+Answers: 403 locked or Touch ID didn't confirm, 404 no such recommendation, 409 already
+waiting for Touch ID or the recommendation isn't open, 503 Touch ID can't run, or (from
+the app's handler, when sending) a missing or invalid settings file.
 """
 
 import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
+from datetime import date
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
 
+from aicity.career_settings import CareerSettings
 from aicity.competencies import COMPETENCIES
 from aicity.db import DatabaseError, DbKind, db_path, open_database
 from aicity.experience import DEFAULT_TARGET, progress, sample_start
 from aicity.flight_reminder import log_due
-from aicity.flight_store import FlightStore
+from aicity.flight_store import FlightConflict, FlightNotFound, FlightStore
+from aicity.flight_web import overview, web_graph
 from aicity.settings import SettingsError, load_settings
 from aicity.tasks import TaskStore
 
 KEY_HEADER = "X-Career-Key"
-_SAMPLE_REMINDER_DAY = 1
-# Only changes how old tasks read, never what's saved; Sample doesn't read the settings.
-_SAMPLE_STALE_DAYS = 7
+_DEFAULT_REMINDER_DAY = 1  # Sample mode, and when [career] can't be read
+# Only changes how old tasks read, never what's saved. Used in Sample mode (which doesn't
+# read the settings) and when the settings file can't be read from disk.
+_DEFAULT_STALE_DAYS = 7
 
 
 def _require_key(request: Request) -> None:
@@ -61,18 +75,50 @@ def _kind(request: Request) -> DbKind:
 
 
 @contextmanager
-def _open(request: Request) -> Iterator[FlightStore]:
-    clock = request.app.state.clock
+def _database(request: Request) -> Iterator[sqlite3.Connection]:
+    """This request's database, for reads that need no settings."""
     kind = _kind(request)
-    stale_days = (
-        _SAMPLE_STALE_DAYS if kind == DbKind.SAMPLE else load_settings().tasks.stale_after_days
-    )
     conn = open_database(db_path(kind), kind)
     try:
-        tasks = TaskStore(conn, stale_after_days=stale_days, clock=clock)
-        yield FlightStore(conn, tasks, clock=clock)
+        yield conn
     finally:
         conn.close()
+
+
+def _career_settings() -> CareerSettings | None:
+    """[career], or None when there's none or the settings can't be read. Personal only."""
+    try:
+        return load_settings().career
+    except (SettingsError, OSError):
+        return None
+
+
+def _experience(request: Request, today: date) -> dict[str, int | None]:
+    if _kind(request) == DbKind.SAMPLE:  # never reads the real settings' dates
+        return progress(sample_start(today), today, DEFAULT_TARGET, 0)
+    career = _career_settings()
+    if career is None:
+        return progress(None, today, DEFAULT_TARGET, 0)
+    return progress(
+        career.experience_start,
+        today,
+        career.experience_months,
+        career.experience_paused_months,
+    )
+
+
+@contextmanager
+def _open(request: Request) -> Iterator[FlightStore]:
+    clock = request.app.state.clock
+    stale_days = _DEFAULT_STALE_DAYS
+    if _kind(request) != DbKind.SAMPLE:
+        try:
+            stale_days = load_settings().tasks.stale_after_days
+        except OSError:  # a SettingsError still goes to the app's handler (503)
+            pass
+    with _database(request) as conn:
+        tasks = TaskStore(conn, stale_after_days=stale_days, clock=clock)
+        yield FlightStore(conn, tasks, clock=clock)
 
 
 # --- Routes ------------------------------------------------------------------------------
@@ -94,7 +140,7 @@ def badge(request: Request) -> dict[str, str | int | None]:
     nothing = {"text": None, "ready": None, "total": len(COMPETENCIES)}
     try:
         if kind == DbKind.SAMPLE:
-            reminder_day = _SAMPLE_REMINDER_DAY
+            reminder_day = _DEFAULT_REMINDER_DAY
         else:
             career = load_settings().career
             if career is None:  # no [career] in the settings: no Flight School
@@ -113,20 +159,34 @@ def badge(request: Request) -> dict[str, str | int | None]:
 def experience(request: Request) -> dict[str, int | None]:
     """Whole months of experience toward the target. Never sends the start date."""
     today = request.app.state.clock().astimezone().date()
-    if _kind(request) == DbKind.SAMPLE:  # never reads the real settings' dates
-        return progress(sample_start(today), today, DEFAULT_TARGET, 0)
-    try:
-        career = load_settings().career
-    except (SettingsError, OSError):
-        career = None
-    if career is None:
-        return progress(None, today, DEFAULT_TARGET, 0)
-    return progress(
-        career.experience_start,
-        today,
-        career.experience_months,
-        career.experience_paused_months,
-    )
+    return _experience(request, today)
+
+
+@router.get("/web")
+def web(request: Request) -> dict:
+    with _database(request) as conn:
+        return web_graph(conn)
+
+
+@router.get("/overview")
+def career_overview(request: Request) -> dict:
+    today = request.app.state.clock().astimezone().date()
+    career = None if _kind(request) == DbKind.SAMPLE else _career_settings()
+    reminder_day = _DEFAULT_REMINDER_DAY if career is None else career.reminder_day
+    with _database(request) as conn:
+        numbers = overview(conn, today, reminder_day)
+    return numbers | {"experience": _experience(request, today)}
+
+
+@router.post("/recommendations/{rec_id}/send")
+def send_recommendation(rec_id: int, request: Request) -> dict[str, int]:
+    with _open(request) as store:
+        try:
+            return {"task_id": store.send_recommendation(rec_id)}
+        except FlightNotFound as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from None
+        except FlightConflict as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from None
 
 
 def register(app: FastAPI) -> None:

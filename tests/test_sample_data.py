@@ -19,12 +19,14 @@ from aicity import config
 from aicity.db import DatabaseError, DbKind, db_path, open_database
 from aicity.flight_reminder import log_due
 from aicity.flight_store import FlightStore
+from aicity.flight_web import web_graph
 from aicity.sample_data import (
     SAMPLE_TASKS,
     last_seeded_payday,
     reset_sample_database,
     seed,
     seed_flight,
+    seed_flight_evidence,
     seed_sample_database,
 )
 from aicity.tasks import TaskStore
@@ -535,7 +537,10 @@ def test_sample_flight_school_is_dense_enough_for_the_web():
         assert Counter(e["status"] for e in examples) == {"ready": 12, "draft": 4}
         assert len({e["competency_id"] for e in examples}) == 16
         assert count(conn, "fs_months WHERE status = 'done'") == 6
-        per_month = conn.execute("SELECT count(*) FROM fs_bullets GROUP BY month").fetchall()
+        # The engine's own bullets only: seed_flight_evidence's extras have no proposal.
+        per_month = conn.execute(
+            "SELECT count(*) FROM fs_bullets WHERE proposal_id IS NOT NULL GROUP BY month"
+        ).fetchall()
         assert len(per_month) == 6 and all(3 <= n <= 6 for (n,) in per_month)
         recs = store.recommendations()
         assert 6 <= len(recs) <= 10
@@ -718,7 +723,9 @@ def test_sample_flight_school_uses_only_invented_text():
     with sample_conn() as conn:
         store = flight_store(conn)
         assert {s["name"] for s in store.skills()} == {s.name for m in months for s in m.skills}
-        bullets = {r[0] for r in conn.execute("SELECT text FROM fs_bullets")}
+        # The engine's own bullets only: the extras (no proposal) have their own test.
+        engine = "SELECT text FROM fs_bullets WHERE proposal_id IS NOT NULL"
+        bullets = {r[0] for r in conn.execute(engine)}
         assert bullets == {b.text for m in months for b in m.bullets}
         saved = {(e["situation"], e["action"], e["outcome"]) for e in store.examples()}
         assert saved == {(e.situation, e.action, e.outcome) for m in months for e in m.examples}
@@ -730,3 +737,102 @@ def test_sample_flight_school_uses_only_invented_text():
         assert all(r["url"] is None or r["url"].startswith("https://example.com/") for r in recs)
         evidence = {r[0] for r in conn.execute("SELECT evidence FROM fs_level_events")} - {""}
         assert evidence == {c.evidence for m in months for c in m.changes}
+
+
+# --- The extra evidence behind the skills web ---------------------------------------------
+
+EXTRAS = "fs_bullets WHERE proposal_id IS NULL"
+
+
+def extra_bullets(conn) -> list[tuple]:
+    return conn.execute(f"SELECT month, text, links_json FROM {EXTRAS} ORDER BY id").fetchall()
+
+
+def test_sample_web_is_dense():
+    seed_sample_database(clock=lambda: NOW)
+    with sample_conn() as conn:
+        g = web_graph(conn)
+        bullets = conn.execute("SELECT month, links_json FROM fs_bullets").fetchall()
+    evidence = [n for n in g["nodes"] if n["kind"] == "evidence"]
+    assert len(evidence) >= 150
+    assert all(n["evidence"] >= 2 for n in g["nodes"] if n["kind"] == "skill")
+    assert sum(n["fresh"] for n in evidence) >= 10
+    assert 60 <= len(bullets) <= 75
+    # Counted from the bullets alone: examples and recommendations don't make up a skill's two.
+    named = [json.loads(links)["skills"] for _, links in bullets]
+    assert all(1 <= len(set(skills)) == len(skills) <= 3 for skills in named)
+    per_skill = Counter(skill for skills in named for skill in skills)
+    assert sum(per_skill.values()) >= 130
+    assert len(per_skill) == 27 and min(per_skill.values()) >= 2
+    assert Counter(month for month, _ in bullets)[g["latest_month"]] >= 10
+    assert sum(e["evidence"] == "bullet" for e in evidence) == sum(per_skill.values())
+
+
+def test_extra_bullets_only_name_skills_and_competencies_that_exist_by_then():
+    from aicity.competencies import COMPETENCIES
+    from aicity.sample_data import SAMPLE_FLIGHT_MONTHS
+
+    seed_sample_database(clock=lambda: NOW)
+    with sample_conn() as conn:
+        months = [m for (m,) in conn.execute("SELECT month FROM fs_months ORDER BY month")]
+        extras = extra_bullets(conn)
+    first = {s.name: i for i, m in enumerate(SAMPLE_FLIGHT_MONTHS) for s in m.skills}
+    assert extras
+    for month, _, links_json in extras:
+        links = json.loads(links_json)
+        assert all(first[name] <= months.index(month) for name in links["skills"])
+        assert set(links["competencies"]) <= {c.id for c in COMPETENCIES}
+
+
+def test_an_older_sample_database_gets_the_extra_evidence_once():
+    from aicity.sample_data import FLIGHT_EVIDENCE_SEEDED_KEY
+
+    with sample_conn() as conn:
+        seed(conn, NOW)
+        assert seed_flight(conn, NOW) is True  # Flight School as before the extras
+        assert count(conn, EXTRAS) == 0
+        months = conn.execute("SELECT * FROM fs_months ORDER BY month").fetchall()
+        before = flight_counts(conn)
+    later = NOW + timedelta(days=70)  # the extras go in the months already there
+    seed_sample_database(clock=lambda: later)
+    with sample_conn() as conn:
+        extras = extra_bullets(conn)
+        assert extras
+        assert {m for m, _, _ in extras} == {m[0] for m in months}
+        assert conn.execute("SELECT * FROM fs_months ORDER BY month").fetchall() == months
+        after = flight_counts(conn)
+        # fs_bullets (third) is the only table that changes.
+        assert after == [*before[:2], before[2] + len(extras), *before[3:]]
+        assert count(conn, f"meta WHERE key = '{FLIGHT_EVIDENCE_SEEDED_KEY}'") == 1
+        assert seed_flight_evidence(conn, later) is False
+    seed_sample_database(clock=lambda: later)
+    with sample_conn() as conn:
+        assert flight_counts(conn) == after
+
+
+def test_no_extra_evidence_without_the_made_up_months():
+    with sample_conn() as conn:
+        flight_store(conn).save_draft("2026-10", "A practice note")
+        before = flight_counts(conn)
+        assert seed_flight_evidence(conn, NOW) is False
+        assert flight_counts(conn) == before
+
+
+def test_seed_flight_evidence_refuses_the_personal_database():
+    with sample_conn(DbKind.PERSONAL) as conn:
+        with pytest.raises(DatabaseError):
+            seed_flight_evidence(conn, NOW)
+        assert flight_counts(conn) == [0] * 11
+
+
+def test_extra_bullets_use_only_invented_text():
+    from aicity.sample_data import SAMPLE_FLIGHT_EXTRA_BULLETS, SAMPLE_FLIGHT_MONTHS
+
+    seed_sample_database(clock=lambda: NOW)
+    with sample_conn() as conn:
+        saved = [text for _, text, _ in extra_bullets(conn)]
+    listed = [b.text for month in SAMPLE_FLIGHT_EXTRA_BULLETS for b in month]
+    assert listed and sorted(saved) == sorted(listed)
+    originals = {b.text for m in SAMPLE_FLIGHT_MONTHS for b in m.bullets}
+    assert len(set(listed)) == len(listed) and not set(listed) & originals
+    assert all(1 <= len(text) <= 300 for text in listed)

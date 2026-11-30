@@ -13,6 +13,7 @@ fresh database in tests stays empty.
 """
 
 import hashlib
+import json
 import sqlite3
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
@@ -176,6 +177,7 @@ def seed_sample_database(clock: Callable[[], datetime] = utc_now) -> bool:
         seed_grocery(conn, now)
         seed_jobs(conn, now)
         seed_flight(conn, now)
+        seed_flight_evidence(conn, now)
         seed_xp(conn, now)  # last: it marks the levels all the data above adds up to
         return seeded
     finally:
@@ -923,6 +925,292 @@ def _months_before(day: date, count: int) -> date:
     """The first day of the month `count` months before day's month."""
     year, month = divmod(day.year * 12 + day.month - 1 - count, 12)
     return date(year, month + 1, 1)
+
+
+FLIGHT_EVIDENCE_SEEDED_KEY = "sample_flight_evidence_seeded"
+# More made-up bullets, so the skills web looks like a year of use. One group for each
+# of SAMPLE_FLIGHT_MONTHS, naming only skills that exist by that month.
+SAMPLE_FLIGHT_EXTRA_BULLETS: tuple[tuple[SampleBullet, ...], ...] = (
+    (
+        SampleBullet(
+            "Plotted a week of backyard temperatures and noted the daily swing.",
+            ("Data analysis", "Python"),
+            ("1.5",),
+        ),
+        SampleBullet(
+            "Worked out the average and spread of my commute times by bike.",
+            ("Statistics", "Time management"),
+        ),
+        SampleBullet(
+            "Checked the repair stand's clamp sizes against a parts drawing.",
+            ("CAD", "Quality review"),
+            ("1.10",),
+        ),
+        SampleBullet(
+            "Read the general safety notes before using the workshop drill press.",
+            ("Safety", "Courses"),
+            ("1.6",),
+        ),
+        SampleBullet(
+            "Sent a made-up client a plain summary of the stand options.",
+            ("Client communication", "Technical writing"),
+            ("2.2",),
+        ),
+        SampleBullet(
+            "Worked through a practice case about owning up to a mistake.",
+            ("Ethics", "Self-review"),
+            ("5.4",),
+        ),
+    ),
+    (
+        SampleBullet(
+            "Scripted a unit converter and checked it against hand calculations.",
+            ("Python", "MATLAB"),
+            ("1.5",),
+        ),
+        SampleBullet(
+            "Practised grading two made-up answers and explained each score.",
+            ("AI model evaluation", "Rubric writing"),
+        ),
+        SampleBullet(
+            "Gave a five-minute practice talk about the cooling model.",
+            ("Presenting", "Thermodynamics"),
+            ("2.1",),
+        ),
+        SampleBullet(
+            "Timed water draining from a bucket and compared it with theory.",
+            ("Fluid mechanics", "MATLAB"),
+            ("1.4",),
+        ),
+        SampleBullet(
+            "Sketched a bracket for a shelf and dimensioned it fully.",
+            ("Mechanical design", "CAD"),
+            ("1.10",),
+        ),
+        SampleBullet(
+            "Looked up which public guidance covers a simple handrail.",
+            ("Codes & standards", "Safety"),
+            ("1.1",),
+        ),
+        SampleBullet(
+            "Blocked out two evenings a week for the refresher course.",
+            ("Time management", "Courses", "Scheduling"),
+            ("7.1",),
+        ),
+    ),
+    (
+        SampleBullet(
+            "Priced three fastener options and picked one for the rain barrel stand.",
+            ("Cost estimating", "Mechanical design"),
+            ("3.4",),
+        ),
+        SampleBullet(
+            "Noted tipping and splinter hazards for the stand and a fix for each.",
+            ("Risk assessment", "Mechanical design"),
+            ("1.3",),
+        ),
+        SampleBullet(
+            "Suggested a design that comes apart so boards can be reused.",
+            ("Sustainability", "CAD"),
+            ("6.5",),
+        ),
+        SampleBullet(
+            "Explained my cost sheet to a volunteer who asked about the totals.",
+            ("Client communication", "Cost estimating"),
+            ("2.1",),
+        ),
+        SampleBullet(
+            "Wrote down when I should ask someone qualified instead of guessing.",
+            ("Ethics", "Safety"),
+            ("5.2",),
+        ),
+        SampleBullet(
+            "Tagged confusing replies from a toy assistant and grouped the causes.",
+            ("AI model evaluation", "Agent testing"),
+        ),
+        SampleBullet(
+            "Reworked a rubric after two practice graders disagreed.",
+            ("Rubric writing", "Quality review"),
+        ),
+        SampleBullet(
+            "Kept a shared task list so two helpers knew what came next.",
+            ("Teamwork", "Scheduling"),
+            ("4.1",),
+        ),
+    ),
+    (
+        SampleBullet(
+            "Walked a new volunteer through the workshop safety checklist.",
+            ("Mentoring", "Safety"),
+            ("2.1",),
+        ),
+        SampleBullet(
+            "Fitted a trend line to rain gauge readings and described its limits.",
+            ("Statistics", "Data analysis"),
+            ("1.5",),
+        ),
+        SampleBullet(
+            "Estimated heat loss from a cold frame and compared two covers.",
+            ("Thermodynamics", "Sustainability"),
+            ("1.4",),
+        ),
+        SampleBullet(
+            "Asked a second person to look over the cut list before the build.",
+            ("Quality review", "Teamwork"),
+            ("1.9",),
+        ),
+        SampleBullet(
+            "Listed what a loose joint on the stand could lead to and ranked it.",
+            ("Risk assessment", "Self-review"),
+            ("1.3",),
+        ),
+        SampleBullet(
+            "Wrote setup steps for the weather station tool.",
+            ("Technical writing", "Python"),
+            ("2.2",),
+        ),
+        SampleBullet(
+            "Showed another volunteer how to keep a tidy time log.",
+            ("Mentoring", "Time management"),
+        ),
+        SampleBullet(
+            "Reviewed a practice scenario about being asked to skip a check.",
+            ("Ethics", "Quality review"),
+            ("5.1",),
+        ),
+    ),
+    (
+        SampleBullet(
+            "Sized a garden hose run and checked the flow with a timed bucket.",
+            ("Fluid mechanics", "Data analysis"),
+            ("1.5",),
+        ),
+        SampleBullet(
+            "Drew the garden bed corners in CAD and printed a build sheet.",
+            ("CAD", "Technical writing"),
+            ("1.10",),
+        ),
+        SampleBullet(
+            "Agreed changes to the bed layout with a pretend client by message.",
+            ("Client communication", "Scheduling"),
+            ("2.2",),
+        ),
+        SampleBullet(
+            "Paired two newer volunteers and checked in as they worked.",
+            ("Mentoring", "Teamwork"),
+            ("4.1",),
+        ),
+        SampleBullet(
+            "Added a rain and heat backup plan for the build morning.",
+            ("Risk assessment", "Scheduling"),
+            ("1.3",),
+        ),
+        SampleBullet(
+            "Chose a longer-lasting liner after comparing waste from two options.",
+            ("Sustainability", "Cost estimating"),
+            ("6.5",),
+        ),
+        SampleBullet(
+            "Showed the build plan to the group and answered their questions.",
+            ("Presenting", "Client communication"),
+            ("2.1",),
+        ),
+        SampleBullet(
+            "Graded a toy assistant's planning replies against my rubric.",
+            ("AI model evaluation", "Rubric writing"),
+        ),
+    ),
+    (
+        SampleBullet(
+            "Added input checks to the weather station tool and tested bad files.",
+            ("Python", "Agent testing"),
+            ("1.5",),
+        ),
+        SampleBullet(
+            "Compared two sensor logs and tested whether the gap was just noise.",
+            ("Statistics", "Data analysis", "MATLAB"),
+            ("1.5",),
+        ),
+        SampleBullet(
+            "Revised the cooling model to include losses from the open top.",
+            ("Thermodynamics", "MATLAB"),
+            ("1.4",),
+        ),
+        SampleBullet(
+            "Modelled drain time for a rain barrel with two outlet sizes.",
+            ("Fluid mechanics", "Mechanical design"),
+            ("1.4",),
+        ),
+        SampleBullet(
+            "Marked which parts of a practice deck I would need a professional for.",
+            ("Codes & standards", "Ethics"),
+            ("5.2",),
+        ),
+        SampleBullet(
+            "Asked for feedback on my show-and-tell and noted two changes.",
+            ("Presenting", "Self-review"),
+            ("3.5",),
+        ),
+        SampleBullet(
+            "Helped a volunteer plan their first small project.", ("Mentoring", "Scheduling")
+        ),
+        SampleBullet(
+            "Planned next month's study around the two weakest topics.",
+            ("Courses", "Time management", "Self-review"),
+            ("7.3",),
+        ),
+        SampleBullet(
+            "Updated the garden bed estimate with real offcut waste.",
+            ("Cost estimating", "Sustainability"),
+            ("3.4",),
+        ),
+        SampleBullet(
+            "Wrote a short note explaining a design change to the volunteers.",
+            ("Client communication", "Technical writing", "Teamwork"),
+            ("2.2",),
+        ),
+    ),
+)
+
+
+def seed_flight_evidence(conn: sqlite3.Connection, now: datetime) -> bool:
+    """The extra made-up bullets, once. Sample database only.
+
+    They go straight into the six made-up months with no proposal, so no progress check,
+    skill level or XP changes. Only once seed_flight has made those months, in this run
+    or an earlier one: Flight School data made by hand is left alone. `now` isn't used,
+    as the months are the ones already saved.
+    """
+    label = conn.execute("SELECT value FROM meta WHERE key = 'db_kind'").fetchone()
+    if label is None or label[0] != DbKind.SAMPLE.value:
+        raise DatabaseError("Sample Flight School evidence only goes into the Sample database.")
+
+    def work() -> bool:
+        keys = {r[0] for r in conn.execute("SELECT key FROM meta")}
+        if FLIGHT_EVIDENCE_SEEDED_KEY in keys or FLIGHT_SEEDED_KEY not in keys:
+            return False
+        # The six finished first are the made-up ones, oldest first: any month logged
+        # by hand was finished after them.
+        months = conn.execute(
+            "SELECT month FROM fs_months WHERE status = 'done' ORDER BY done_at, rowid LIMIT ?",
+            (len(SAMPLE_FLIGHT_EXTRA_BULLETS),),
+        ).fetchall()
+        for (month,), bullets in zip(months, SAMPLE_FLIGHT_EXTRA_BULLETS, strict=True):
+            conn.executemany(
+                "INSERT INTO fs_bullets (month, text, links_json) VALUES (?, ?, ?)",
+                [
+                    (
+                        month,
+                        b.text,
+                        json.dumps({"skills": b.skills, "competencies": b.competencies}),
+                    )
+                    for b in bullets
+                ],
+            )
+        conn.execute("INSERT INTO meta (key, value) VALUES (?, '1')", (FLIGHT_EVIDENCE_SEEDED_KEY,))
+        return True
+
+    return with_transaction(conn, work, immediate=True)
 
 
 XP_SEEDED_KEY = "sample_xp_seeded"
