@@ -58,3 +58,16 @@ export function flowLinks(scene: Scene): [number, number][] {
   }
   return out;
 }
+
+/** The approved mockup's canvas height, in CSS pixels. */
+const MOCKUP_HEIGHT = 822;
+
+/**
+ * How much bigger than the canvas to work out the glow. The glow's blur is a fixed
+ * number of pixels, so on a smaller screen it would cover more of the picture and blur
+ * the orbs together; working it out at the mockup's height keeps them sharp. Never
+ * below the canvas's own size.
+ */
+export function bloomScale(cssHeight: number): number {
+  return cssHeight > 0 && cssHeight < MOCKUP_HEIGHT ? MOCKUP_HEIGHT / cssHeight : 1;
+}

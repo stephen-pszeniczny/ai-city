@@ -16,7 +16,7 @@ import { MAX_DISTANCE, MIN_DISTANCE, fitDistance } from "./fit.ts";
 import type { Scene, SceneNode } from "./graph.ts";
 import { IDLE, dimTarget, labelOpacity, linkAlpha } from "./hover.ts";
 import { random } from "./layout.ts";
-import { SWELL_AFTER, flowLinks, pickNode, swell } from "./motion.ts";
+import { SWELL_AFTER, bloomScale, flowLinks, pickNode, swell } from "./motion.ts";
 import { LINK_FRAGMENT, LINK_VERTEX, NODE_FRAGMENT, NODE_VERTEX } from "./shaders.ts";
 
 /** The node to fly to; `nonce` changes to fly there again. */
@@ -77,6 +77,13 @@ export function WebScene(props: Props) {
     const composer = new EffectComposer(gl);
     const render = new RenderPass(stage, camera);
     const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.7, 0.45, 0.3);
+    // The composer sizes each pass in device pixels; the glow is worked out larger on a
+    // small screen (bloomScale) so the orbs stay sharp, as in the mockup.
+    const sizeBloom = bloom.setSize.bind(bloom);
+    bloom.setSize = (width: number, height: number) => {
+      const k = bloomScale(height / gl.getPixelRatio());
+      sizeBloom(Math.round(width * k), Math.round(height * k));
+    };
     const output = new OutputPass();
     composer.addPass(render);
     composer.addPass(bloom);
