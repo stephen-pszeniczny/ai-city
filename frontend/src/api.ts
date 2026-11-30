@@ -1019,7 +1019,12 @@ export type LogProposal = {
   | { kind: "new_skill"; payload: NewSkillPayload }
   | { kind: "level_change"; payload: LevelChangePayload; current_level: number | null }
   | { kind: "recommendation"; payload: RecommendationPayload }
-  | { kind: "resume_change"; payload: ResumeChangePayload }
+  | {
+      kind: "resume_change";
+      payload: ResumeChangePayload;
+      /** Replace and remove only: the item's text now; null if it isn't in the resume. */
+      current_item_text?: string | null;
+    }
 );
 
 export interface LogView {

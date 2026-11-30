@@ -168,6 +168,40 @@ def test_extra_fields_are_only_on_their_own_kind(store):
     assert set(other) == base
 
 
+def resume_change(action, item_id, text="New widgets"):
+    return item("resume_change", section="Experience", action=action, item=item_id, text=text)
+
+
+def test_a_resume_replace_or_remove_shows_the_items_current_text(store, conn):
+    stamp = "2026-12-01T00:00:00Z"
+    conn.execute("INSERT INTO fs_resume_sections (id, position, title) VALUES (1, 0, 'Experience')")
+    conn.executemany(
+        "INSERT INTO fs_resume_items (id, section_id, position, text, archived_at, updated_at) "
+        "VALUES (?, 1, ?, ?, ?, ?)",
+        [(5, 0, "Sorted made-up widgets", None, stamp), (6, 1, "Old widgets", stamp, stamp)],
+    )
+    store.add_proposals(
+        "2026-11",
+        [
+            resume_change("replace", 5),
+            resume_change("remove", 5, text=""),
+            resume_change("remove", 99),  # no such item
+            resume_change("replace", 6),  # archived: no longer current
+            resume_change("replace", 2**70),  # too big for the database to look up
+            RESUME,  # an add changes no item
+        ],
+    )
+    *changes, added = log_view(store, TODAY)["pending"]
+    assert [p["current_item_text"] for p in changes] == [
+        "Sorted made-up widgets",
+        "Sorted made-up widgets",
+        None,
+        None,
+        None,
+    ]
+    assert "current_item_text" not in added
+
+
 def test_the_quote_is_lifted_out_and_checked(store):
     store.save_draft("2026-11", "Monday I checked the\n widget.")
     store.add_proposals(

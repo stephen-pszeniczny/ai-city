@@ -4,7 +4,8 @@ Reads only. The month shown is the oldest one still being reviewed (status 'prop
 so an unfinished review stays reachable; with none, it's the month before today
 (current_log_month). Each waiting proposal gets a display category (its colour) and its
 source quote, lifted out of the payload and looked up in the write-up. A quote that isn't
-found is flagged; it never blocks a decision.
+found is flagged; it never blocks a decision. A resume replace or remove also carries the
+item's text as it is now, so nothing is changed or removed unseen.
 """
 
 import json
@@ -46,6 +47,10 @@ def _read(store: FlightStore, month: str) -> dict:
     status = store.month_status(month)["status"]
     draft = store.draft(month)
     skills = {s["name"].lower(): s for s in store.skills()}
+    # Read whole, not looked up by id: a proposed id can be too big for the database.
+    resume = dict(
+        store.conn.execute("SELECT id, text FROM fs_resume_items WHERE archived_at IS NULL")
+    )
     counts = {kind: {"decided": 0, "total": 0} for kind in KINDS}
     decided = dict.fromkeys(_DECIDED, 0)
     for kind, state, number in store.conn.execute(
@@ -62,14 +67,14 @@ def _read(store: FlightStore, month: str) -> dict:
         "draft": draft,
         "draft_max": DRAFT_MAX,
         "limits": dict(LIMITS),
-        "pending": [_card(p, draft, skills) for p in store.pending(month)],
+        "pending": [_card(p, draft, skills, resume) for p in store.pending(month)],
         "counts": counts,
         "decided": decided,
         "summary": _summary(store, month) if status == "done" else None,
     }
 
 
-def _card(proposal: dict, draft: str, skills: dict[str, dict]) -> dict:
+def _card(proposal: dict, draft: str, skills: dict[str, dict], resume: dict[int, str]) -> dict:
     kind = proposal["kind"]
     # The quote travels beside the payload, so an edit of the payload can't change it.
     payload = dict(proposal["payload"])
@@ -87,6 +92,8 @@ def _card(proposal: dict, draft: str, skills: dict[str, dict]) -> dict:
     elif kind == "level_change":
         skill = _skill(payload["skill"], skills)
         card["current_level"] = None if skill is None else skill["level"]
+    elif kind == "resume_change" and payload["action"] != "add":
+        card["current_item_text"] = resume.get(payload["item"])
     return card
 
 

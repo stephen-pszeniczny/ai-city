@@ -2,24 +2,50 @@
 // No React or DOM code here.
 
 import type { LogProposal, LogView, ProposalKind } from "../../api.ts";
+import { CATEGORY_SHORT, type Category } from "../web/colours.ts";
+
+export interface ProposalDetail {
+  label: string;
+  text: string;
+}
 
 export interface ProposalWords {
   kind: string;
   headline: string;
   chips: string[];
+  /** Longer text the card must show, so nothing is approved unseen. */
+  details: ProposalDetail[];
 }
 
 export function proposalView(p: LogProposal): ProposalWords {
   switch (p.kind) {
     case "bullet":
-      return words("Bullet", p.payload.text);
-    case "example":
-      return words("Example", `Competency ${p.payload.competency} · ${p.competency_short}`);
-    case "new_skill":
-      return words("New skill", `${p.payload.name} · level ${p.payload.level}`);
+      return words("Bullet", p.payload.text, p.payload.skills);
+    case "example": {
+      const { competency, situation, action, outcome } = p.payload;
+      return words(
+        "Example",
+        `Competency ${competency} · ${p.competency_short}`,
+        [],
+        [
+          { label: "Situation", text: situation },
+          { label: "Action", text: action },
+          { label: "Outcome", text: outcome },
+        ],
+      );
+    }
+    case "new_skill": {
+      const { name, level, category, competencies } = p.payload;
+      return words("New skill", `${name} · level ${level}`, [
+        CATEGORY_SHORT[category as Category],
+        ...competencies,
+      ]);
+    }
     case "level_change": {
       const from = p.current_level === null ? "" : `${p.current_level} `;
-      return words("Level change", `${p.payload.skill} ${from}→ ${p.payload.to}`);
+      const { skill, to, evidence } = p.payload;
+      const why = evidence ? [{ label: "Why", text: evidence }] : [];
+      return words("Level change", `${skill} ${from}→ ${to}`, [], why);
     }
     case "recommendation": {
       const { kind, title, free, price, hours, provider } = p.payload;
@@ -30,19 +56,23 @@ export function proposalView(p: LogProposal): ProposalWords {
       ]);
     }
     case "resume_change": {
-      const detail = `${p.payload.action} · ${p.payload.section}`;
-      return p.payload.action === "remove"
-        ? words("Resume change", detail)
-        : words("Resume change", p.payload.text, [detail]);
+      const { action, section, text } = p.payload;
+      const what = `${action} · ${section}`;
+      if (action === "add") return words("Resume change", text, [what]);
+      const now = { label: "Now", text: p.current_item_text ?? "—" };
+      return action === "remove"
+        ? words("Resume change", what, [], [now])
+        : words("Resume change", text, [what], [now, { label: "New", text }]);
     }
   }
 }
 
-const words = (kind: string, headline: string, chips: string[] = []): ProposalWords => ({
-  kind,
-  headline,
-  chips: chips.filter(Boolean),
-});
+const words = (
+  kind: string,
+  headline: string,
+  chips: string[] = [],
+  details: ProposalDetail[] = [],
+): ProposalWords => ({ kind, headline, chips: chips.filter(Boolean), details });
 
 export interface ProgressRow {
   label: string;
@@ -66,27 +96,47 @@ export function progressRows(counts: LogView["counts"]): ProgressRow[] {
   }));
 }
 
-export interface EditField {
-  /** The payload field it changes; always a text one. */
+interface FieldBase {
+  /** The payload field it changes. */
   name: string;
   label: string;
+}
+export interface TextField extends FieldBase {
+  type: "text";
   /** Characters allowed, counted with charCount. */
   max?: (limits: LogView["limits"]) => number;
   multiline: boolean;
 }
+/** One of a few numbers. The form holds the chosen value as a string. */
+export interface ChoiceField extends FieldBase {
+  type: "choice";
+  options: { value: number; label: string }[];
+}
+export type EditField = TextField | ChoiceField;
 
+const text = (
+  name: string,
+  label: string,
+  max: NonNullable<TextField["max"]>,
+  multiline: boolean,
+): TextField => ({ type: "text", name, label, max, multiline });
 // Example limits come with the log view. The other caps are fixed in flight_proposals.py.
-const fixed = (name: string, label: string, cap: number, multiline = false): EditField => ({
+const fixed = (name: string, label: string, cap: number, multiline = false) =>
+  text(name, label, () => cap, multiline);
+const examplePart = (name: keyof LogView["limits"], label: string) =>
+  text(name, label, (limits) => limits[name], true);
+
+// The ranges are flight_proposals.py's: levels 1 to 5, categories 1 to 7.
+const choice = (
+  name: string,
+  label: string,
+  count: number,
+  optionLabel: (n: number) => string = String,
+): ChoiceField => ({
+  type: "choice",
   name,
   label,
-  max: () => cap,
-  multiline,
-});
-const examplePart = (name: keyof LogView["limits"], label: string): EditField => ({
-  name,
-  label,
-  max: (limits) => limits[name],
-  multiline: true,
+  options: Array.from({ length: count }, (_, i) => ({ value: i + 1, label: optionLabel(i + 1) })),
 });
 
 const FIELDS: Record<ProposalKind, EditField[]> = {
@@ -96,8 +146,12 @@ const FIELDS: Record<ProposalKind, EditField[]> = {
     examplePart("action", "Action"),
     examplePart("outcome", "Outcome"),
   ],
-  new_skill: [fixed("name", "Name", 60)],
-  level_change: [fixed("evidence", "Evidence", 300, true)],
+  new_skill: [
+    fixed("name", "Name", 60),
+    choice("category", "Category", 7, (n) => CATEGORY_SHORT[n as Category]),
+    choice("level", "Level", 5),
+  ],
+  level_change: [choice("to", "New level", 5), fixed("evidence", "Evidence", 300, true)],
   recommendation: [
     fixed("title", "Title", 120),
     fixed("provider", "Provider", 60),
@@ -110,15 +164,21 @@ export const editFields = (kind: ProposalKind): EditField[] => FIELDS[kind];
 
 /**
  * What an edit sends: the whole payload, with the form's values put over it. The engine
- * refuses a payload with a field missing. Values for anything not on the form are ignored.
+ * refuses a payload with a field missing. A choice goes as its number; a value that isn't
+ * one of the choices goes as it is, so the engine refuses it rather than the old value
+ * being saved. Values for anything not on the form are ignored.
  */
 export function editedPayload(
   p: LogProposal,
   values: Record<string, string>,
 ): Record<string, unknown> {
   const payload: Record<string, unknown> = { ...p.payload };
-  for (const { name } of editFields(p.kind)) {
-    if (Object.hasOwn(values, name)) payload[name] = values[name];
+  for (const field of editFields(p.kind)) {
+    if (!Object.hasOwn(values, field.name)) continue;
+    const value = values[field.name];
+    const chosen =
+      field.type === "choice" ? field.options.find((o) => String(o.value) === value) : undefined;
+    payload[field.name] = chosen ? chosen.value : value;
   }
   return payload;
 }

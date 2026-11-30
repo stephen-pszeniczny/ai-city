@@ -73,23 +73,37 @@ test("a bullet's card is its text", () => {
     kind: "Bullet",
     headline: "Practised sketching a made-up bracket",
     chips: [],
+    details: [],
   });
 });
 
-test("an example's card names the competency, not the proposal id", () => {
+test("a bullet shows the skills it will be linked to", () => {
+  const payload = { ...bullet.payload, skills: ["Origami", "Sketching"] };
+  assert.deepEqual(proposalView({ ...bullet, payload }).chips, ["Origami", "Sketching"]);
+});
+
+test("an example's card names the competency and shows all three parts", () => {
   assert.deepEqual(proposalView(example), {
     kind: "Example",
     headline: "Competency 1.4 · Engineering design",
     chips: [],
+    details: [
+      { label: "Situation", text: "I s" },
+      { label: "Action", text: "I a" },
+      { label: "Outcome", text: "I o" },
+    ],
   });
 });
 
-test("a new skill's card has its name and level", () => {
+test("a new skill's card has its name, level, category and competencies", () => {
   assert.deepEqual(proposalView(newSkill), {
     kind: "New skill",
     headline: "Origami · level 2",
-    chips: [],
+    chips: ["Technical competence", "1.4"],
+    details: [],
   });
+  const payload = { ...newSkill.payload, category: 7, competencies: [] };
+  assert.deepEqual(proposalView({ ...newSkill, payload }).chips, ["Continuing learning"]);
 });
 
 test("a level change shows from and to, or only to for a skill with no level now", () => {
@@ -97,7 +111,10 @@ test("a level change shows from and to, or only to for a skill with no level now
     kind: "Level change",
     headline: "Origami 2 → 3",
     chips: [],
+    details: [{ label: "Why", text: "Folded a crane" }],
   });
+  const noEvidence = { ...levelChange.payload, evidence: "" };
+  assert.deepEqual(proposalView({ ...levelChange, payload: noEvidence }).details, []);
   assert.equal(proposalView({ ...levelChange, current_level: null }).headline, "Origami → 3");
 });
 
@@ -106,6 +123,7 @@ test("a recommendation is a Course or a Task, with price, hours and provider chi
     kind: "Course",
     headline: "Paper folding basics",
     chips: ["Free", "6 h", "Example School"],
+    details: [],
   });
   const paid = { ...course.payload, free: false, price: "$20", provider: "" };
   delete paid.hours;
@@ -113,6 +131,7 @@ test("a recommendation is a Course or a Task, with price, hours and provider chi
     kind: "Task",
     headline: "Paper folding basics",
     chips: ["$20"],
+    details: [],
   });
 });
 
@@ -121,20 +140,39 @@ test("a paid recommendation with no price given says Paid, never nothing", () =>
   assert.equal(proposalView({ ...course, payload }).chips[0], "Paid");
 });
 
-test("a resume add or replace leads with the text; a removal with what it does", () => {
+test("a resume addition leads with the text", () => {
   assert.deepEqual(proposalView(resume), {
     kind: "Resume change",
     headline: "Built a paper bridge",
     chips: ["add · Projects"],
+    details: [],
   });
-  const replaced = { ...resume.payload, action: "replace" as const, item: 4 };
-  assert.deepEqual(proposalView({ ...resume, payload: replaced }).chips, ["replace · Projects"]);
-  const removed = { ...resume.payload, action: "remove" as const, item: 4, text: "" };
-  assert.deepEqual(proposalView({ ...resume, payload: removed }), {
+});
+
+test("a resume replacement shows the text now and the new text", () => {
+  const payload = { ...resume.payload, action: "replace" as const, item: 4 };
+  assert.deepEqual(proposalView({ ...resume, payload, current_item_text: "Built a card tower" }), {
+    kind: "Resume change",
+    headline: "Built a paper bridge",
+    chips: ["replace · Projects"],
+    details: [
+      { label: "Now", text: "Built a card tower" },
+      { label: "New", text: "Built a paper bridge" },
+    ],
+  });
+});
+
+test("a resume removal shows what would be removed, or a dash if it isn't there", () => {
+  const payload = { ...resume.payload, action: "remove" as const, item: 4, text: "" };
+  assert.deepEqual(proposalView({ ...resume, payload, current_item_text: "Built a card tower" }), {
     kind: "Resume change",
     headline: "remove · Projects",
     chips: [],
+    details: [{ label: "Now", text: "Built a card tower" }],
   });
+  assert.deepEqual(proposalView({ ...resume, payload, current_item_text: null }).details, [
+    { label: "Now", text: "—" },
+  ]);
 });
 
 test("progress runs Bullets, Examples, Levels, Resume, Courses; Levels counts two kinds", () => {
@@ -206,8 +244,24 @@ test("letters typed into a field are left alone", () => {
 // Deliberately not the engine's numbers: example caps must come from the view.
 const limits = { situation: 11, action: 22, outcome: 33 };
 
+// A text field as [name, label, cap, multiline]; a choice as [name, label, its options].
 const form = (kind: ProposalKind) =>
-  editFields(kind).map((f) => [f.name, f.label, f.max?.(limits), f.multiline]);
+  editFields(kind).map((f) =>
+    f.type === "text"
+      ? [f.name, f.label, f.max?.(limits), f.multiline]
+      : [f.name, f.label, f.options.map((o) => [o.value, o.label])],
+  );
+
+const levels = [1, 2, 3, 4, 5].map((n) => [n, String(n)]);
+const categories = [
+  [1, "Technical competence"],
+  [2, "Communication"],
+  [3, "Project & financial mgmt"],
+  [4, "Team effectiveness"],
+  [5, "Professional accountability"],
+  [6, "Social, economic & environmental"],
+  [7, "Continuing learning"],
+];
 
 test("a bullet's edit form: its text, 300", () => {
   assert.deepEqual(form("bullet"), [["text", "Bullet", 300, true]]);
@@ -221,12 +275,19 @@ test("an example's edit form takes its limits from the log view", () => {
   ]);
 });
 
-test("a new skill's edit form: its name, 60", () => {
-  assert.deepEqual(form("new_skill"), [["name", "Name", 60, false]]);
+test("a new skill's edit form: name (60), category 1 to 7 and level 1 to 5", () => {
+  assert.deepEqual(form("new_skill"), [
+    ["name", "Name", 60, false],
+    ["category", "Category", categories],
+    ["level", "Level", levels],
+  ]);
 });
 
-test("a level change's edit form: the evidence, 300", () => {
-  assert.deepEqual(form("level_change"), [["evidence", "Evidence", 300, true]]);
+test("a level change's edit form: the new level, 1 to 5, and the evidence, 300", () => {
+  assert.deepEqual(form("level_change"), [
+    ["to", "New level", levels],
+    ["evidence", "Evidence", 300, true],
+  ]);
 });
 
 test("a recommendation's edit form: title 120, provider 60, price 40", () => {
@@ -252,11 +313,26 @@ test("an edit sends the whole payload with only the form's fields changed", () =
 });
 
 test("an edit ignores anything that isn't on the form", () => {
-  assert.deepEqual(editedPayload(levelChange, { evidence: "", to: "5", source: "x" }), {
+  assert.deepEqual(editedPayload(levelChange, { evidence: "", skill: "Other", source: "x" }), {
     skill: "Origami",
     to: 3,
     evidence: "",
   });
+});
+
+test("chosen levels and categories are sent as numbers", () => {
+  assert.deepEqual(editedPayload(levelChange, { to: "5" }), { ...levelChange.payload, to: 5 });
+  assert.deepEqual(editedPayload(newSkill, { category: "7", level: "4" }), {
+    ...newSkill.payload,
+    category: 7,
+    level: 4,
+  });
+});
+
+test("a value that isn't a choice goes as it is, for the engine to refuse", () => {
+  for (const bad of ["", "6", "2.5"]) {
+    assert.equal(editedPayload(levelChange, { to: bad }).to, bad);
+  }
 });
 
 test("characters are counted as the engine counts them", () => {
