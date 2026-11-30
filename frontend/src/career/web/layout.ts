@@ -35,6 +35,14 @@ const HUB_PULL = 0.02;
 const CENTRE_PULL = 0.0016;
 const DAMPING = 0.82;
 const MAX_SPEED = 12;
+// Seeded unevenness, so the web looks grown rather than drawn (the owner, 2026-11-29).
+const EVIDENCE_REST = [3, 38] as const; // spike lengths: mostly short, a few long
+const EVIDENCE_PULL = [0.05, 0.2] as const; // and how firmly each is held
+const LINK_REST_SPREAD = 0.35; // other links: ±35 % of their natural length
+const WEIGHT_SPREAD = 0.45; // how hard each orb pushes: ±45 %
+const HUB_RADIUS_SPREAD = 0.15; // hubs: ±15 % off the ring
+const HUB_ANGLE_SPREAD = 0.2; // radians, either way
+const HUB_HEIGHT_SPREAD = 70; // up or down, on top of the ring's tilt
 
 /** x, y, z for each node of the scene, in its order. */
 export function layout(scene: Scene, seed: number): Float32Array {
@@ -43,7 +51,9 @@ export function layout(scene: Scene, seed: number): Float32Array {
   const count = nodes.length;
   const P = new Float64Array(count * 3);
   const V = new Float64Array(count * 3);
-  const weight = nodes.map((n) => (n.kind === "evidence" ? EVIDENCE_WEIGHT : 1));
+  const weight = nodes.map(
+    (n) => (n.kind === "evidence" ? EVIDENCE_WEIGHT : 1) * (1 + (rnd() - 0.5) * 2 * WEIGHT_SPREAD),
+  );
   const core = nodes.findIndex((n) => n.kind === "overview");
 
   // Start each category on its own side of the circle.
@@ -61,20 +71,20 @@ export function layout(scene: Scene, seed: number): Float32Array {
     return {
       a: a * 3,
       b: b * 3,
-      rest: evidence ? 9 : A === "hub" || B === "hub" ? 55 : 65,
-      pull: evidence ? 0.09 : 0.06 * s,
+      rest: evidence
+        ? EVIDENCE_REST[0] + rnd() ** 2 * (EVIDENCE_REST[1] - EVIDENCE_REST[0])
+        : (A === "hub" || B === "hub" ? 55 : 65) * (1 + (rnd() - 0.5) * 2 * LINK_REST_SPREAD),
+      pull: evidence ? EVIDENCE_PULL[0] + rnd() * (EVIDENCE_PULL[1] - EVIDENCE_PULL[0]) : 0.06 * s,
     };
   });
 
   const hubs = nodes.flatMap((n, i) => {
     if (n.kind !== "hub") return [];
-    const a = ((n.category - 1) / 7) * Math.PI * 2;
-    return [
-      {
-        at: i * 3,
-        place: [Math.cos(a) * HUB_RING, Math.sin(a * 2) * HUB_TILT, Math.sin(a) * HUB_RING],
-      },
-    ];
+    const slot = ((n.category - 1) / 7) * Math.PI * 2;
+    const a = slot + (rnd() - 0.5) * 2 * HUB_ANGLE_SPREAD;
+    const r = HUB_RING * (1 + (rnd() - 0.5) * 2 * HUB_RADIUS_SPREAD);
+    const y = Math.sin(slot * 2) * HUB_TILT + (rnd() - 0.5) * 2 * HUB_HEIGHT_SPREAD;
+    return [{ at: i * 3, place: [Math.cos(a) * r, y, Math.sin(a) * r] }];
   });
 
   const step = (alpha: number) => {

@@ -489,3 +489,36 @@ test("each mode remembers its own swell", () => {
   assert.equal(seenKey("personal"), "aicity.flight.webSeen.personal");
   assert.equal(seenKey("sample"), "aicity.flight.webSeen.sample");
 });
+
+const meanAndSd = (values: number[]) => {
+  const mean = values.reduce((a, b) => a + b, 0) / values.length;
+  const sd = Math.sqrt(values.reduce((a, b) => a + (b - mean) ** 2, 0) / values.length);
+  return { mean, sd };
+};
+
+test("the web looks grown, not drawn: evidence spikes vary in length", () => {
+  const g = busyGraph();
+  const s = buildScene(g);
+  const p = layout(s, seedFrom(g));
+  const gaps = s.nodes.flatMap((n, i) => {
+    if (n.src.kind !== "evidence") return [];
+    const a = at(s, n.src.anchor);
+    return [distance(p, i, p[a * 3]!, p[a * 3 + 1]!, p[a * 3 + 2]!)];
+  });
+  const { mean, sd } = meanAndSd(gaps);
+  assert.ok(sd / mean > 0.3, `spike lengths too even: ${(sd / mean).toFixed(2)}`);
+});
+
+test("the web looks grown, not drawn: hubs sit at uneven distances and heights", () => {
+  const g = busyGraph();
+  const s = buildScene(g);
+  const p = layout(s, seedFrom(g));
+  const hubs = s.nodes.flatMap((n, i) => (n.kind === "hub" ? [i] : []));
+  const radii = hubs.map((i) => Math.hypot(p[i * 3]!, p[i * 3 + 2]!));
+  const heights = hubs.map((i) => p[i * 3 + 1]!);
+  assert.ok(meanAndSd(radii).sd > 12, `hub distances too even: ${meanAndSd(radii).sd.toFixed(1)}`);
+  assert.ok(
+    meanAndSd(heights).sd > 25,
+    `hub heights too even: ${meanAndSd(heights).sd.toFixed(1)}`,
+  );
+});
