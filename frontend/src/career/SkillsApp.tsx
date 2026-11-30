@@ -2,13 +2,14 @@
 // competency, the colour key, and a side panel for whatever is clicked. Behind
 // Flight School's lock.
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 
 import { getCareerOverview, getCareerWeb, getMode, type WebGraph } from "../api";
 import { useReducedMotion } from "../ui/useReducedMotion";
 import { CareerGate } from "./CareerGate";
 import { CATEGORY_COLOURS, CATEGORY_SHORT, type Category } from "./web/colours";
-import { competencyName, monthName, recChip } from "./web/panelRows";
+import { monthName, recChip } from "./web/panelRows";
 import { WebCanvas, type Pick } from "./web/WebCanvas";
 import { WebPanel } from "./web/WebPanel";
 import "./web/web.css";
@@ -45,19 +46,44 @@ function Skills() {
 
   const node = selected ? web.data?.nodes.find((n) => n.id === selected.id) : undefined;
   const panelShown = node !== undefined;
+  const [expanded, setExpanded] = useState(false);
 
-  // Escape closes the panel first. Capture phase, so the app's Back sees it handled.
-  // Only while a panel shows: a pick that has left the graph mustn't swallow Escape.
+  // When each mode's web first opened: kept here, so expanding (which draws the web
+  // afresh in the full window) carries on instead of building in again.
+  const clocks = useRef<Map<string, { current: number | null }> | null>(null);
+  const clockFor = (m: string) => {
+    clocks.current ??= new Map();
+    let clock = clocks.current.get(m);
+    if (!clock) clocks.current.set(m, (clock = { current: null }));
+    return clock;
+  };
+
+  // The view is drawn afresh on each switch, so keyboard focus goes back to the
+  // toggle (not lost behind the full view, nor left on the page).
+  const toggle = useRef<HTMLButtonElement>(null);
+  const switched = useRef(false);
   useEffect(() => {
-    if (!panelShown) return;
+    if (!switched.current) return;
+    toggle.current?.focus({ preventScroll: true });
+  }, [expanded]);
+
+  // Escape closes the panel first, then the full view; only then is it the app's Back.
+  // Capture phase, so the app sees it handled. Only while a panel shows: a pick that
+  // has left the graph mustn't swallow Escape.
+  useEffect(() => {
+    if (!panelShown && !expanded) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.repeat) return;
       e.preventDefault();
-      setSelected(null);
+      if (panelShown) setSelected(null);
+      else {
+        switched.current = true;
+        setExpanded(false);
+      }
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [panelShown]);
+  }, [panelShown, expanded]);
 
   if (mode.data === undefined || web.data === undefined) {
     const failed = mode.error ?? web.error;
@@ -69,8 +95,8 @@ function Skills() {
   }
   const graph = web.data;
 
-  return (
-    <div className="web">
+  const view = (
+    <div className={`web${expanded ? " web--full" : ""}`}>
       <WebCanvas
         key={mode.data}
         graph={graph}
@@ -78,7 +104,21 @@ function Skills() {
         selected={selected}
         onSelect={select}
         reduceMotion={reduceMotion}
+        clock={clockFor(mode.data)}
       />
+      <button
+        type="button"
+        className="web__expand"
+        ref={toggle}
+        aria-label={expanded ? "Close full view" : "Expand the skills web"}
+        title={expanded ? "Close full view (Escape)" : "Expand"}
+        onClick={() => {
+          switched.current = true;
+          setExpanded((on) => !on);
+        }}
+      >
+        {expanded ? "⤡" : "⤢"}
+      </button>
       <Numbers graph={graph} />
       <NextBar graph={graph} onGo={select} />
       <ul className="web__legend" aria-label="Competency categories">
@@ -101,6 +141,27 @@ function Skills() {
         />
       )}
     </div>
+  );
+  // The desk computer's screen traps fixed positioning, so the full view goes to the
+  // page itself. It belongs to this app: leaving the app or the computer closes it.
+  return expanded ? <FullView>{view}</FullView> : view;
+}
+
+function FullView({ children }: { children: ReactNode }) {
+  // A modal view: the app behind it can't be reached by keyboard or pointer while open.
+  useEffect(() => {
+    const app = document.getElementById("root");
+    if (!app) return;
+    app.inert = true;
+    return () => {
+      app.inert = false;
+    };
+  }, []);
+  return createPortal(
+    <div className="web-full" role="dialog" aria-modal="true" aria-label="Skills web, full view">
+      {children}
+    </div>,
+    document.body,
   );
 }
 
@@ -140,7 +201,7 @@ function NextBar({ graph, onGo }: { graph: WebGraph; onGo: (id: string) => void 
   return (
     <button type="button" className="web__next" onClick={() => onGo(`c${next.competency}`)}>
       <i aria-hidden="true" />
-      Next: <b>{competencyName(next.competency)}</b>
+      Next: <b>{next.short}</b>
       {next.rec && <span>· {recChip(next.rec)}</span>}
     </button>
   );

@@ -33,7 +33,15 @@ function competency(
   status: "ready" | "draft" | "none" = "none",
   next = false,
 ): WebNode {
-  return { id, kind: "competency", category, name: `Competency ${id}`, status, next };
+  return {
+    id,
+    kind: "competency",
+    category,
+    name: `Competency ${id}`,
+    short: `Short ${id}`,
+    status,
+    next,
+  };
 }
 
 function skill(id: number, category: number, level: number): WebNode {
@@ -199,7 +207,7 @@ test("only the Overview, hubs, skills and Next carry a label", () => {
   assert.equal(node(s, "h3").label, CATEGORY_SHORT[3]);
   assert.equal(node(s, "h3").label, "Project & financial mgmt");
   assert.equal(node(s, "s1").label, "Skill 1");
-  assert.equal(node(s, "c3.2").label, "Next · 3.2");
+  assert.equal(node(s, "c3.2").label, "Next · Short c3.2");
   assert.equal(node(s, "c3.1").label, null);
   assert.equal(node(s, "b1-1").label, null);
 });

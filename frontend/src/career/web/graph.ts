@@ -64,7 +64,7 @@ function look(n: Exclude<WebNode, { kind: "evidence" }>): Look {
       };
     case "competency":
       if (n.next) {
-        return { size: 16, shade: 1.8, colour: [...NEXT_COLOUR], label: `Next · ${n.id.slice(1)}` };
+        return { size: 16, shade: 1.8, colour: [...NEXT_COLOUR], label: `Next · ${n.short}` };
       }
       // Only a ready example lights a competency: a draft is still to do.
       return n.status === "ready"

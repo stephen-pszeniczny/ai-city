@@ -8,6 +8,7 @@ import { buildScene } from "../src/career/web/graph.ts";
 import {
   SWELL_AFTER,
   SWELL_SECONDS,
+  bloomScale,
   flowLinks,
   pickNode,
   swell,
@@ -45,7 +46,15 @@ test("particles drift along skill-competency links and fresh evidence links only
     stats: { ready: 0, total: 34, grew: 0, skills: 1 },
     nodes: [
       { id: "h1", kind: "hub", category: 1, name: "T" },
-      { id: "c1.1", kind: "competency", category: 1, name: "C", status: "none", next: false },
+      {
+        id: "c1.1",
+        kind: "competency",
+        category: 1,
+        name: "C",
+        short: "C",
+        status: "none",
+        next: false,
+      },
       {
         id: "s1",
         kind: "skill",
@@ -88,4 +97,13 @@ test("particles drift along skill-competency links and fresh evidence links only
     ([from, to]) => `${scene.nodes[from]!.id}>${scene.nodes[to]!.id}`,
   );
   assert.deepEqual(ids.sort(), ["b1-1>s1", "s1>c1.1"]);
+});
+
+test("the glow is worked out as if the screen were the mockup's height, never smaller", () => {
+  assert.ok(Math.abs(bloomScale(519) - 822 / 519) < 1e-9);
+  assert.equal(bloomScale(822), 1);
+  assert.equal(bloomScale(1200), 1);
+  assert.equal(bloomScale(0), 1);
+  assert.equal(bloomScale(Number.NaN), 1);
+  assert.equal(bloomScale(60), 2); // capped: a very short window keeps small buffers
 });

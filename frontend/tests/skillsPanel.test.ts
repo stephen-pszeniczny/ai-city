@@ -4,7 +4,7 @@ import { test } from "node:test";
 
 import type { CareerOverview, WebGraph, WebNode, WebRec } from "../src/api.ts";
 import {
-  competencyName,
+  competencyHover,
   competencyRows,
   dueText,
   evidenceRows,
@@ -48,7 +48,7 @@ const skill: Extract<WebNode, { kind: "skill" }> = {
 const graph: WebGraph = {
   latest_month: "2026-10",
   stats: { ready: 1, total: 34, grew: 1, skills: 1 },
-  next: { competency: "1.2", name: "Second thing", rec },
+  next: { competency: "1.2", name: "Second thing", short: "Second", rec },
   nodes: [
     { id: "h1", kind: "hub", category: 1, name: "Technical competence" },
     {
@@ -56,6 +56,7 @@ const graph: WebGraph = {
       kind: "competency",
       category: 1,
       name: "First thing",
+      short: "First",
       status: "ready",
       next: false,
     },
@@ -64,6 +65,7 @@ const graph: WebGraph = {
       kind: "competency",
       category: 1,
       name: "Second thing",
+      short: "Second",
       status: "draft",
       next: true,
     },
@@ -195,12 +197,12 @@ test("competency, hub and evidence rows", () => {
   assert.equal(value(bullet, "Linked skill"), "Python");
   const example = evidenceRows(node<"evidence">("e1"), graph);
   assert.equal(value(example, "Month"), "—");
-  assert.equal(value(example, "Competency"), "1.1 · Technical competence");
+  assert.equal(value(example, "Competency"), "1.1 First");
 });
 
-test("a competency is named by number and category, never its long wording", () => {
-  assert.equal(competencyName("c1.2"), "1.2 · Technical competence");
-  assert.equal(competencyName("7.1"), "7.1 · Continuing learning");
+test("a competency's hover names it by number and short name", () => {
+  assert.equal(competencyHover(node<"competency">("c1.1")), "1.1 First · ready");
+  assert.equal(competencyHover(node<"competency">("c1.2")), "1.2 Second · still to do");
 });
 
 test("only a skill's or the Next competency's recommendation can be sent", () => {

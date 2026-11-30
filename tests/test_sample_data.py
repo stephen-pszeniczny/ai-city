@@ -27,6 +27,7 @@ from aicity.sample_data import (
     seed,
     seed_flight,
     seed_flight_evidence,
+    seed_flight_evidence_more,
     seed_sample_database,
 )
 from aicity.tasks import TaskStore
@@ -757,7 +758,7 @@ def test_sample_web_is_dense():
     assert len(evidence) >= 150
     assert all(n["evidence"] >= 2 for n in g["nodes"] if n["kind"] == "skill")
     assert sum(n["fresh"] for n in evidence) >= 10
-    assert 60 <= len(bullets) <= 75
+    assert 190 <= len(bullets) <= 215  # the engine's, plus two made-up batches
     # Counted from the bullets alone: examples and recommendations don't make up a skill's two.
     named = [json.loads(links)["skills"] for _, links in bullets]
     assert all(1 <= len(set(skills)) == len(skills) <= 3 for skills in named)
@@ -805,6 +806,7 @@ def test_an_older_sample_database_gets_the_extra_evidence_once():
         assert after == [*before[:2], before[2] + len(extras), *before[3:]]
         assert count(conn, f"meta WHERE key = '{FLIGHT_EVIDENCE_SEEDED_KEY}'") == 1
         assert seed_flight_evidence(conn, later) is False
+        assert seed_flight_evidence_more(conn, later) is False
     seed_sample_database(clock=lambda: later)
     with sample_conn() as conn:
         assert flight_counts(conn) == after
@@ -826,13 +828,70 @@ def test_seed_flight_evidence_refuses_the_personal_database():
 
 
 def test_extra_bullets_use_only_invented_text():
-    from aicity.sample_data import SAMPLE_FLIGHT_EXTRA_BULLETS, SAMPLE_FLIGHT_MONTHS
+    from aicity.sample_data import (
+        SAMPLE_FLIGHT_EXTRA_BULLETS,
+        SAMPLE_FLIGHT_MONTHS,
+        SAMPLE_FLIGHT_MORE_BULLETS,
+    )
 
     seed_sample_database(clock=lambda: NOW)
     with sample_conn() as conn:
         saved = [text for _, text, _ in extra_bullets(conn)]
-    listed = [b.text for month in SAMPLE_FLIGHT_EXTRA_BULLETS for b in month]
+    batches = (*SAMPLE_FLIGHT_EXTRA_BULLETS, *SAMPLE_FLIGHT_MORE_BULLETS)
+    listed = [b.text for month in batches for b in month]
     assert listed and sorted(saved) == sorted(listed)
     originals = {b.text for m in SAMPLE_FLIGHT_MONTHS for b in m.bullets}
     assert len(set(listed)) == len(listed) and not set(listed) & originals
     assert all(1 <= len(text) <= 300 for text in listed)
+
+
+def test_sample_web_has_the_mockups_detail():
+    seed_sample_database(clock=lambda: NOW)
+    with sample_conn() as conn:
+        g = web_graph(conn)
+    evidence = [n for n in g["nodes"] if n["kind"] == "evidence"]
+    assert 330 <= len(evidence) <= 380  # the approved mockup's density
+    assert sum(n["fresh"] for n in evidence) >= 10
+    skills = [n for n in g["nodes"] if n["kind"] == "skill"]
+    assert all(n["evidence"] >= 3 + 3 * n["level"] for n in skills)
+    # Higher levels carry more: the level 5 skill has more than any level 1 skill.
+    assert max(n["evidence"] for n in skills if n["level"] == 1) < max(
+        n["evidence"] for n in skills if n["level"] == 5
+    )
+
+
+def test_an_older_sample_database_gets_the_second_batch_once():
+    from aicity.sample_data import FLIGHT_EVIDENCE_MORE_KEY, SAMPLE_FLIGHT_MORE_BULLETS
+
+    with sample_conn() as conn:
+        seed(conn, NOW)
+        seed_flight(conn, NOW)
+        assert seed_flight_evidence(conn, NOW) is True  # as after PR 2
+        before = flight_counts(conn)
+    later = NOW + timedelta(days=40)
+    seed_sample_database(clock=lambda: later)
+    added = sum(len(month) for month in SAMPLE_FLIGHT_MORE_BULLETS)
+    with sample_conn() as conn:
+        after = flight_counts(conn)
+        assert after == [*before[:2], before[2] + added, *before[3:]]
+        assert count(conn, f"meta WHERE key = '{FLIGHT_EVIDENCE_MORE_KEY}'") == 1
+        assert seed_flight_evidence_more(conn, later) is False
+    seed_sample_database(clock=lambda: later)
+    with sample_conn() as conn:
+        assert flight_counts(conn) == after
+
+
+def test_no_second_batch_before_the_first():
+    with sample_conn() as conn:
+        seed(conn, NOW)
+        seed_flight(conn, NOW)
+        before = flight_counts(conn)
+        assert seed_flight_evidence_more(conn, NOW) is False
+        assert flight_counts(conn) == before
+
+
+def test_seed_flight_evidence_more_refuses_the_personal_database():
+    with sample_conn(DbKind.PERSONAL) as conn:
+        with pytest.raises(DatabaseError):
+            seed_flight_evidence_more(conn, NOW)
+        assert flight_counts(conn) == [0] * 11
