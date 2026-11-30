@@ -23,6 +23,7 @@ from fractions import Fraction
 
 from aicity.competencies import CATEGORIES, COMPETENCIES
 from aicity.db import with_transaction
+from aicity.flight_competencies import competency_statuses
 
 # How strongly each kind of link pulls in the layout. 0 is drawn but doesn't pull.
 _OVERVIEW_HUB = 0
@@ -135,8 +136,8 @@ def _build(conn: sqlite3.Connection) -> dict:
             }
             open_recs.append((skill_id, rec))
 
-    ready = {e[1] for e in examples if e[3] == "ready"}
-    drafted = {e[1] for e in examples}
+    statuses = competency_statuses((e[1], e[3]) for e in examples)
+    ready = {competency_id for competency_id, status in statuses.items() if status == "ready"}
     next_ = _next_competency(ready, supports, open_recs)
     next_id = None if next_ is None else next_["competency"]
     skill_nodes = _skill_nodes(conn, skills, latest, evidence, supports, open_recs)
@@ -154,7 +155,7 @@ def _build(conn: sqlite3.Connection) -> dict:
                 "category": c.category,
                 "name": c.name,
                 "short": c.short,
-                "status": "ready" if c.id in ready else "draft" if c.id in drafted else "none",
+                "status": statuses[c.id],
                 "next": c.id == next_id,
             }
             for c in COMPETENCIES

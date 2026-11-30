@@ -15,7 +15,9 @@ at once if it has been imported. Before the import, an addition is applied when 
 the owner). A month with an applied resume change bumps the resume version.
 
 Only ready examples count towards coverage. Accepting never makes one ready, only
-set_example_status does, and editing an example's text leaves its status alone.
+set_example_status does, and editing an example's text leaves its status alone. An edit
+may name the revision of the text it started from (example_revision), and is then refused
+if the stored text has changed since; a status change doesn't change the revision.
 
 A month is done when it has a decided proposal and none pending: its progress check is
 saved and its Mission Control to-do is completed, in the same transaction. The check's
@@ -25,6 +27,7 @@ closed counts in the next check. Skill names match without regard to capitals. S
 are UTC like 2026-11-29T15:00:00Z.
 """
 
+import hashlib
 import json
 import re
 import sqlite3
@@ -240,6 +243,27 @@ class FlightStore:
         keys = ("id", "competency_id", "month", "situation", "action", "outcome", "status")
         return [dict(zip(keys, r, strict=True)) for r in rows]
 
+    def example(self, example_id: int) -> dict:
+        """One example: the keys of examples() and updated_at."""
+        row = self._conn.execute(
+            "SELECT id, competency_id, month, situation, action, outcome, status, updated_at "
+            "FROM fs_examples WHERE id = ?",
+            (example_id,),
+        ).fetchone()
+        if row is None:
+            raise FlightNotFound("No example with that id.")
+        keys = (
+            "id",
+            "competency_id",
+            "month",
+            "situation",
+            "action",
+            "outcome",
+            "status",
+            "updated_at",
+        )
+        return dict(zip(keys, row, strict=True))
+
     def coverage(self) -> tuple[int, int]:
         ready = self._conn.execute(
             "SELECT count(DISTINCT competency_id) FROM fs_examples WHERE status = 'ready'"
@@ -268,15 +292,41 @@ class FlightStore:
 
     # --- Examples ---------------------------------------------------------------
 
-    def edit_example(self, example_id: int, situation: str, action: str, outcome: str) -> None:
-        """Replace an example's text. Its status stays as it was."""
+    def edit_example(
+        self,
+        example_id: int,
+        situation: str,
+        action: str,
+        outcome: str,
+        *,
+        expected_revision: str | None = None,
+    ) -> None:
+        """Replace an example's text. Its status stays as it was.
+
+        expected_revision, if given, is the revision of the text the edit started from: if
+        the stored text has changed since, nothing is saved.
+        """
         parts = {"situation": situation, "action": action, "outcome": outcome}
         texts = [_example_text(part, value) for part, value in parts.items()]
-        self._update_example(
-            "UPDATE fs_examples SET situation = ?, action = ?, outcome = ?, updated_at = ? "
-            "WHERE id = ?",
-            (*texts, self._stamp(), example_id),
-        )
+
+        def work() -> None:
+            # Read and written under one write lock, so no save can land in between.
+            row = self._conn.execute(
+                "SELECT situation, action, outcome FROM fs_examples WHERE id = ?", (example_id,)
+            ).fetchone()
+            if row is None:
+                raise FlightNotFound("No example with that id.")
+            if expected_revision is not None and example_revision(*row) != expected_revision:
+                raise FlightConflict(
+                    "This example changed since you opened it; close and reopen it."
+                )
+            self._conn.execute(
+                "UPDATE fs_examples SET situation = ?, action = ?, outcome = ?, updated_at = ? "
+                "WHERE id = ?",
+                (*texts, self._stamp(), example_id),
+            )
+
+        with_transaction(self._conn, work, immediate=True)
 
     def set_example_status(self, example_id: int, status: str) -> None:
         if status not in ("draft", "ready"):
@@ -521,12 +571,24 @@ _APPLY = {
 }
 
 
+def example_revision(situation: str, action: str, outcome: str) -> str:
+    """Names one version of an example's text. Not the stamp: two saves can share a second."""
+    # As a JSON list, so text moved from one part to the next gives another revision.
+    return hashlib.sha256(json.dumps([situation, action, outcome]).encode()).hexdigest()
+
+
 def _example_text(part: str, value: str) -> str:
     if not isinstance(value, str):
         raise FlightError(f"{part} must be text.")
     value = value.strip()
     if not 1 <= len(value) <= LIMITS[part]:
         raise FlightError(f"{part} needs 1 to {LIMITS[part]} characters.")
+    try:
+        value.encode()
+    except UnicodeEncodeError:
+        raise FlightError(
+            f"{part} has a broken character (half of an emoji or symbol pair)."
+        ) from None
     return value
 
 

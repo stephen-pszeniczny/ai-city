@@ -19,6 +19,7 @@ from fastapi.routing import iter_route_contexts
 from fastapi.testclient import TestClient
 
 from aicity import config, flight_context, flight_routes
+from aicity.competencies import LIMITS, competency
 from aicity.db import (
     DatabaseError,
     DbKind,
@@ -239,7 +240,14 @@ LOG = "/api/career/log"
 LOG_DRAFT = "/api/career/log/draft"
 DECIDE = "/api/career/log/proposals/{}"
 ANALYSE = "/api/career/log/analyse"
+COMPETENCY_LIST = "/api/career/competencies"
+EXAMPLE = "/api/career/examples/{}"
+EXAMPLE_STATUS = "/api/career/examples/{}/status"
 KEYED_ROUTES = {
+    ("GET", COMPETENCY_LIST),
+    ("GET", EXAMPLE.format("{example_id}")),
+    ("PUT", EXAMPLE.format("{example_id}")),
+    ("POST", EXAMPLE_STATUS.format("{example_id}")),
     ("POST", ANALYSE),
     ("GET", LOG),
     ("PUT", LOG_DRAFT),
@@ -1157,3 +1165,221 @@ def test_the_analysis_lock_is_released_on_every_path(tmp_path, monkeypatch, outc
     else:
         c.post(ANALYSE)
     assert not c.app.state.analysis_lock.locked()
+
+
+# --- Competencies and their examples ----------------------------------------------------
+
+STALE = {"detail": "This example changed since you opened it; close and reopen it."}
+WRONG_MODE = {"detail": "The app's mode changed; reload to continue."}
+NO_EXAMPLE = {"detail": "No example with that id."}
+NEW_TEXT = {"situation": "New made-up situation", "action": "I did more", "outcome": "Better"}
+
+
+def _add_example(kind: DbKind = DbKind.PERSONAL, *, status="draft") -> int:
+    """A made-up example in that mode's database. Returns its id."""
+    conn = open_database(db_path(kind), kind)
+    try:
+        store = FlightStore(conn, TaskStore(conn, stale_after_days=7), clock=lambda: NOW)
+        [pid] = store.add_proposals("2026-10", [{"kind": "example", "payload": QUOTED}])
+        store.decide(pid, "accept")
+        example_id = store.examples()[-1]["id"]
+        store.set_example_status(example_id, status)
+        return example_id
+    finally:
+        conn.close()
+
+
+def _examples(kind: DbKind = DbKind.PERSONAL) -> list[dict]:
+    """Every example in that mode's database, stamps included."""
+    conn = open_database(db_path(kind), kind)
+    try:
+        store = FlightStore(conn, TaskStore(conn, stale_after_days=7))
+        return [store.example(e["id"]) for e in store.examples()]
+    finally:
+        conn.close()
+
+
+def _save(client, example_id, revision, mode="personal", **text):
+    body = {**NEW_TEXT, **text, "revision": revision, "mode": mode}
+    return client.put(EXAMPLE.format(example_id), json=body)
+
+
+def _set_status(client, example_id, status, mode="personal"):
+    return client.post(EXAMPLE_STATUS.format(example_id), json={"status": status, "mode": mode})
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "body"),
+    [
+        ("GET", COMPETENCY_LIST, None),
+        ("GET", EXAMPLE.format(1), None),
+        ("PUT", EXAMPLE.format(1), {**NEW_TEXT, "revision": "x", "mode": "personal"}),
+        ("POST", EXAMPLE_STATUS.format(1), {"status": "ready", "mode": "personal"}),
+    ],
+)
+def test_competency_routes_refuse_no_key_and_a_vault_key(personal_client, method, path, body):
+    personal_client.post("/api/career/unlock")
+    vault_key = personal_client.post("/api/vault/unlock").json()["key"]
+    assert _add_example() == 1
+    before = _examples()
+    for headers in ({}, {"X-Career-Key": vault_key}):
+        response = personal_client.request(method, path, json=body, headers=headers)
+        assert response.status_code == 403, headers
+        assert response.json() == {"detail": "Flight School is locked."}
+    assert _examples() == before
+
+
+def test_the_competency_list_has_no_example_text(personal_client):
+    c = _keyed(personal_client)
+    example_id = _add_example()
+    _save(c, example_id, c.get(EXAMPLE.format(example_id)).json()["revision"])
+    response = c.get(COMPETENCY_LIST)
+    assert response.status_code == 200
+    view = response.json()
+    assert (view["ready"], view["total"], view["drafts"]) == (0, 34, 1)
+    for phrase in NEW_TEXT.values():
+        assert phrase not in response.text
+
+
+def test_sample_competencies_need_no_key(sample_client):
+    example_id = _add_example(DbKind.SAMPLE)
+    assert sample_client.get(COMPETENCY_LIST).status_code == 200
+    opened = sample_client.get(EXAMPLE.format(example_id))
+    assert opened.status_code == 200
+    saved = _save(sample_client, example_id, opened.json()["revision"], mode="sample")
+    assert saved.status_code == 200
+    assert _set_status(sample_client, example_id, "ready", mode="sample").status_code == 200
+
+
+def test_get_one_example_has_its_text_and_official_wording(personal_client):
+    c = _keyed(personal_client)
+    example_id = _add_example()
+    response = c.get(EXAMPLE.format(example_id))
+    assert response.status_code == 200
+    got = response.json()
+    assert (got["situation"], got["action"], got["outcome"]) == ("S", "I wrote", "O")
+    assert got["official"] == competency(got["competency_id"]).name
+
+
+def test_a_save_keeps_the_status_and_answers_with_the_new_view(personal_client):
+    c = _keyed(personal_client)
+    example_id = _add_example(status="ready")
+    opened = c.get(EXAMPLE.format(example_id)).json()
+    response = _save(c, example_id, opened["revision"], action="  I did more \n")
+    assert response.status_code == 200
+    saved = response.json()
+    assert saved == c.get(EXAMPLE.format(example_id)).json()
+    assert (saved["action"], saved["status"]) == ("I did more", "ready")
+    assert saved["revision"] != opened["revision"]
+    # The answer's revision is good for the same page's next save.
+    assert _save(c, example_id, saved["revision"], action="I did even more").status_code == 200
+
+
+def test_two_saves_in_the_same_second_the_stale_one_is_409(personal_client):
+    """The clock is fixed, so both saves carry the same stamp."""
+    c = _keyed(personal_client)
+    example_id = _add_example()
+    revision = c.get(EXAMPLE.format(example_id)).json()["revision"]
+    assert _save(c, example_id, revision, action="First save").status_code == 200
+    response = _save(c, example_id, revision, action="Second save")
+    assert (response.status_code, response.json()) == (409, STALE)
+    assert _examples()[0]["action"] == "First save"
+
+
+def test_a_status_change_elsewhere_doesnt_block_a_text_save(personal_client):
+    c = _keyed(personal_client)
+    example_id = _add_example()
+    revision = c.get(EXAMPLE.format(example_id)).json()["revision"]
+    assert _set_status(c, example_id, "ready").status_code == 200
+    response = _save(c, example_id, revision)
+    assert response.status_code == 200
+    assert response.json()["status"] == "ready"
+
+
+@pytest.mark.parametrize(
+    ("kind", "loaded"), [(DbKind.SAMPLE, "personal"), (DbKind.PERSONAL, "sample")]
+)
+@pytest.mark.parametrize("route", ["text", "status"])
+def test_an_example_loaded_in_the_other_mode_is_never_written(
+    tmp_path, monkeypatch, kind, loaded, route
+):
+    c = _client(_app(tmp_path, monkeypatch, kind=kind))
+    if kind == DbKind.PERSONAL:
+        _keyed(c)
+    example_id = _add_example(kind)
+    revision = c.get(EXAMPLE.format(example_id)).json()["revision"]
+    before = _examples(kind)
+
+    def never(*args, **kwargs):
+        raise AssertionError("the mode is checked before any database opens")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(flight_routes, "open_database", never)
+        if route == "text":
+            response = _save(c, example_id, revision, mode=loaded)
+        else:
+            response = _set_status(c, example_id, "ready", mode=loaded)
+    assert (response.status_code, response.json()) == (409, WRONG_MODE)
+    assert _examples(kind) == before
+
+
+@pytest.mark.parametrize("part", ["situation", "action", "outcome"])
+@pytest.mark.parametrize("bad", ["over", "empty", "broken"])
+def test_a_bad_example_text_is_422_and_changes_nothing(personal_client, part, bad):
+    c = _keyed(personal_client)
+    example_id = _add_example()
+    revision = c.get(EXAMPLE.format(example_id)).json()["revision"]
+    before = _examples()
+    value = {"over": "x" * (LIMITS[part] + 1), "empty": "  ", "broken": "half \ud83d"}[bad]
+    body = {**NEW_TEXT, part: value, "revision": revision, "mode": "personal"}
+    response = c.put(
+        EXAMPLE.format(example_id),
+        content=json.dumps(body),  # ASCII, so the half pair can be sent
+        headers={"content-type": "application/json"},
+    )
+    assert response.status_code == 422
+    message = (
+        f"{part} has a broken character (half of an emoji or symbol pair)."
+        if bad == "broken"
+        else f"{part} needs 1 to {LIMITS[part]} characters."
+    )
+    assert response.json() == {"detail": message}
+    assert _examples() == before
+
+
+@pytest.mark.parametrize(
+    "change",
+    [{"action": 5}, {"revision": None}, {"updated_at": "x"}, {"mode": "other"}],
+    ids=["number", "no-revision", "extra", "unknown-mode"],
+)
+def test_a_badly_shaped_save_is_422(personal_client, change):
+    c = _keyed(personal_client)
+    example_id = _add_example()
+    revision = c.get(EXAMPLE.format(example_id)).json()["revision"]
+    before = _examples()
+    body = {**NEW_TEXT, "revision": revision, "mode": "personal", **change}
+    assert c.put(EXAMPLE.format(example_id), json=body).status_code == 422
+    assert _examples() == before
+
+
+def test_the_status_flips_both_ways_and_refuses_done(personal_client):
+    c = _keyed(personal_client)
+    example_id = _add_example()
+    for status in ("ready", "draft"):
+        response = _set_status(c, example_id, status)
+        assert (response.status_code, response.json()) == (200, {"status": status})
+        assert _examples()[0]["status"] == status
+    assert _set_status(c, example_id, "done").status_code == 422
+    assert _examples()[0]["status"] == "draft"
+
+
+@pytest.mark.parametrize("call", ["get", "save", "status"])
+def test_an_unknown_example_is_404(personal_client, call):
+    c = _keyed(personal_client)
+    if call == "get":
+        response = c.get(EXAMPLE.format(999))
+    elif call == "save":
+        response = _save(c, 999, "0" * 64)
+    else:
+        response = _set_status(c, 999, "ready")
+    assert (response.status_code, response.json()) == (404, NO_EXAMPLE)
