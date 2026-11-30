@@ -6,6 +6,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 
 import type { BuildingId } from "../api";
+import { MonthlyLogApp } from "../career/log/MonthlyLogApp";
 import { SkillsApp } from "../career/SkillsApp";
 import { CheckinPanel } from "../plan/CheckinPanel";
 import { GroceryPanel } from "../plan/GroceryPanel";
@@ -39,6 +40,7 @@ const ICONS: Record<string, string> = {
   platforms: "🛰",
   log: "✎",
   skills: "✦",
+  monthly: "✎",
   competencies: "◎",
   archive: "▥",
   resume: "☰",
@@ -153,8 +155,9 @@ export function Desktop({ id, name }: { id: BuildingId; name: string }) {
                     <StatementsPanel />
                   ) : openApp === "platforms" ? (
                     <PlatformsPanel />
-                  ) : // Flight School has a "log" app too; only Opportunity Office's opens this.
-                  id === "jobs" && openApp === "log" ? (
+                  ) : openApp === "monthly" ? (
+                    <MonthlyLogApp />
+                  ) : openApp === "log" ? (
                     <LogPanel />
                   ) : (
                     <UnderConstruction name={name} />
