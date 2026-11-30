@@ -178,6 +178,7 @@ def seed_sample_database(clock: Callable[[], datetime] = utc_now) -> bool:
         seed_jobs(conn, now)
         seed_flight(conn, now)
         seed_flight_evidence(conn, now)
+        seed_flight_evidence_more(conn, now)
         seed_xp(conn, now)  # last: it marks the levels all the data above adds up to
         return seeded
     finally:
@@ -1173,6 +1174,82 @@ SAMPLE_FLIGHT_EXTRA_BULLETS: tuple[tuple[SampleBullet, ...], ...] = (
 )
 
 
+FLIGHT_EVIDENCE_MORE_KEY = "sample_flight_evidence_more_seeded"
+# Made-up hobby projects and ways of practising, for the second batch of extra bullets.
+_PRACTICE_PROJECTS = (
+    "Backyard weather station",
+    "Bike repair stand",
+    "Rain barrel overflow",
+    "Toy rover kit",
+    "Garden club watering rota",
+    "Volunteer tool library",
+    "Craft-stick model bridge",
+    "Home energy log",
+    "Board game night budget",
+    "Neighbourhood cleanup map",
+    "Balcony planter",
+    "Practice puzzle set",
+    "Community fridge rota",
+    "Kite build",
+)
+_PRACTICE_ACTIONS = (
+    "practised",
+    "used",
+    "brushed up on",
+    "applied",
+    "spent an evening on",
+    "kept working on",
+)
+
+
+def _more_bullets() -> tuple[tuple[SampleBullet, ...], ...]:
+    """The second batch: enough made-up bullets that each skill has the approved mockup's
+    detail (more for higher levels). One group per made-up month, oldest first, naming
+    only skills that exist by then. Worked out from SAMPLE_FLIGHT_MONTHS, so it follows
+    any change there; the same every time."""
+    months = len(SAMPLE_FLIGHT_MONTHS)
+    first: dict[str, int] = {}
+    category: dict[str, int] = {}
+    level: dict[str, int] = {}
+    for i, month in enumerate(SAMPLE_FLIGHT_MONTHS):
+        for skill in month.skills:
+            first[skill.name], category[skill.name] = i, skill.category
+            level[skill.name] = skill.level
+        for change in month.changes:
+            level[change.skill] = change.to
+    picks: list[list[str]] = [[] for _ in range(months)]
+    for n, name in enumerate(first):
+        span = range(first[name], months)
+        for k in range(3 * level[name] - 1 + n % 3):
+            picks[span[k % len(span)]].append(name)
+    used: set[str] = set()
+    count = 0
+    groups = []
+    for month_picks in picks:
+        waiting = sorted(month_picks, key=lambda name: (category[name], name))
+        bullets = []
+        while waiting:
+            skills = [waiting.pop(0)]
+            partner = next((x for x in waiting if x != skills[0]), None)
+            if partner is not None and count % 2 == 0:
+                waiting.remove(partner)
+                skills.append(partner)
+            while True:
+                project = _PRACTICE_PROJECTS[count % len(_PRACTICE_PROJECTS)]
+                action = _PRACTICE_ACTIONS[(count // len(_PRACTICE_PROJECTS)) % 6]
+                text = f"{project}: {action} {' and '.join(skills)}."
+                count += 1
+                if text not in used:
+                    break
+            used.add(text)
+            bullets.append(SampleBullet(text, tuple(skills)))
+        groups.append(tuple(bullets))
+    return tuple(groups)
+
+
+SAMPLE_FLIGHT_MORE_BULLETS: tuple[tuple[SampleBullet, ...], ...] = _more_bullets()
+
+
 def seed_flight_evidence(conn: sqlite3.Connection, now: datetime) -> bool:
     """The extra made-up bullets, once. Sample database only.
 
@@ -1181,21 +1258,50 @@ def seed_flight_evidence(conn: sqlite3.Connection, now: datetime) -> bool:
     or an earlier one: Flight School data made by hand is left alone. `now` isn't used,
     as the months are the ones already saved.
     """
+    return _seed_extra_bullets(
+        conn,
+        SAMPLE_FLIGHT_EXTRA_BULLETS,
+        key=FLIGHT_EVIDENCE_SEEDED_KEY,
+        after=FLIGHT_SEEDED_KEY,
+    )
+
+
+def seed_flight_evidence_more(conn: sqlite3.Connection, now: datetime) -> bool:
+    """The second batch of made-up bullets (the mockup's detail), once. Sample only.
+
+    Like seed_flight_evidence, and only after it, so an older Sample database gets it
+    too. `now` isn't used.
+    """
+    return _seed_extra_bullets(
+        conn,
+        SAMPLE_FLIGHT_MORE_BULLETS,
+        key=FLIGHT_EVIDENCE_MORE_KEY,
+        after=FLIGHT_EVIDENCE_SEEDED_KEY,
+    )
+
+
+def _seed_extra_bullets(
+    conn: sqlite3.Connection,
+    batch: tuple[tuple[SampleBullet, ...], ...],
+    *,
+    key: str,
+    after: str,
+) -> bool:
     label = conn.execute("SELECT value FROM meta WHERE key = 'db_kind'").fetchone()
     if label is None or label[0] != DbKind.SAMPLE.value:
         raise DatabaseError("Sample Flight School evidence only goes into the Sample database.")
 
     def work() -> bool:
         keys = {r[0] for r in conn.execute("SELECT key FROM meta")}
-        if FLIGHT_EVIDENCE_SEEDED_KEY in keys or FLIGHT_SEEDED_KEY not in keys:
+        if key in keys or after not in keys:
             return False
         # The six finished first are the made-up ones, oldest first: any month logged
         # by hand was finished after them.
         months = conn.execute(
             "SELECT month FROM fs_months WHERE status = 'done' ORDER BY done_at, rowid LIMIT ?",
-            (len(SAMPLE_FLIGHT_EXTRA_BULLETS),),
+            (len(batch),),
         ).fetchall()
-        for (month,), bullets in zip(months, SAMPLE_FLIGHT_EXTRA_BULLETS, strict=True):
+        for (month,), bullets in zip(months, batch, strict=True):
             conn.executemany(
                 "INSERT INTO fs_bullets (month, text, links_json) VALUES (?, ?, ?)",
                 [
@@ -1207,7 +1313,7 @@ def seed_flight_evidence(conn: sqlite3.Connection, now: datetime) -> bool:
                     for b in bullets
                 ],
             )
-        conn.execute("INSERT INTO meta (key, value) VALUES (?, '1')", (FLIGHT_EVIDENCE_SEEDED_KEY,))
+        conn.execute("INSERT INTO meta (key, value) VALUES (?, '1')", (key,))
         return True
 
     return with_transaction(conn, work, immediate=True)
