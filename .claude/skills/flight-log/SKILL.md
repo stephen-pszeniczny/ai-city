@@ -16,12 +16,16 @@ don't look for another way to run one.
 ## Steps
 
 1. **Month.** Default is last month (`YYYY-MM`). Confirm it in one line.
-2. **Collect the dump.** Ask him to paste or type what he did that month: main-job work at a
-   general level, side roles without anything confidential, and any rough notes from his
-   tablet. He may share photos of handwritten pages: read them and use only the text; never
-   save, copy or describe the images anywhere else. Daily detail isn't expected.
-3. **Save the draft** (add to it if he sends more). Write his text to a file in this
-   session's scratch folder with the Write tool, then
+2. **Collect the dump.** First run `flight.py draft 2026-11`: he usually writes it up in the
+   app's Monthly log. If there's text there, don't ask him to paste it again; just ask
+   whether he has anything to add (notes or photos). If it's empty, ask him to paste or type
+   what he did that month: main-job work at a general level, side roles without anything
+   confidential, and any rough notes from his tablet. He may share photos of handwritten
+   pages: read them and use only the text; never save, copy or describe the images anywhere
+   else. Daily detail isn't expected.
+3. **Save only new text** (`save-draft` adds to the draft, so never save text that's already
+   in it; skip this step if he has nothing new). Write it to a file in this session's
+   scratch folder with the Write tool, then
    `.venv/bin/python scripts/flight.py save-draft 2026-11 < <that file>`.
    Never put his text inside a shell command or quotes (`$40/hr` would be mangled).
    Show him nothing he didn't write.
@@ -49,8 +53,9 @@ don't look for another way to run one.
      change a proposal's `action` or `item`.
 6. **Save them:** write the JSON to this session's scratch folder (never inside the repo), then
    `flight.py propose 2026-11 <file>`. If it's refused, fix the item it names and try again.
-7. **Review with him, one at a time:** `flight.py pending 2026-11`; show each proposal as a few
-   short lines, with its `source` quote (if it has one) under it; he says accept, edit or
+7. **Send him to the app to review:** Flight School's computer → **Monthly log**, one card at
+   a time (Accept, Edit, Reject). Only if he'd rather review here: `flight.py pending
+   2026-11`; show each proposal as a few short lines, with its `source` quote (if it has one) under it; he says accept, edit or
    reject. For an edit, write his edited payload to a file and run
    `flight.py decide <id> edit <file>`; otherwise `flight.py decide <id> accept|reject`.
    The edited payload replaces the whole proposal, so carry its `source` and `hours` over
