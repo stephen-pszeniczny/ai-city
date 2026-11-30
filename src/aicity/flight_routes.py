@@ -7,8 +7,8 @@
     GET  /api/career/overview     the Overview numbers, plus "experience" as above
     POST /api/career/recommendations/{rec_id}/send
                                   open recommendation -> a to-do: {"task_id"}
-    GET  /api/career/log          the Monthly log view of last month (flight_log.py)
-    PUT  /api/career/log/draft    {"month", "text"} -> {"saved_at"}: last month's write-up
+    GET  /api/career/log          the Monthly log view (flight_log.py)
+    PUT  /api/career/log/draft    {"month", "text"} -> {"saved_at"}: that month's write-up
     POST /api/career/log/proposals/{proposal_id}
                                   {"action": accept|edit|reject, "payload"} -> the log view
 
@@ -28,14 +28,15 @@ with no [career] section or with unreadable settings. The web and the overview d
 need the settings file to be readable. Sending and the log routes use the default stale
 days if the file can't be read from disk.
 
-The write-up can be saved only for last month, and only until it has proposals; the store
-checks that under its write lock. An edit never takes a source quote from the browser:
-the stored one is kept.
+The log month is the oldest month with a review still open, or else last month. Only its
+write-up can be saved, and only until it has proposals; the store checks that second rule
+under its write lock. An edit never takes a source quote from the browser: the stored one
+is kept.
 
 Answers: 400 a draft or decision the engine refuses (with its message), 403 locked or
 Touch ID didn't confirm, 404 no such recommendation or proposal, 409 already waiting for
 Touch ID, the recommendation isn't open, the write-up is locked, the proposal is already
-decided or it can't be applied, 422 a draft for any month but last month or a badly
+decided or it can't be applied, 422 a draft for any month but the log month or a badly
 shaped request, 503 Touch ID can't run, or (from the app's handler, when sending or
 using the log) a missing or invalid settings file.
 """
@@ -52,7 +53,7 @@ from aicity.career_settings import CareerSettings
 from aicity.competencies import COMPETENCIES
 from aicity.db import DatabaseError, DbKind, db_path, open_database
 from aicity.experience import DEFAULT_TARGET, progress, sample_start
-from aicity.flight_log import log_month, log_view
+from aicity.flight_log import current_log_month, log_view
 from aicity.flight_reminder import log_due
 from aicity.flight_store import FlightConflict, FlightError, FlightNotFound, FlightStore
 from aicity.flight_web import overview, web_graph
@@ -242,9 +243,11 @@ def monthly_log(request: Request) -> dict:
 
 @router.put("/log/draft")
 def save_log_draft(body: DraftIn, request: Request) -> dict[str, str]:
-    if body.month != log_month(_today(request)):
-        raise HTTPException(status_code=422, detail="Only last month's write-up can be saved.")
     with _open(request) as store, _engine_errors():
+        if body.month != current_log_month(store, _today(request)):
+            raise HTTPException(
+                status_code=422, detail="Only the current log month's write-up can be saved."
+            )
         stamp = store.save_draft(body.month, body.text, lock_once_proposed=True)
     return {"saved_at": stamp}
 

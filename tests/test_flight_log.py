@@ -9,7 +9,7 @@ import pytest
 
 from aicity.competencies import LIMITS
 from aicity.db import DbKind, open_database
-from aicity.flight_log import log_month, log_view, quote_found
+from aicity.flight_log import current_log_month, log_month, log_view, quote_found
 from aicity.flight_proposals import KINDS
 from aicity.flight_store import DRAFT_MAX, FlightStore
 from aicity.tasks import TaskStore
@@ -188,7 +188,7 @@ def test_the_quote_is_lifted_out_and_checked(store):
 
 def test_counts_cover_this_month_only(store):
     known_skill(store)  # 2026-09: not counted
-    store.add_proposals("2026-10", [RESUME])  # still waiting: not shown
+    store.add_proposals("2026-12", [RESUME])  # a later month, also waiting: not shown
     ids = store.add_proposals("2026-11", [bullet(), bullet(), bullet(), EXAMPLE])
     store.decide(ids[0], "accept")
     store.decide(ids[1], "reject")
@@ -222,3 +222,31 @@ def test_a_done_month_has_its_summary(store):
         "study_minutes": 45,
         "resume_label": None,
     }
+
+
+def test_the_log_month_is_last_month_when_nothing_is_waiting(store):
+    store.save_draft("2026-09", "An old draft that was never analysed")
+    assert current_log_month(store, TODAY) == "2026-11"
+
+
+def test_an_unfinished_review_stays_after_the_calendar_moves_on(store):
+    store.save_draft("2026-09", "September's words.")
+    [september] = store.add_proposals("2026-09", [bullet(source="september's words")])
+    store.add_proposals("2026-10", [bullet()])  # newer, also waiting
+    assert current_log_month(store, TODAY) == "2026-09"  # the oldest comes first
+    view = log_view(store, TODAY)
+    assert (view["month"], view["status"]) == ("2026-09", "proposed")
+    assert view["draft"] == "September's words."
+    assert [p["id"] for p in view["pending"]] == [september]
+    assert view["pending"][0]["quote_found"] is True
+    assert view["counts"]["bullet"] == {"decided": 0, "total": 1}
+
+
+def test_finishing_the_old_months_returns_to_last_month(store):
+    [september] = store.add_proposals("2026-09", [bullet()])
+    [october] = store.add_proposals("2026-10", [bullet()])
+    store.decide(september, "accept")
+    assert log_view(store, TODAY)["month"] == "2026-10"
+    store.decide(october, "reject")
+    view = log_view(store, TODAY)
+    assert (view["month"], view["status"], view["pending"]) == ("2026-11", None, [])

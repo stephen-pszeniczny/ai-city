@@ -716,9 +716,26 @@ def test_draft_save_for_another_month_is_refused(personal_client, month):
     c = _keyed(personal_client)
     response = _put_draft(c, "x", month=month)
     assert response.status_code == 422
-    assert response.json() == {"detail": "Only last month's write-up can be saved."}
+    assert response.json() == {"detail": "Only the current log month's write-up can be saved."}
     with _personal_store() as store:
         assert store.conn.execute("SELECT count(*) FROM fs_months").fetchone()[0] == 0
+
+
+def test_an_older_review_holds_the_log_until_its_finished(personal_client):
+    c = _keyed(personal_client)
+    [pid] = _propose(QUOTED, month="2026-09")  # NOW's last month is October
+    view = c.get(LOG).json()
+    assert (view["month"], view["status"]) == ("2026-09", "proposed")
+    response = _put_draft(c, "x", month="2026-10")
+    assert response.status_code == 422
+    assert response.json() == {"detail": "Only the current log month's write-up can be saved."}
+    response = _put_draft(c, "x", month="2026-09")
+    assert response.status_code == 409
+    assert response.json() == LOCKED
+    with _personal_store() as store:
+        assert (store.draft("2026-09"), store.draft("2026-10")) == ("", "")
+    assert _decide(c, pid, "accept").json()["month"] == "2026-10"
+    assert _put_draft(c, "October's words.", month="2026-10").status_code == 200
 
 
 @pytest.mark.parametrize(

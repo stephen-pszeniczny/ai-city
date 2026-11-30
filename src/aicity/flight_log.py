@@ -1,8 +1,10 @@
-"""The Monthly log view: last month's write-up and the proposals waiting on it.
+"""The Monthly log view: one month's write-up and the proposals waiting on it.
 
-Reads only. The log month is the month before today. Each waiting proposal gets a display
-category (its colour) and its source quote, lifted out of the payload and looked up in
-the write-up. A quote that isn't found is flagged; it never blocks a decision.
+Reads only. The month shown is the oldest one still being reviewed (status 'proposed'),
+so an unfinished review stays reachable; with none, it's the month before today
+(current_log_month). Each waiting proposal gets a display category (its colour) and its
+source quote, lifted out of the payload and looked up in the write-up. A quote that isn't
+found is flagged; it never blocks a decision.
 """
 
 import json
@@ -17,8 +19,16 @@ _DECIDED = ("accepted", "edited", "rejected")
 
 
 def log_month(today: date) -> str:
-    """The month being logged, as YYYY-MM: the one before today's."""
+    """The month before today's, as YYYY-MM."""
     return (today.replace(day=1) - timedelta(days=1)).isoformat()[:7]
+
+
+def current_log_month(store: FlightStore, today: date) -> str:
+    """The oldest month still being reviewed, or else last month."""
+    oldest = store.conn.execute(
+        "SELECT min(month) FROM fs_months WHERE status = 'proposed'"
+    ).fetchone()[0]
+    return log_month(today) if oldest is None else oldest
 
 
 def quote_found(source: str, draft: str) -> bool:
@@ -28,9 +38,8 @@ def quote_found(source: str, draft: str) -> bool:
 
 
 def log_view(store: FlightStore, today: date) -> dict:
-    month = log_month(today)
     # One transaction, so a change from another program can't land between the reads.
-    return with_transaction(store.conn, lambda: _read(store, month))
+    return with_transaction(store.conn, lambda: _read(store, current_log_month(store, today)))
 
 
 def _read(store: FlightStore, month: str) -> dict:
