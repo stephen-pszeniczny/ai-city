@@ -9,6 +9,7 @@ import type { BuildingId } from "../api";
 import { ArchiveApp } from "../career/archive/ArchiveApp";
 import { CompetenciesApp } from "../career/competencies/CompetenciesApp";
 import { MonthlyLogApp } from "../career/log/MonthlyLogApp";
+import { ResumeApp } from "../career/resume/ResumeApp";
 import { SkillsApp } from "../career/SkillsApp";
 import { CheckinPanel } from "../plan/CheckinPanel";
 import { GroceryPanel } from "../plan/GroceryPanel";
@@ -168,6 +169,8 @@ export function Desktop({ id, name }: { id: BuildingId; name: string }) {
                     <CompetenciesApp />
                   ) : openApp === "archive" ? (
                     <ArchiveApp />
+                  ) : openApp === "resume" ? (
+                    <ResumeApp />
                   ) : openApp === "log" ? (
                     <LogPanel />
                   ) : (

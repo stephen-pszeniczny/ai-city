@@ -53,3 +53,17 @@ test("a locked export forgets the key and says why", async () => {
   assert.equal(told, 1);
   stop();
 });
+
+test("a download cut off part way is an ApiError, like any other failed call", async () => {
+  globalThis.fetch = (async () =>
+    new Response(
+      new ReadableStream({
+        start: (stream) => stream.error(new TypeError("made-up dropped connection")),
+      }),
+    )) as typeof fetch;
+  await assert.rejects(
+    exportResume(),
+    (e: unknown) =>
+      e instanceof ApiError && e.status === 0 && e.message === "The download didn't finish.",
+  );
+});

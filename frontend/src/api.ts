@@ -1178,7 +1178,13 @@ export async function exportResume(): Promise<{ blob: Blob; filename: string }> 
     throw err;
   }
   const named = /filename="([^"]+)"/.exec(response.headers.get("Content-Disposition") ?? "");
-  return { blob: await response.blob(), filename: named?.[1] ?? "resume.docx" };
+  let blob: Blob;
+  try {
+    blob = await response.blob();
+  } catch {
+    throw new ApiError(0, "The download didn't finish.");
+  }
+  return { blob, filename: named?.[1] ?? "resume.docx" };
 }
 
 // Study (flight_study.py).
