@@ -183,5 +183,6 @@ test("after a change to an example, exactly these answers are fetched again", ()
     ["career-web", "sample"],
     ["career-overview", "sample"],
     ["career-badge"],
+    ["xp"],
   ]);
 });

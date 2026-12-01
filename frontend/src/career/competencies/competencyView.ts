@@ -150,4 +150,5 @@ export const afterExampleChange = (mode: string): string[][] => [
   ["career-web", mode], // the skills web lights ready competencies
   ["career-overview", mode],
   ["career-badge"], // the ready count on the belt label and the robot's monitor
+  ["xp"], // ready examples earn Flight School XP
 ];
