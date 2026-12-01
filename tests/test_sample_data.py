@@ -9,18 +9,20 @@ import json
 import time
 from collections import Counter
 from contextlib import contextmanager
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 
 import pytest
 
-from aicity import config, flight_resume
+from aicity import config, flight_resume, sample_data
 from aicity.db import DatabaseError, DbKind, db_path, open_database
 from aicity.flight_reminder import log_due
 from aicity.flight_resume_view import resume_view
 from aicity.flight_store import FlightStore
 from aicity.flight_web import web_graph
+from aicity.jobs_settings import JobPlatform
 from aicity.sample_data import (
     SAMPLE_TASKS,
     last_seeded_payday,
@@ -1013,3 +1015,15 @@ def test_a_failed_resume_seed_saves_nothing(monkeypatch):
         assert resume_rows(conn) == before
         monkeypatch.undo()
         assert seed_flight_resume(conn, NOW) is True
+
+
+def test_a_sample_platform_the_resume_seeder_doesnt_know_sorts_last(monkeypatch):
+    extra = JobPlatform("vega", "Vega Desk", "https://example.com/vega", "active")
+    settings = replace(
+        sample_data.SAMPLE_JOBS, platforms=(extra, *sample_data.SAMPLE_JOBS.platforms)
+    )
+    monkeypatch.setattr(sample_data, "SAMPLE_JOBS", settings)
+    with sample_conn() as conn:
+        seed_jobs(conn, NOW)
+        assert seed_flight_resume(conn, NOW) is True
+        assert sample_resume_view(conn)["platforms_to_update"] == TO_UPDATE

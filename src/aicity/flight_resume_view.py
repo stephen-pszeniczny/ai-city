@@ -15,6 +15,7 @@ replaces in item order, then removes.
 import json
 import sqlite3
 
+from aicity.db import with_transaction
 from aicity.flight_resume import resume_imported, resume_sections
 
 HEADER_TITLE = "Name and contact"
@@ -24,6 +25,11 @@ CHANGED_MAX = 12
 def resume_view(conn: sqlite3.Connection, platforms_to_update: list[str]) -> dict:
     """What the Resume screen shows. platforms_to_update is passed through: it comes
     from Opportunity Office (jobs_store.label_out_of_date)."""
+    # One transaction, so a change from another program can't land between the reads.
+    return with_transaction(conn, lambda: _read(conn, platforms_to_update))
+
+
+def _read(conn: sqlite3.Connection, platforms_to_update: list[str]) -> dict:
     versions = conn.execute("SELECT count(*) FROM fs_resume_versions").fetchone()[0]
     newest = conn.execute(
         "SELECT label, snapshot_json FROM fs_resume_versions ORDER BY id DESC LIMIT 2"

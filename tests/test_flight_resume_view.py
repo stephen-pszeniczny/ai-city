@@ -152,3 +152,20 @@ def test_changed_lines_are_capped(conn):
     assert CHANGED_MAX == 12
     assert [c["text"] for c in view["changed"]] == [f"Made-up line {n}" for n in range(12)]
     assert view["sections"][1]["added"] == 15  # the count isn't capped
+
+
+def test_the_view_reads_in_one_transaction(conn):
+    confirm_import(conn, SECTIONS, now=NOW)
+    outside: list[str] = []
+    selects: list[str] = []
+
+    def trace(sql: str) -> None:
+        if sql.lstrip().upper().startswith("SELECT"):
+            selects.append(sql)
+            if not conn.in_transaction:
+                outside.append(sql)
+
+    conn.set_trace_callback(trace)
+    resume_view(conn, [])
+    assert selects
+    assert outside == []

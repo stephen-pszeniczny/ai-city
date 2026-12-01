@@ -102,7 +102,7 @@ from pydantic import BaseModel, ConfigDict
 from aicity import sample_data
 from aicity.career_settings import CareerSettings
 from aicity.competencies import COMPETENCIES
-from aicity.db import DatabaseError, DbKind, db_path, open_database
+from aicity.db import DatabaseError, DbKind, db_path, open_database, with_transaction
 from aicity.experience import DEFAULT_TARGET, progress, sample_start
 from aicity.flight_archive import archive_month, archive_view
 from aicity.flight_competencies import competencies_view, example_view
@@ -488,19 +488,30 @@ def _platforms_to_update(request: Request, conn: sqlite3.Connection) -> list[str
 @router.get("/resume")
 def resume(request: Request) -> dict:
     with _database(request) as conn:
-        return resume_view(conn, _platforms_to_update(request, conn))
+        # The platforms compare against the newest version's label: one transaction for
+        # both, so the command line can't add a version between them.
+        return with_transaction(
+            conn, lambda: resume_view(conn, _platforms_to_update(request, conn))
+        )
 
 
 @router.get("/resume/export")
 def export_resume(request: Request) -> Response:
-    with _database(request) as conn:
+    document = BytesIO()
+
+    def write() -> str:
+        """Fill the document; returns the version label that goes with it."""
         if not resume_imported(conn):
             raise HTTPException(status_code=409, detail=_NO_RESUME)
         label = conn.execute(
             "SELECT label FROM fs_resume_versions ORDER BY id DESC LIMIT 1"
         ).fetchone()[0]
-        document = BytesIO()
         export_docx(conn, document)
+        return label
+
+    with _database(request) as conn:
+        # One transaction, so the file's name and its text are the same version.
+        label = with_transaction(conn, write)
     filename = f"resume-{label.replace(' ', '-')}.docx"
     return Response(
         document.getvalue(),

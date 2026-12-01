@@ -1583,3 +1583,45 @@ def test_the_resume_works_without_jobs_settings(personal_client, tmp_path, broke
     assert response.status_code == 200
     assert response.json()["platforms_to_update"] == []
     assert c.get(EXPORT).status_code == 200
+
+
+@pytest.mark.parametrize("action", ["replace", "remove"])
+def test_a_proposal_naming_a_header_line_never_shows_it(personal_client, action):
+    c = _keyed(personal_client)
+    _import_resume()
+    with _personal_store() as store:
+        [header_item] = store.conn.execute(
+            "SELECT i.id FROM fs_resume_items i JOIN fs_resume_sections s "
+            "ON s.id = i.section_id WHERE s.header = 1"
+        ).fetchone()
+    change = {"section": "Experience", "action": action, "item": header_item, "text": "New words"}
+    _propose(change, kind="resume_change")
+    response = c.get(LOG)
+    [card] = response.json()["pending"]
+    assert (card["current_item_text"], card["current_item_section"]) == (None, None)
+    assert "robin" not in response.text.lower()
+
+
+@pytest.mark.parametrize("path", [RESUME, EXPORT])
+def test_the_resume_reads_share_one_transaction(sample_client, monkeypatch, path):
+    """So the command line can't change the resume between one read and the next."""
+    _import_resume(DbKind.SAMPLE)
+    outside: list[str] = []
+    selects: list[str] = []
+
+    def traced(*args):
+        conn = open_database(*args)
+
+        def trace(sql: str) -> None:
+            if sql.lstrip().upper().startswith("SELECT"):
+                selects.append(sql)
+                if not conn.in_transaction:
+                    outside.append(sql)
+
+        conn.set_trace_callback(trace)
+        return conn
+
+    monkeypatch.setattr(flight_routes, "open_database", traced)
+    assert sample_client.get(path).status_code == 200
+    assert selects
+    assert outside == []

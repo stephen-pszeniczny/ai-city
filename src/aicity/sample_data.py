@@ -1416,7 +1416,12 @@ def seed_flight_resume(conn: sqlite3.Connection, now: datetime) -> bool:
         jobs = JobsStore(conn, SAMPLE_JOBS, clock=lambda: now)
         applied = sorted(
             (c for c in jobs.platforms() if has_applied(c.status)),
-            key=lambda c: _SAMPLE_OLD_LABEL_FIRST.index(c.id),
+            # A platform not named there sorts last: this runs at app startup.
+            key=lambda c: (
+                _SAMPLE_OLD_LABEL_FIRST.index(c.id)
+                if c.id in _SAMPLE_OLD_LABEL_FIRST
+                else len(_SAMPLE_OLD_LABEL_FIRST)
+            ),
         )
         for position, card in enumerate(applied):
             if position >= 2:
