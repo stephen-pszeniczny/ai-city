@@ -21,12 +21,29 @@ export function warnOnLeave(state: SaveState, unsaved: boolean, before: boolean)
   return state.kind === "error" && !state.locked && unsaved;
 }
 
+/** A log view with the mode it was loaded in. */
+export interface Shown<V> {
+  mode: string;
+  view: V;
+}
+
 /**
  * Which log view the write-up shows. Unsaved text keeps its own month on screen when the
- * log moves on, so nothing typed disappears.
+ * log moves on, so nothing typed disappears. Never across a mode change: the other
+ * mode's view is let go, typing and all.
  */
-export const shownView = <V extends { month: string }>(held: V, latest: V, holding: boolean): V =>
-  holding && latest.month !== held.month ? held : latest;
+export const shownView = <V extends { month: string }>(
+  held: Shown<V> | undefined,
+  latest: Shown<V>,
+  holding: boolean,
+): Shown<V> =>
+  holding && held?.mode === latest.mode && latest.view.month !== held.view.month ? held : latest;
+
+/**
+ * Whether leaving the write-up saves what's still waiting. Not once the app has left the
+ * mode it was typed in, or while that mode is being asked for again.
+ */
+export const flushOnLeave = (typedIn: string, now: string | undefined) => now === typedIn;
 
 export function createSaveQueue({
   save,
@@ -101,6 +118,11 @@ export function createSaveQueue({
       stopTimer();
       waiting = null;
       failed = null;
+    },
+    /** Drop unsaved text and send nothing more, even after a save already on its way. */
+    stop() {
+      stopped = true;
+      this.abandon();
     },
     /** Whether any typed text isn't saved yet. */
     dirty: () => waiting !== null || inFlight !== null || failed !== null,

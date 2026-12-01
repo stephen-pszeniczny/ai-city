@@ -136,11 +136,11 @@ export function canSave(sheet: Sheet, limits: ExampleParts<number>): boolean {
 }
 
 /**
- * Whether an open sheet stays up. After the app's mode changes it closes, so the other
- * mode's text doesn't linger, unless there is typing that would be lost.
+ * Whether an open sheet stays up. After the app's mode changes it closes, typed in or
+ * not: the other mode's text must not stay on screen.
  */
-export const keepSheet = (openedIn: string, now: string | undefined, changed: boolean) =>
-  changed || now === undefined || now === openedIn;
+export const keepSheet = (openedIn: string, now: string | undefined) =>
+  now === undefined || now === openedIn;
 
 // --- After a change ------------------------------------------------------------
 

@@ -15,6 +15,7 @@ import {
   type StudyView,
 } from "../../api";
 import { CareerGate } from "../CareerGate";
+import { replaceCached } from "../gateView";
 import { visibleText } from "../log/visible";
 import { CATEGORY_COLOURS, type Category } from "../web/colours";
 import { isAlreadySent, minutesText, recChip, refreshAfterSendError } from "../web/panelRows";
@@ -125,7 +126,7 @@ function Sheet({ view, mode }: { view: StudyView; mode: Mode }) {
     onSuccess: async (reply, w) => {
       // A fetch already under way would bring back the old totals.
       await client.cancelQueries({ queryKey: key });
-      client.setQueryData<StudyView>(key, reply);
+      replaceCached<StudyView>(client, key, reply);
       if (w.kind === "target") {
         setChoosing(false);
         return;

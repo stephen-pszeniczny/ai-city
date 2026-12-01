@@ -4,6 +4,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
 import { ApiError, decideProposal, type LogProposal, type LogView, type Mode } from "../../api";
+import { replaceCached } from "../gateView";
 import { monthName } from "../web/panelRows";
 import { keyAction } from "./keys";
 import { afterDecision } from "./logText";
@@ -67,10 +68,12 @@ function Deciding({ proposal, view, mode }: { proposal: LogProposal; view: LogVi
   const [editing, setEditing] = useState(false);
 
   const decide = useMutation({
+    // The engine is on this Mac: never held to send later.
+    networkMode: "always",
     mutationFn: ({ action, payload }: { action: Action; payload?: Record<string, unknown> }) =>
       decideProposal(proposal.id, action, mode, payload),
     onSuccess: (next) => {
-      client.setQueryData(["career-log", mode], next);
+      replaceCached(client, ["career-log", mode], next);
       // A finished month ticks its to-do, changes the web and the badge.
       for (const queryKey of [
         ["career-web", mode],

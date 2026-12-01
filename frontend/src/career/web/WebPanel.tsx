@@ -172,6 +172,8 @@ function Send({ node, graph, mode }: Pick<Props, "node" | "graph" | "mode">) {
     void client.invalidateQueries({ queryKey: ["tasks", "open"] });
   };
   const send = useMutation({
+    // The engine is on this Mac: never held to send later.
+    networkMode: "always",
     mutationFn: (id: number) => sendRecommendation(id, mode),
     onSuccess: refresh,
     onError: (err) => {

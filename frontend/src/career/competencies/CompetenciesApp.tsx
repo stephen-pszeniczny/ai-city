@@ -50,8 +50,7 @@ function Competencies() {
     enabled: mode.data !== undefined,
     retry: false,
   });
-  // The open sheet remembers the mode it was opened in. It lives here, outside the
-  // list that's drawn afresh for each mode, so a mode change can't drop typed text.
+  // The open sheet remembers the mode it was opened in, and its save says so.
   const [sheet, setSheet] = useState<{ id: number; mode: Mode } | null>(null);
 
   // Keyboard focus goes back to the button that opened the sheet, once the list

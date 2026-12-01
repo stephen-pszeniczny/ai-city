@@ -848,6 +848,12 @@ const forgetCareerKey = () => {
   careerKey = null;
 };
 
+/** Forgets the key and brings back the lock on any open Flight School screen. */
+export function dropCareerKey(): void {
+  forgetCareerKey();
+  careerLockListeners.forEach((listener) => listener());
+}
+
 export async function unlockCareer(): Promise<void> {
   const { key } = await request<{ key: string | null }>("POST", "/api/career/unlock");
   careerKey = key;
@@ -863,10 +869,7 @@ export async function career<T>(method: string, path: string, body?: unknown): P
       careerKey ? { "X-Career-Key": careerKey } : undefined,
     );
   } catch (err) {
-    if (err instanceof ApiError && err.status === 403) {
-      careerKey = null; // locked again
-      careerLockListeners.forEach((listener) => listener());
-    }
+    if (err instanceof ApiError && err.status === 403) dropCareerKey(); // locked again
     throw err;
   }
 }

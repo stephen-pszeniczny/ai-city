@@ -1,9 +1,11 @@
 // Every Flight School screen sits behind this: in Personal mode it shows the Touch ID
 // lock until Flight School is unlocked for this app session, and any "locked" answer
 // from the engine (a restart, a mode switch) brings the lock back. When the mode check
-// works again after failing, the screen's data is fetched again to get that answer.
+// works again after failing, the screen's data is fetched again to get that answer. A
+// mode change draws the screen afresh, so nothing typed or picked in the other mode
+// stays (the cached data and the key are dropped by modeWatch.ts).
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 
 import { getMode, hasCareerKey, onCareerLocked, unlockCareer } from "../api";
 import { VaultLockScreen } from "../vault/VaultLockScreen";
@@ -42,5 +44,5 @@ export function CareerGate({ children }: { children: ReactNode }) {
       />
     );
   }
-  return <>{children}</>;
+  return <Fragment key={mode.data}>{children}</Fragment>;
 }
