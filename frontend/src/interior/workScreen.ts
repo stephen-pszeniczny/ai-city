@@ -48,9 +48,10 @@ const LOGS: Record<BuildingId, string[]> = {
     "Comparing pay with the floor",
   ],
   career: [
-    "Mapping the skills gap view",
-    "Planning study tracks",
-    "Designing the archive",
+    "Drawing the skills web",
+    "Counting ready competencies",
+    "Adding up study time",
+    "Filing the archive",
     "Fuelling the training rocket",
   ],
   mail: [

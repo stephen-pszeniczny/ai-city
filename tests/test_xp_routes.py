@@ -14,7 +14,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from aicity import config, sample_data, xp_routes
+from aicity import config, sample_data, xp_routes, xp_rules
 from aicity.db import DatabaseError, DbKind, db_path, open_database
 from aicity.main import create_app
 from aicity.settings import BUILDING_IDS
@@ -278,7 +278,7 @@ def test_seeded_sample_belt_is_mid_level(client):
     """The head start puts the made-up data near the levels screenshots aim for."""
     sample_data.seed_sample_database(lambda: NOW)
     levels = {b["id"]: b["level"] for b in get_xp(client)["buildings"] if b["earning"]}
-    for building_id, aim in {"planner": 34, "finance": 27, "jobs": 22}.items():
+    for building_id, aim in {"planner": 34, "finance": 27, "jobs": 22, "career": 42}.items():
         assert abs(levels[building_id] - aim) <= 2, levels
 
 
@@ -435,7 +435,7 @@ def test_seeded_sample_shows_growth_with_one_upgrade_waiting(client):
     sample_data.seed_sample_database(lambda: NOW)
     body = get_xp(client)
     by_id = {b["id"]: b for b in body["buildings"]}
-    for building_id in ("planner", "finance"):
+    for building_id in ("planner", "finance", "career"):
         b = by_id[building_id]
         assert (b["seen_level"], b["celebrated_tier"]) == (b["level"], b["tier"])
     jobs = by_id["jobs"]
@@ -456,11 +456,52 @@ def test_sample_xp_seen_is_seeded_once(client):
     assert sql(DbKind.SAMPLE, "SELECT * FROM xp_seen ORDER BY key") == first
 
 
+def test_an_older_sample_database_gets_career_xp_marked_once(client, monkeypatch):
+    """Seeded before Flight School earned XP: it must not replay any level-up."""
+    with monkeypatch.context() as before:
+        before.setattr(xp_rules, "EARNING_BUILDINGS", frozenset({"planner", "finance", "jobs"}))
+        before.setattr(sample_data, "seed_xp_career", lambda conn, now: False)
+        sample_data.seed_sample_database(lambda: NOW)
+    assert sql(DbKind.SAMPLE, "SELECT 1 FROM xp_seen WHERE key = 'career'") == []
+    old = get_xp(client)
+    # What the update alone would show: an upgrade waiting to replay.
+    assert building(client, "career")["upgrade_waiting"] is True
+
+    sample_data.seed_sample_database(lambda: NOW)
+    body = get_xp(client)
+    career = building(client, "career")
+    assert career["level"] >= 10
+    assert (career["seen_level"], career["celebrated_tier"]) == (career["level"], career["tier"])
+    assert career["upgrade_waiting"] is False
+    assert body["belt"]["level"] == body["belt"]["seen_level"] > old["belt"]["seen_level"]
+    # Opportunity Office's waiting upgrade is left for the demo.
+    assert [b["id"] for b in body["buildings"] if b["upgrade_waiting"]] == ["jobs"]
+
+    first = sql(DbKind.SAMPLE, "SELECT * FROM xp_seen ORDER BY key")
+    add_study(DbKind.SAMPLE, 400)  # more to earn: a later start must not mark it seen
+    conn = open_database(db_path(DbKind.SAMPLE), DbKind.SAMPLE)
+    try:
+        assert sample_data.seed_xp_career(conn, NOW) is False
+    finally:
+        conn.close()
+    assert sql(DbKind.SAMPLE, "SELECT * FROM xp_seen ORDER BY key") == first
+
+
+def add_study(kind: DbKind, minutes: int) -> None:
+    sql(
+        kind,
+        "INSERT INTO fs_study (day, minutes, created_at) VALUES ('2026-11-21', ?, ?)",
+        [(minutes, STAMP)],
+    )
+
+
 def test_xp_seen_is_never_seeded_into_personal(app):
     conn = open_database(db_path(DbKind.PERSONAL), DbKind.PERSONAL)
     try:
         with pytest.raises(DatabaseError):
             sample_data.seed_xp(conn, NOW)
+        with pytest.raises(DatabaseError):
+            sample_data.seed_xp_career(conn, NOW)
         assert conn.execute("SELECT count(*) FROM xp_seen").fetchone()[0] == 0
     finally:
         conn.close()

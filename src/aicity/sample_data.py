@@ -52,7 +52,7 @@ from aicity.settings import (
 from aicity.side_work import SideWorkStore
 from aicity.side_work_math import expected_cents, pay_period, rate_text, to_cad_cents
 from aicity.tasks import TaskStore, utc_now
-from aicity.xp import XpStore, backfill_routine_finishes, belt_view, building_view
+from aicity.xp import BuildingXp, XpStore, backfill_routine_finishes, belt_view, building_view
 
 SEEDED_KEY = "sample_seeded"
 
@@ -97,8 +97,9 @@ SAMPLE_INCOME = IncomeSettings(
 
 # Made-up XP added to each earning building in Sample mode only (never stored), so
 # screenshots show a belt part-way up: with the seeded records, about Mission Control
-# level 34, the Vault 27 and Opportunity Office 22.
-SAMPLE_XP_HEAD_START: dict[str, int] = {"planner": 4500, "finance": 60, "jobs": 270}
+# level 34, the Vault 27, Opportunity Office 22 and Flight School 42 (its made-up
+# records already put it well up, so its head start is small).
+SAMPLE_XP_HEAD_START: dict[str, int] = {"planner": 4500, "finance": 60, "jobs": 270, "career": 25}
 
 # Sample mode's Opportunity Office settings: made-up platforms, never the private
 # settings. Nothing is ever fetched from them.
@@ -188,7 +189,8 @@ def seed_sample_database(clock: Callable[[], datetime] = utc_now) -> bool:
         seed_flight_evidence(conn, now)
         seed_flight_evidence_more(conn, now)
         seed_flight_resume(conn, now)  # after seed_jobs: it sets those profiles' labels
-        seed_xp(conn, now)  # last: it marks the levels all the data above adds up to
+        seed_xp(conn, now)  # after the data: it marks the levels all of it adds up to
+        seed_xp_career(conn, now)  # after seed_xp: for a database seeded before it
         return seeded
     finally:
         conn.close()
@@ -1455,12 +1457,7 @@ def seed_xp(conn: sqlite3.Connection, now: datetime) -> bool:
     store = XpStore(conn, clock=lambda: now)
 
     def work() -> None:
-        views = [
-            building_view(
-                conn, bid, SAMPLE_ROUTINES, None, head_start=SAMPLE_XP_HEAD_START.get(bid, 0)
-            )
-            for bid in BUILDING_IDS
-        ]
+        views = _sample_xp_views(conn)
         for view in views:
             if not view.earning:
                 continue
@@ -1474,6 +1471,45 @@ def seed_xp(conn: sqlite3.Connection, now: datetime) -> bool:
 
     with_transaction(conn, work, immediate=True)
     return True
+
+
+XP_CAREER_SEEDED_KEY = "sample_xp_career_seeded"
+
+
+def seed_xp_career(conn: sqlite3.Connection, now: datetime) -> bool:
+    """Mark Flight School's XP as already shown, once, when it starts earning. Sample only.
+
+    For a Sample database seed_xp already ran on: Flight School's level and upgrades,
+    and the belt level they add to, count as seen, so none of it replays. No other
+    building is touched, so a waiting upgrade stays waiting. After a fresh seed_xp it
+    changes nothing, since what has been shown only goes up.
+    """
+    label = conn.execute("SELECT value FROM meta WHERE key = 'db_kind'").fetchone()
+    if label is None or label[0] != DbKind.SAMPLE.value:
+        raise DatabaseError("Sample XP only goes into the Sample database.")
+    store = XpStore(conn, clock=lambda: now)
+
+    def work() -> bool:
+        key = XP_CAREER_SEEDED_KEY
+        if conn.execute("SELECT 1 FROM meta WHERE key = ?", (key,)).fetchone():
+            return False
+        views = _sample_xp_views(conn)
+        career = next(v for v in views if v.id == "career")
+        store.mark_celebrated("career", career.tier, current_tier=career.tier)
+        store.mark_seen("career", career.level)
+        store.mark_seen("belt", belt_view(views, BUILDING_IDS, seen_level=0).level)
+        conn.execute("INSERT INTO meta (key, value) VALUES (?, '1')", (key,))
+        return True
+
+    return with_transaction(conn, work, immediate=True)
+
+
+def _sample_xp_views(conn: sqlite3.Connection) -> list[BuildingXp]:
+    """Every building as Sample shows it, head start included."""
+    return [
+        building_view(conn, bid, SAMPLE_ROUTINES, None, head_start=SAMPLE_XP_HEAD_START.get(bid, 0))
+        for bid in BUILDING_IDS
+    ]
 
 
 CHECKIN_SEEDED_KEY = "sample_checkin_seeded"

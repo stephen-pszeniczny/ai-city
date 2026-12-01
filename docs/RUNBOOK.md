@@ -158,6 +158,12 @@ _Added as problems come up. Format: **Symptom** → what to do._
 
 **Archive app** → on Flight School's computer. A column per finished month (blue: competencies ready when it was finished; green on top: levels gained), with the month finished last outlined. Click a column for that month's chips and log bullets (**+ N more** shows the rest). The experience chip is your own estimate. It only shows; nothing here changes your data.
 
+**Resume app** → on Flight School's computer, once your resume is imported (below). It shows the current version label, the resume's sections, what changed in each version and which platforms still show an older label (refresh those profiles, then update them in Opportunity Office). **Export** saves a fresh Word file.
+
+**Study app** → on Flight School's computer. This month's total and a bar per week. Log minutes in one tap or type them (with a skill if you like). The weekly target starts at 0, and minutes can be logged without one. **→ To-dos** sends an open suggestion to Mission Control once.
+
+**Study chip** → in the Sunday check-in, **+ Study** (after your usual events, while the week has days left) fills the event form with Study, 7–8 PM on the first open day. Change anything, then **Add**; nothing is added until you do.
+
 **Flight School experience tracker** → counts whole months from your start date toward a target. It shows as a ring in the Overview orb on the skills web and as a chip in the Archive app, labelled as your own estimate. **Update the app first** (section 5), **then** add the keys: an older version rejects keys it doesn't know and refuses the settings file. All three are optional and go under `[career]`: `experience_start` (a date with no quotes or time, like the made-up `experience_start = 2020-01-06`), `experience_months` (the target, 1 to 120, default 24) and `experience_paused_months` (whole months of gaps to take out, 0 to 600, default 0). Check it with `.venv/bin/python scripts/flight.py experience`: it prints months only, never the date (without a start date, it says none is set). The result is your own estimate, worked out from what you typed.
 
 **Flight School approval prompts** → in this project Claude Code asks before `decide`, `example-status`, `example-edit`, `resume-export`, `resume-import --confirm` and `save-draft --replace` (the `ask` list in `.claude/settings.json`; `/permissions` shows it). For the monthly run, use the default permission mode, read each command and web search before approving it, and don't pick “Yes, and don't ask again”.
@@ -183,7 +189,7 @@ _Added as problems come up. Format: **Symptom** → what to do._
 8. If it needs them: a size limit in `look.ts` `scaleByBuilding`, and a level-up shuttle spot in `cargoRoute.ts` (`SPOTS`).
 9. Tests: add it to the lists in `frontend/tests/ladders.test.ts` and `growthStub.ts` (growth, clearance and shuttle tests loop over these, but some name `jobs` and `career` directly, so check those). In `tests/test_xp.py` and `tests/test_xp_routes.py`, fix tests that expect it to earn nothing. Run both test suites.
 
-**Flight School** already has its XP rules, ladder, piece models and landmark stages: switching it on is steps 1, 3 and 4 plus the tests. It has no made-up Sample records yet.
+**Flight School** is switched on: it earns XP and shows its spaceship instead of the construction sign. A Sample database made before then has its Flight School level marked as already seen the next time the app starts (`seed_xp_career`), so nothing replays and no reset is needed. A Personal database isn't seeded: XP from records you already have counts at once, and any upgrades it has reached play together, once, the first time you open the building.
 
 **A commit is blocked by gitleaks** → read the RuleID it printed. If it's a real secret or account number, follow section 7, Case A. If it's a false positive, ask Claude Code to add a narrow allowlist entry to `.gitleaks.toml`. Never disable the rule, and never use `--no-verify`.
 

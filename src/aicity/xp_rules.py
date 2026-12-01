@@ -5,8 +5,7 @@ worked out from the database each time and never stored.
 """
 
 # The buildings earning XP now: the built ones, in step with frontend/src/belt/built.ts.
-# "career" (Flight School) joins when its screens ship; its rules are already written.
-EARNING_BUILDINGS: frozenset[str] = frozenset({"planner", "finance", "jobs"})
+EARNING_BUILDINGS: frozenset[str] = frozenset({"planner", "finance", "jobs", "career"})
 
 # What each event is worth. "A day" is a local day; no cap means every one counts.
 TODO_XP = 10

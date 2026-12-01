@@ -1,13 +1,14 @@
 // The Sunday check-in: plan the coming week on one screen, top to bottom.
 //   1. the week at a glance (fixed blocks from settings)
-//   2. add events: usual-event chips, or any other event, side work or build block
+//   2. add events: usual-event chips, the Study chip, or any other event, side work
+//      or build block
 //   3. the grocery day
 //   4. to-dos needing attention before the week starts
 //   5. finish (can be reopened any time: it edits the saved week, nothing doubles)
 // Which week it plans comes from the server (Sunday from noon: next week; otherwise this
 // week until it's checked in).
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useState, type CSSProperties } from "react";
 import { useOpenApp } from "../desktop/DesktopContext";
 
 import {
@@ -23,7 +24,8 @@ import {
   type UsualEvent,
 } from "../api";
 import { BlockForm, EVENT_KINDS } from "./BlockForm";
-import { addedEvents, chipState, needsAttention } from "./checkin";
+import { CATEGORY_COLOURS } from "../career/web/colours";
+import { addedEvents, chipState, needsAttention, studyChipForm } from "./checkin";
 import { itemCountLabel } from "./grocery";
 import { timelineSegments } from "./timeline";
 import { dayLabel, dayTile, isPast } from "./week";
@@ -35,7 +37,8 @@ export function CheckinPanel() {
   const client = useQueryClient();
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
-  const [adding, setAdding] = useState(false);
+  // Which event form is open: a blank one, or the Study chip's. Only ever one.
+  const [adding, setAdding] = useState<null | "other" | "study">(null);
 
   // The week this panel plans: whichever the server picks on first open, then kept, so
   // finishing (which makes the server look ahead to next week) doesn't switch weeks.
@@ -101,6 +104,7 @@ export function CheckinPanel() {
   const openDays = w.days.map((d) => d.day).filter((d) => !isPast(d, w.today));
   const events = addedEvents(w);
   const attention = needsAttention(tasks.data ?? [], w.week_start, w.today);
+  const study = studyChipForm(openDays);
 
   return (
     <div className="plan checkin">
@@ -147,7 +151,7 @@ export function CheckinPanel() {
         <h3 id="ci-events" className="checkin__h">
           Add events
         </h3>
-        {w.usual_events.length > 0 && (
+        {(w.usual_events.length > 0 || study) && (
           <div className="checkin__chips">
             {w.usual_events.map((e) => (
               <Chip
@@ -159,22 +163,40 @@ export function CheckinPanel() {
                 onError={onError}
               />
             ))}
+            {study && (
+              // Only opens the form: nothing is added until it's saved.
+              <button
+                type="button"
+                className="checkin__chip checkin__chip--study"
+                style={{ "--tint": CATEGORY_COLOURS[7] } as CSSProperties}
+                aria-expanded={adding === "study"}
+                onClick={() => setAdding("study")}
+              >
+                + {study.title}
+              </button>
+            )}
           </div>
         )}
         {openDays.length > 0 &&
           (adding ? (
             <BlockForm
-              initial={{
-                title: "",
-                kind: "event",
-                start: "19:00",
-                end: "20:00",
-                day: openDays[0] ?? w.week_start,
-              }}
+              // A new form for each choice, so it starts with that choice filled in.
+              key={adding}
+              initial={
+                adding === "study" && study
+                  ? study
+                  : {
+                      title: "",
+                      kind: "event",
+                      start: "19:00",
+                      end: "20:00",
+                      day: openDays[0] ?? w.week_start,
+                    }
+              }
               days={openDays}
               kinds={EVENT_KINDS}
               submitLabel="Add"
-              onCancel={() => setAdding(false)}
+              onCancel={() => setAdding(null)}
               onSubmit={({ day, ...fields }) =>
                 addPlanBlock({
                   week_start: w.week_start,
@@ -183,13 +205,13 @@ export function CheckinPanel() {
                 })
               }
               onDone={() => {
-                setAdding(false);
+                setAdding(null);
                 refresh();
               }}
               onError={onError}
             />
           ) : (
-            <button type="button" className="btn btn--quiet" onClick={() => setAdding(true)}>
+            <button type="button" className="btn btn--quiet" onClick={() => setAdding("other")}>
               + Add other event
             </button>
           ))}

@@ -1,8 +1,22 @@
 // Helpers for the Sunday check-in: what each usual-event chip can do, which to-dos
 // need attention before the week starts, and the events already added to the week.
 // Days are "YYYY-MM-DD" strings, which sort like the dates they name.
-import type { PlanBlock, PlanWeek, Task, UsualEvent } from "../api";
+import type { PlanBlock, PlanKind, PlanWeek, Task, UsualEvent } from "../api";
 import { addDays, isPast } from "./week.ts";
+
+/** What the Study chip fills the event form with. Study has no block kind of its own. */
+export const STUDY_CHIP = {
+  title: "Study",
+  kind: "other" as PlanKind,
+  start: "19:00",
+  end: "20:00",
+};
+
+/** The Study chip's filled-in form, on the first open day; null (no chip) when none is open. */
+export function studyChipForm(openDays: readonly string[]) {
+  const day = openDays[0];
+  return day === undefined ? null : { ...STUDY_CHIP, day };
+}
 
 export type ChipState = "add" | "added" | "past" | "pick-day";
 

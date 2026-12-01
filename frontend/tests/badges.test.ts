@@ -53,8 +53,8 @@ test("uses the local date, not UTC (9:30 PM in the evening is still today)", () 
   assert.equal(plannerBadge([task({ goal_date: "2026-11-15" })], now), null);
 });
 
-test("Mission Control, the Vault and Opportunity Office are built; the rest is under construction", () => {
-  assert.deepEqual([...BUILT], ["planner", "finance", "jobs"]);
+test("the station, Opportunity Office and Flight School are built; the rest is under construction", () => {
+  assert.deepEqual([...BUILT], ["planner", "finance", "jobs", "career"]);
 });
 
 test("check-in due sits between overdue and stale", () => {

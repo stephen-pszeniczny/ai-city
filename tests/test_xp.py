@@ -475,9 +475,7 @@ def test_a_project_known_only_as_rejected_counts_one_stage(conn):
 # --- Flight School ----------------------------------------------------------------------
 
 
-def test_career_events(conn, monkeypatch):
-    # Flight School is switched off until its screens ship; switch it on to check its rules.
-    monkeypatch.setattr(xp_rules, "EARNING_BUILDINGS", xp_rules.EARNING_BUILDINGS | {"career"})
+def test_career_events(conn):
     for month, status in (("2026-09", "done"), ("2026-10", "done"), ("2026-11", "proposed")):
         conn.execute(
             "INSERT INTO fs_months (month, status, updated_at) VALUES (?, ?, ?)",
@@ -504,9 +502,10 @@ def test_unbuilt_or_disabled_building_earns_zero(conn):
     conn.execute(
         "INSERT INTO fs_months (month, status, updated_at) VALUES ('2026-10', 'done', ?)", (STAMP,)
     )
-    assert "career" not in xp_rules.EARNING_BUILDINGS
-    assert xp(conn, "career") == 0
+    assert "mail" not in xp_rules.EARNING_BUILDINGS
+    assert xp(conn, "mail") == 0
     assert xp(conn, "training") == 0
+    assert xp(conn, "career") == 60  # the same row counts now Flight School earns
 
 
 # --- Seen and celebrated ----------------------------------------------------------------
@@ -566,7 +565,7 @@ def test_building_view_of_a_new_database(conn):
     )
 
 
-@pytest.mark.parametrize("building", ["career", "gym"])
+@pytest.mark.parametrize("building", ["mail", "gym"])
 def test_building_view_of_a_building_not_earning_is_all_zeros(conn, building):
     assert view(conn, building) == BuildingXp(
         id=building,
@@ -593,7 +592,7 @@ def test_head_start_is_added_before_level_and_tier(conn, clock):
     held = building_view(conn, "planner", ROUTINES, TZ, head_start=head_start)
     assert (held.level, held.tier) == (50, 5)
     # A building not earning yet gets none of it.
-    assert building_view(conn, "career", ROUTINES, TZ, head_start=500).xp == 0
+    assert building_view(conn, "mail", ROUTINES, TZ, head_start=500).xp == 0
 
 
 def add_gym_done(conn, count):
