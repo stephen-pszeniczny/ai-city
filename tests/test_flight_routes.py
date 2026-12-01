@@ -1693,6 +1693,18 @@ def test_logging_study_counts_today_and_answers_with_the_new_totals(personal_cli
     assert [row[1] for row in _study_rows()[0]] == ["2026-11-29"] * 3
 
 
+def test_a_study_log_whose_answer_cant_be_read_saves_nothing(personal_client, monkeypatch):
+    c = _keyed(personal_client)
+
+    def broken(conn, today):
+        raise RuntimeError("made-up read failure")
+
+    monkeypatch.setattr(flight_routes, "study_view", broken)
+    with pytest.raises(RuntimeError, match="made-up read failure"):
+        c.post(STUDY, json=STUDY_BODY)
+    assert _study_rows() == [[], []]
+
+
 def test_study_goes_by_the_macs_local_date(tmp_path, monkeypatch, toronto_clock):
     app = _app(tmp_path, monkeypatch)
     app.state.clock = lambda: datetime(2026, 11, 30, 3, 0, tzinfo=UTC)  # Sunday evening here

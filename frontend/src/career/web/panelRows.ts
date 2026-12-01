@@ -77,6 +77,12 @@ const NOT_OPEN = "Only an open recommendation can be sent to the to-do list.";
 export const isAlreadySent = (status: number, message: string) =>
   status === 409 && message === NOT_OPEN;
 
+/** Whether a refused send means the screen is out of date: the recommendation went
+ * earlier, or is gone. Nothing else refreshes: after a mode change, a fetch could save
+ * the other mode's answer under this mode's key. */
+export const refreshAfterSendError = (status: number, message: string) =>
+  status === 404 || isAlreadySent(status, message);
+
 /** The green note under a skill's name, if it grew or arrived in the latest log. */
 export function grewNote(skill: Of<"skill">, latest: string | null): string | null {
   if (latest === null) return null;

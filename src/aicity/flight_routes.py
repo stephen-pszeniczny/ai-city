@@ -564,8 +564,14 @@ def log_study(body: StudyIn, request: Request) -> dict:
     _check_mode(request, body.mode)
     today = _today(request)  # once: the day saved is the day the answer counts from
     with _open(request) as store, _engine_errors(refused=422):
-        store.log_study(today.isoformat(), body.minutes, body.skill)
-        return study_view(store.conn, today)
+
+        def save_and_read() -> dict:
+            store.log_study(today.isoformat(), body.minutes, body.skill)
+            return study_view(store.conn, today)
+
+        # One transaction: if the answer can't be read, nothing is saved, so trying
+        # again can't log the same minutes twice.
+        return with_transaction(store.conn, save_and_read, immediate=True)
 
 
 @router.put("/study/target")

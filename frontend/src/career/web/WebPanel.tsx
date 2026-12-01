@@ -20,6 +20,7 @@ import {
   isAlreadySent,
   overviewRows,
   recToSend,
+  refreshAfterSendError,
   ringFraction,
   skillRows,
   type Row,
@@ -173,7 +174,9 @@ function Send({ node, graph, mode }: Pick<Props, "node" | "graph" | "mode">) {
   const send = useMutation({
     mutationFn: (id: number) => sendRecommendation(id, mode),
     onSuccess: refresh,
-    onError: refresh,
+    onError: (err) => {
+      if (err instanceof ApiError && refreshAfterSendError(err.status, err.message)) refresh();
+    },
   });
   const already =
     send.error instanceof ApiError && isAlreadySent(send.error.status, send.error.message);

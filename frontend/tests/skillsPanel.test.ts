@@ -16,6 +16,7 @@ import {
   overviewRows,
   recChip,
   recToSend,
+  refreshAfterSendError,
   ringFraction,
   skillRows,
   type Row,
@@ -223,4 +224,15 @@ test("only the engine's not-open refusal reads as already in to-dos", () => {
   // The other 409: the page was loaded in the other mode, so nothing was sent.
   assert.equal(isAlreadySent(409, "The app's mode changed; reload to continue."), false);
   assert.equal(isAlreadySent(404, detail), false);
+});
+
+test("a failed send refreshes only when the recommendation is no longer open", () => {
+  const notOpen = "Only an open recommendation can be sent to the to-do list.";
+  assert.equal(refreshAfterSendError(409, notOpen), true);
+  assert.equal(refreshAfterSendError(404, "No recommendation with that id."), true);
+  // Fetching now could save the other mode's answer under this mode's key.
+  assert.equal(refreshAfterSendError(409, "The app's mode changed; reload to continue."), false);
+  for (const status of [0, 403, 422, 500]) {
+    assert.equal(refreshAfterSendError(status, notOpen), false, String(status));
+  }
 });
