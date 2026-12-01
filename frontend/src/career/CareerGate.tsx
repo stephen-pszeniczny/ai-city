@@ -6,6 +6,7 @@ import { useEffect, useState, type ReactNode } from "react";
 
 import { getMode, hasCareerKey, onCareerLocked, unlockCareer } from "../api";
 import { VaultLockScreen } from "../vault/VaultLockScreen";
+import { gateView } from "./gateView";
 import "../vault/vault.css";
 
 export function CareerGate({ children }: { children: ReactNode }) {
@@ -13,11 +14,12 @@ export function CareerGate({ children }: { children: ReactNode }) {
   const [unlocked, setUnlocked] = useState(hasCareerKey());
   useEffect(() => onCareerLocked(() => setUnlocked(false)), []);
 
-  if (mode.status === "pending") return <p className="sw-note">Opening…</p>;
-  if (mode.status === "error") {
+  const view = gateView(mode, unlocked);
+  if (view === "opening") return <p className="sw-note">Opening…</p>;
+  if (view === "error") {
     return <p className="sw-note">{mode.error instanceof Error ? mode.error.message : "Error."}</p>;
   }
-  if (mode.data === "personal" && !unlocked) {
+  if (view === "locked") {
     return (
       <VaultLockScreen
         place="Flight School"

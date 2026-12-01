@@ -165,6 +165,19 @@
   outline-offset: 2px;
 }
 
+/* Selected and focused: the selection's ring inside, the focus ring still outside. */
+.comps__dot.is-on:focus-visible {
+  outline: 2px solid #3d6df2;
+  outline-offset: 3px;
+  box-shadow: 0 0 0 2px #e9eef8;
+}
+
+.comps__dot.is-ready.is-on:focus-visible {
+  box-shadow:
+    0 0 0 2px #e9eef8,
+    0 0 8px var(--c);
+}
+
 .comps__tip {
   position: absolute;
   bottom: calc(100% + 6px);
@@ -315,7 +328,8 @@
   background: rgba(52, 199, 89, 0.18);
 }
 
-.comps__btn:disabled {
+.comps__btn:disabled,
+.comps__btn[aria-disabled="true"] {
   opacity: 0.5;
   cursor: default;
 }

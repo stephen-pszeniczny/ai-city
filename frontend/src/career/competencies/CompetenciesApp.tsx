@@ -205,7 +205,11 @@ function ExampleCard({
       void client.invalidateQueries({ queryKey });
     }
   };
+  // Set at the click itself: "pending" reaches the screen a moment later.
+  const sending = useRef(false);
   const mark = useMutation({
+    // The engine is on this Mac: a browser that thinks it's offline mustn't hold this.
+    networkMode: "always",
     mutationFn: (status: ExampleStatus) => setExampleStatus(example.id, status, mode),
     onSuccess: async ({ status }) => {
       const key = ["career-competencies", mode];
@@ -218,6 +222,9 @@ function ExampleCard({
       refetch();
     },
     onError: refetch, // the list may be out of date
+    onSettled: () => {
+      sending.current = false;
+    },
   });
   const ready = example.status === "ready";
 
@@ -258,8 +265,12 @@ function ExampleCard({
         <button
           type="button"
           className={`comps__btn${ready ? "" : " is-good"}`}
-          disabled={mark.isPending}
-          onClick={() => mark.mutate(ready ? "draft" : "ready")}
+          aria-disabled={mark.isPending}
+          onClick={() => {
+            if (sending.current) return;
+            sending.current = true;
+            mark.mutate(ready ? "draft" : "ready");
+          }}
         >
           {ready ? "Back to draft" : "Mark ready"}
         </button>

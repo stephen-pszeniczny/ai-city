@@ -1,12 +1,13 @@
 // The editor for one example, a glass sheet over the app and the only place its text
 // shows. Saving never changes its status. Unsaved typing is asked about on every way out.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 
 import { getExample, saveExample, type ExampleView, type Mode } from "../../api";
 import { confirmLeave, setDirty } from "../../leaveGuard";
 import { charCount } from "../log/proposalView";
 import { visibleText } from "../log/visible";
+import { CATEGORY_COLOURS, type Category } from "../web/colours";
 import {
   afterExampleChange,
   canSave,
@@ -97,7 +98,11 @@ function Editor({
   const [saved, setSaved] = useState(false);
   const changed = isChanged(sheet);
 
+  // Set at the click itself: "pending" reaches the screen a moment later.
+  const sending = useRef(false);
   const save = useMutation({
+    // The engine is on this Mac: a browser that thinks it's offline mustn't hold a save.
+    networkMode: "always",
     mutationFn: () => saveExample(example.id, { ...sheet.fields, revision: sheet.revision, mode }),
     onSuccess: (reply) => {
       // The text and its revision move on together, so the next save matches.
@@ -107,8 +112,18 @@ function Editor({
         void client.invalidateQueries({ queryKey });
       }
     },
+    onSettled: () => {
+      sending.current = false;
+    },
   });
   const saving = save.isPending;
+  const savable = !saving && canSave(sheet, example.limits);
+
+  function submit() {
+    if (sending.current || !savable) return;
+    sending.current = true;
+    save.mutate();
+  }
 
   // Every way out of the screen asks first (leaveGuard.ts).
   useEffect(() => setDirty(changed), [changed]);
@@ -131,8 +146,14 @@ function Editor({
   useEffect(() => first.current?.focus({ preventScroll: true }), []);
 
   const title = `${example.competency_id} ${example.short}`;
+  const category = Number(example.competency_id.split(".")[0]) as Category;
   return (
-    <div className="comps-sheet" role="dialog" aria-label={title}>
+    <div
+      className="comps-sheet"
+      role="dialog"
+      aria-label={title}
+      style={{ "--c": CATEGORY_COLOURS[category] } as CSSProperties}
+    >
       <header>
         <h3>{title}</h3>
         <p className="comps-sheet__official">{example.official}</p>
@@ -190,8 +211,8 @@ function Editor({
         <button
           type="button"
           className="comps__btn is-primary"
-          disabled={saving || !canSave(sheet, example.limits)}
-          onClick={() => save.mutate()}
+          aria-disabled={!savable}
+          onClick={submit}
         >
           {saving ? "Saving…" : "Save"}
         </button>
