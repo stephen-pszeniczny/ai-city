@@ -112,6 +112,12 @@
   -webkit-backdrop-filter: blur(var(--kit-blur));
 }
 
+/* The kit's chip look above would hide the Study chip's own colour. */
+.window__pane .checkin__chip--study {
+  border-color: var(--tint);
+  background: color-mix(in srgb, var(--tint) 18%, transparent);
+}
+
 .window__pane .checkin__chip.is-on,
 .window__pane .grocery__chip.is-on {
   border-color: rgba(52, 199, 89, 0.45);
