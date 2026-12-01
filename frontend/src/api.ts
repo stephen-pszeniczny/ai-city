@@ -1160,11 +1160,14 @@ export interface ResumeView {
 export const getResume = () => career<ResumeView>("GET", "/resume");
 
 /** The Word download: the one answer that holds the name and contact details. */
-export async function exportResume(): Promise<{ blob: Blob; filename: string }> {
+export async function exportResume(
+  signal?: AbortSignal,
+): Promise<{ blob: Blob; filename: string }> {
   let response: Response;
   try {
     response = await fetch("/api/career/resume/export", {
       headers: careerKey ? { "X-Career-Key": careerKey } : {},
+      signal,
     });
   } catch {
     throw new ApiError(0, "The engine isn't reachable. Is the backend running?");

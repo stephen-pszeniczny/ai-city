@@ -67,3 +67,14 @@ test("a download cut off part way is an ApiError, like any other failed call", a
       e instanceof ApiError && e.status === 0 && e.message === "The download didn't finish.",
   );
 });
+
+test("the export's request can be called off", async () => {
+  let sent: AbortSignal | null | undefined;
+  globalThis.fetch = (async (_path: string, init?: RequestInit) => {
+    sent = init?.signal;
+    return new Response("made-up bytes");
+  }) as typeof fetch;
+  const stopper = new AbortController();
+  await exportResume(stopper.signal);
+  assert.equal(sent, stopper.signal);
+});

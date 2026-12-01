@@ -1,15 +1,24 @@
 // Flight School's Resume: the version, a card per section with counts, what changed in
 // this version, the platforms still on another version, and the Word export. Only the
 // changed lines show resume text. Behind Flight School's lock.
-import { useQuery } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
 
-import { ApiError, exportResume, getMode, getResume, type ResumeView } from "../../api";
+import {
+  ApiError,
+  exportResume,
+  getMode,
+  getResume,
+  hasCareerKey,
+  type Mode,
+  type ResumeView,
+} from "../../api";
 import { CareerGate } from "../CareerGate";
 import {
   changedTitle,
   changeLine,
   headerText,
+  mayStillSave,
   platformChips,
   sectionChips,
   sectionTitle,
@@ -46,7 +55,7 @@ function Resume() {
       ) : (
         <>
           {resume.error && <Problem message={resume.error.message} />}
-          <Sheet key={mode.data} view={resume.data} />
+          <Sheet key={mode.data} view={resume.data} mode={mode.data} />
         </>
       )}
     </div>
@@ -61,11 +70,11 @@ function Problem({ message }: { message: string }) {
   );
 }
 
-function Sheet({ view }: { view: ResumeView }) {
+function Sheet({ view, mode }: { view: ResumeView; mode: Mode }) {
   const versions = versionsChip(view.versions);
   const changed = changedTitle(view);
   const platforms = platformChips(view.platforms_to_update);
-  const download = useExport();
+  const download = useExport(mode);
 
   return (
     <>
@@ -124,19 +133,37 @@ function Sheet({ view }: { view: ResumeView }) {
  * The Word download. The file holds the name and contact details, so it is never put in
  * a query, a mutation or state: it is saved at once and let go.
  */
-function useExport() {
+function useExport(mode: Mode) {
+  const client = useQueryClient();
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const running = useRef(false); // set at once: a second click can beat the redraw
+  // Leaving the screen (a relock or mode change redraws it too) calls the export off.
+  const alive = useRef(false);
+  const request = useRef<AbortController | null>(null);
+  useEffect(() => {
+    alive.current = true; // here, not in useRef: StrictMode runs this twice
+    return () => {
+      alive.current = false;
+      request.current?.abort();
+    };
+  }, []);
 
   async function start() {
     if (running.current) return;
     running.current = true;
     setBusy(true);
     setProblem(null);
+    const started = { mounted: true, mode, hasKey: hasCareerKey() };
+    request.current = new AbortController();
     try {
-      const { blob, filename } = await exportResume();
-      saveFile(blob, filename);
+      const { blob, filename } = await exportResume(request.current.signal);
+      const now = {
+        mounted: alive.current,
+        mode: client.getQueryData<Mode>(["mode"]),
+        hasKey: hasCareerKey(),
+      };
+      if (mayStillSave(started, now)) saveFile(blob, filename);
     } catch (err) {
       // "Locked" (403) has already brought Flight School's lock screen back.
       setProblem(err instanceof ApiError ? err.message : "The export didn't work.");
@@ -149,7 +176,10 @@ function useExport() {
   return { busy, problem, start };
 }
 
-/** Saves through a temporary link. Revoking at once can cancel the download. */
+/**
+ * Saves through a temporary link. The address is kept for a minute: Safari may ask
+ * before reading the file, and revoking it early cancels the download.
+ */
 function saveFile(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
@@ -158,5 +188,5 @@ function saveFile(blob: Blob, filename: string) {
   document.body.append(link);
   link.click();
   link.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 2000);
+  window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }

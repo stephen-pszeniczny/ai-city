@@ -7,6 +7,7 @@ import {
   changedTitle,
   changeLine,
   headerText,
+  mayStillSave,
   platformChips,
   sectionChips,
   sectionTitle,
@@ -76,4 +77,29 @@ test("the changed lines' heading names the version, and hides with nothing to sh
   assert.equal(changedTitle({ label: "v5 Nov 2031", changed: one }), "Changed in v5");
   assert.equal(changedTitle({ label: "v5 Nov 2031", changed: [] }), null);
   assert.equal(changedTitle({ label: null, changed: one }), null);
+});
+
+// An export that finishes late: the file holds the name and contact details.
+const personal = { mounted: true, mode: "personal" as const, hasKey: true };
+const sample = { mounted: true, mode: "sample" as const, hasKey: false };
+
+test("a finished export is saved when nothing changed", () => {
+  assert.equal(mayStillSave(personal, personal), true);
+  assert.equal(mayStillSave(sample, sample), true); // Sample has no lock key
+});
+
+test("it isn't saved after leaving the screen", () => {
+  assert.equal(mayStillSave(personal, { ...personal, mounted: false }), false);
+  assert.equal(mayStillSave(sample, { ...sample, mounted: false }), false);
+});
+
+test("it isn't saved after the mode changed, or when the mode is unknown", () => {
+  assert.equal(mayStillSave(personal, { ...personal, mode: "sample" }), false);
+  assert.equal(mayStillSave(sample, { ...sample, mode: "personal", hasKey: true }), false);
+  assert.equal(mayStillSave(personal, { ...personal, mode: undefined }), false);
+});
+
+test("in Personal it isn't saved after a relock, or without a key from the start", () => {
+  assert.equal(mayStillSave(personal, { ...personal, hasKey: false }), false);
+  assert.equal(mayStillSave({ ...personal, hasKey: false }, personal), false);
 });
