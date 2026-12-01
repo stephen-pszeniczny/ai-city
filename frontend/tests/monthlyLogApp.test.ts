@@ -129,6 +129,7 @@ test("only an already-decided or missing card moves on; other refusals stay", ()
   assert.equal(afterDecision(409, "That proposal has already been decided."), "refresh");
   assert.equal(afterDecision(404, "No proposal with that id."), "refresh");
   assert.equal(afterDecision(409, "A skill with that name already exists."), "stay");
+  assert.equal(afterDecision(409, "The app's mode changed; reload to continue."), "stay");
   assert.equal(
     afterDecision(
       409,

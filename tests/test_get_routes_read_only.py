@@ -54,6 +54,7 @@ EXPECTED_AT_LEAST = {
     "/api/career/archive/{month}",
     "/api/career/resume",
     "/api/career/resume/export",
+    "/api/career/study",
 }
 # Values for path parameters other than task_id.
 PARAM_VALUES = {

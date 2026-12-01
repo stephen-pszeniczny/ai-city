@@ -6,12 +6,13 @@
     GET  /api/career/web          the skills web graph (flight_web.py)
     GET  /api/career/overview     the Overview numbers, plus "experience" as above
     POST /api/career/recommendations/{rec_id}/send
-                                  open recommendation -> a to-do: {"task_id"}
+                                  {"mode"}; open recommendation -> a to-do: {"task_id"}
     GET  /api/career/log          the Monthly log view (flight_log.py)
     PUT  /api/career/log/draft    {"month", "text", "mode"} -> {"saved_at"}: that month's
                                   write-up; "mode" is the one the page loaded it in
     POST /api/career/log/proposals/{proposal_id}
-                                  {"action": accept|edit|reject, "payload"} -> the log view
+                                  {"action": accept|edit|reject, "payload", "mode"}
+                                  -> the log view
     POST /api/career/log/analyse  run the local model on the log month's write-up and save
                                   its proposals -> the log view (can take minutes)
     GET  /api/career/competencies  the Competencies view (flight_competencies.py): the 34,
@@ -32,6 +33,13 @@
                                   profile has another resume label; never the header
     GET  /api/career/resume/export
                                   the current resume as a Word download, header included
+    GET  /api/career/study        the Study view (flight_study.py): this month's and the
+                                  last five weeks' minutes, the weekly target, skill names
+                                  and the open recommendations
+    POST /api/career/study        {"minutes": 15|30|60, "skill": name or null, "mode"}:
+                                  log study for today -> the Study view
+    PUT  /api/career/study/target
+                                  {"minutes_per_week": 0 to 3000, "mode"} -> the Study view
 
 Career data is sensitive (spec section 4): in Personal mode every route but unlock and
 badge needs the X-Career-Key header from unlock (403 without it). A new route goes on
@@ -51,11 +59,14 @@ It is built in memory (the app writes no file) and sent with Cache-Control: no-s
 Opportunity Office never reads the resume. It uses the made-up platforms in Sample mode,
 and is empty with no [jobs] section or unreadable settings.
 
+Study is counted on the Mac's local date; the page never picks the day. It sets no
+reminders.
+
 The overview's next log date uses the settings' reminder day, or the 1st in Sample mode,
 with no [career] section or with unreadable settings. The web, the overview, the
-archive and the resume routes don't need the settings file to be readable. Sending and
-the log, competency and example routes use the default stale days if the file can't be
-read from disk.
+archive, the resume and the Study view don't need the settings file to be readable.
+Sending, logging study, setting its target and the log, competency and example routes
+use the default stale days if the file can't be read from disk.
 
 Every log view says who analyses in "ai": "local" when [career] ai = "local", else
 "claude_code" (always in Sample mode, which reads no settings and runs no model). Analyse
@@ -65,9 +76,12 @@ locked during a run, it answers 403 with no view (what was saved stays).
 
 The log month is the oldest month with a review still open, or else last month. Only its
 write-up can be saved, and only until it has proposals; the store checks that second rule
-under its write lock. A write that says its "mode" (the write-up, an example's text or
-status) is refused before any database is opened if that isn't the mode the request runs
-in, so typing can't land in the other mode's. An edit of a proposal never takes a source
+under its write lock.
+
+Every write but Analyse says the "mode" its page was loaded in (the write-up, a
+decision, a send, an example's text or status, study and its target). It is refused
+before any database is opened if that isn't the mode the request runs in, so nothing
+from one mode's page can land in the other's. An edit of a proposal never takes a source
 quote from the browser: the stored one is kept.
 
 An example's text is saved only if it is still what the page opened: the page sends back
@@ -83,9 +97,11 @@ write from the other mode, an example whose text changed since it was opened, or
 isn't allowed (not in local mode, an empty write-up, a month already analysed, a run
 already going, or the write-up changed during the run), 422 a draft for any month but the
 log month, example text the engine refuses (with its message), a badly formed archive
-month or a badly shaped request, 502 the local model is down or its answer can't be used
-(nothing saved), 503 Touch ID can't run, or (from the app's handler, when sending, or
-using the log, competencies or examples) a missing or invalid settings file.
+month, study for an unknown skill, a weekly target outside 0 to 3000 or a badly shaped
+request, 502 the local model is down or its answer can't be used (nothing saved), 503
+Touch ID can't run, or (from the app's handler, when sending,
+writing study or its target, or using the log, competencies or examples) a missing or
+invalid settings file.
 """
 
 import sqlite3
@@ -112,6 +128,7 @@ from aicity.flight_reminder import log_due
 from aicity.flight_resume import export_docx, resume_imported
 from aicity.flight_resume_view import resume_view
 from aicity.flight_store import FlightConflict, FlightError, FlightNotFound, FlightStore
+from aicity.flight_study import study_view
 from aicity.flight_web import overview, web_graph
 from aicity.jobs_store import JobsStore
 from aicity.settings import SettingsError, load_settings
@@ -227,13 +244,29 @@ class DraftIn(_Body):
     mode: Literal["personal", "sample"]
 
 
-class DecisionIn(_Body):
-    action: str
-    payload: dict | None = None
-
-
 class _StrictBody(_Body):
     model_config = ConfigDict(strict=True)  # and extra="forbid", from _Body
+
+
+class DecisionIn(_StrictBody):
+    action: str
+    payload: dict | None = None
+    mode: Literal["personal", "sample"]
+
+
+class SendIn(_StrictBody):
+    mode: Literal["personal", "sample"]
+
+
+class StudyIn(_StrictBody):
+    minutes: Literal[15, 30, 60]
+    skill: str | None
+    mode: Literal["personal", "sample"]
+
+
+class StudyTargetIn(_StrictBody):
+    minutes_per_week: int  # the store checks the range
+    mode: Literal["personal", "sample"]
 
 
 class ExampleIn(_StrictBody):
@@ -318,14 +351,10 @@ def career_overview(request: Request) -> dict:
 
 
 @router.post("/recommendations/{rec_id}/send")
-def send_recommendation(rec_id: int, request: Request) -> dict[str, int]:
-    with _open(request) as store:
-        try:
-            return {"task_id": store.send_recommendation(rec_id)}
-        except FlightNotFound as exc:
-            raise HTTPException(status_code=404, detail=str(exc)) from None
-        except FlightConflict as exc:
-            raise HTTPException(status_code=409, detail=str(exc)) from None
+def send_recommendation(rec_id: int, body: SendIn, request: Request) -> dict[str, int]:
+    _check_mode(request, body.mode)
+    with _open(request) as store, _engine_errors():
+        return {"task_id": store.send_recommendation(rec_id)}
 
 
 def _log(request: Request, store: FlightStore) -> dict:
@@ -404,6 +433,7 @@ def save_log_draft(body: DraftIn, request: Request) -> dict[str, str]:
 
 @router.post("/log/proposals/{proposal_id}")
 def decide_proposal(proposal_id: int, body: DecisionIn, request: Request) -> dict:
+    _check_mode(request, body.mode)
     with _open(request) as store:
         payload = body.payload
         if body.action == "edit" and payload is not None:
@@ -521,6 +551,29 @@ def export_resume(request: Request) -> Response:
             "Cache-Control": "no-store",
         },
     )
+
+
+@router.get("/study")
+def study(request: Request) -> dict:
+    with _database(request) as conn:
+        return study_view(conn, _today(request))
+
+
+@router.post("/study")
+def log_study(body: StudyIn, request: Request) -> dict:
+    _check_mode(request, body.mode)
+    today = _today(request)  # once: the day saved is the day the answer counts from
+    with _open(request) as store, _engine_errors(refused=422):
+        store.log_study(today.isoformat(), body.minutes, body.skill)
+        return study_view(store.conn, today)
+
+
+@router.put("/study/target")
+def set_study_target(body: StudyTargetIn, request: Request) -> dict:
+    _check_mode(request, body.mode)
+    with _open(request) as store, _engine_errors(refused=422):
+        store.set_study_target(body.minutes_per_week)
+        return study_view(store.conn, _today(request))
 
 
 def register(app: FastAPI) -> None:

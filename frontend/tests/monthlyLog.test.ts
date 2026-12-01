@@ -453,8 +453,8 @@ test("the log calls send what the routes expect, with the key", async () => {
 
   await getCareerLog();
   await saveCareerDraft("2026-10", "made-up notes", "sample");
-  await decideProposal(7, "accept");
-  await decideProposal(8, "edit", { text: "new words" });
+  await decideProposal(7, "accept", "sample");
+  await decideProposal(8, "edit", "personal", { text: "new words" });
   await analyseLog();
 
   assert.deepEqual(sent, [
@@ -465,12 +465,17 @@ test("the log calls send what the routes expect, with the key", async () => {
       "k1",
       { month: "2026-10", text: "made-up notes", mode: "sample" },
     ],
-    ["POST", "/api/career/log/proposals/7", "k1", { action: "accept", payload: null }],
+    [
+      "POST",
+      "/api/career/log/proposals/7",
+      "k1",
+      { action: "accept", payload: null, mode: "sample" },
+    ],
     [
       "POST",
       "/api/career/log/proposals/8",
       "k1",
-      { action: "edit", payload: { text: "new words" } },
+      { action: "edit", payload: { text: "new words" }, mode: "personal" },
     ],
     ["POST", "/api/career/log/analyse", "k1", undefined],
   ]);

@@ -249,7 +249,12 @@ EXAMPLE = "/api/career/examples/{}"
 EXAMPLE_STATUS = "/api/career/examples/{}/status"
 ARCHIVE = "/api/career/archive"
 ARCHIVE_MONTH = "/api/career/archive/{}"
+STUDY = "/api/career/study"
+STUDY_TARGET = "/api/career/study/target"
 KEYED_ROUTES = {
+    ("GET", STUDY),
+    ("POST", STUDY),
+    ("PUT", STUDY_TARGET),
     ("GET", "/api/career/resume"),
     ("GET", "/api/career/resume/export"),
     ("GET", ARCHIVE),
@@ -606,21 +611,25 @@ def _tasks_titled(kind: DbKind, title: str) -> list[int]:
     return [r[0] for r in rows]
 
 
+def _send(client, rec_id, mode="personal", **kwargs):
+    return client.post(SEND.format(rec_id), json={"mode": mode}, **kwargs)
+
+
 def test_send_twice_is_409(sample_client):
     title = "Practise an imaginary bowline"
     rid = _open_recommendation(DbKind.SAMPLE, title)
-    first = sample_client.post(SEND.format(rid))
+    first = _send(sample_client, rid, "sample")
     assert first.status_code == 200
     [task_id] = _tasks_titled(DbKind.SAMPLE, title)
     assert first.json() == {"task_id": task_id}
-    second = sample_client.post(SEND.format(rid))
+    second = _send(sample_client, rid, "sample")
     assert second.status_code == 409
     assert second.json() == {"detail": "Only an open recommendation can be sent to the to-do list."}
     assert _tasks_titled(DbKind.SAMPLE, title) == [task_id]
 
 
 def test_send_unknown_is_404(sample_client):
-    response = sample_client.post(SEND.format(987654))
+    response = _send(sample_client, 987654, "sample")
     assert response.status_code == 404
     assert response.json() == {"detail": "No recommendation with that id."}
 
@@ -628,9 +637,9 @@ def test_send_unknown_is_404(sample_client):
 def test_send_in_personal_needs_the_key(personal_client):
     title = "Sketch an imaginary pulley"
     rid = _open_recommendation(DbKind.PERSONAL, title)
-    assert personal_client.post(SEND.format(rid)).status_code == 403
+    assert _send(personal_client, rid).status_code == 403
     assert _tasks_titled(DbKind.PERSONAL, title) == []
-    response = personal_client.post(SEND.format(rid), headers=_career_key(personal_client))
+    response = _send(personal_client, rid, headers=_career_key(personal_client))
     assert response.status_code == 200
     assert _tasks_titled(DbKind.PERSONAL, title) == [response.json()["task_id"]]
 
@@ -643,7 +652,7 @@ def test_send_works_when_the_settings_path_cant_be_read(tmp_path, monkeypatch):
     target = tmp_path / "settings" / "settings.toml"
     target.unlink()
     target.mkdir()  # reading it raises an OSError, not a SettingsError
-    response = c.post(SEND.format(rid), headers=headers)
+    response = _send(c, rid, headers=headers)
     assert response.status_code == 200
     assert _tasks_titled(DbKind.PERSONAL, title) == [response.json()["task_id"]]
 
@@ -684,8 +693,9 @@ def _put_draft(client, text, month="2026-10", mode="personal"):
     return client.put(LOG_DRAFT, json={"month": month, "text": text, "mode": mode})
 
 
-def _decide(client, pid, action, payload=None):
-    return client.post(DECIDE.format(pid), json={"action": action, "payload": payload})
+def _decide(client, pid, action, payload=None, mode="personal"):
+    body = {"action": action, "payload": payload, "mode": mode}
+    return client.post(DECIDE.format(pid), json=body)
 
 
 @pytest.mark.parametrize(
@@ -693,7 +703,7 @@ def _decide(client, pid, action, payload=None):
     [
         ("GET", LOG, None),
         ("PUT", LOG_DRAFT, {"month": "2026-10", "text": "x", "mode": "personal"}),
-        ("POST", DECIDE.format(1), {"action": "accept", "payload": None}),
+        ("POST", DECIDE.format(1), {"action": "accept", "payload": None, "mode": "personal"}),
         ("POST", ANALYSE, None),
     ],
 )
@@ -1625,3 +1635,191 @@ def test_the_resume_reads_share_one_transaction(sample_client, monkeypatch, path
     assert sample_client.get(path).status_code == 200
     assert selects
     assert outside == []
+
+
+# --- Study, and the page's mode on decide and send ------------------------------------
+
+STUDY_BODY = {"minutes": 30, "skill": None, "mode": "personal"}
+TARGET_BODY = {"minutes_per_week": 90, "mode": "personal"}
+
+
+def _study_rows(kind=DbKind.PERSONAL) -> list:
+    conn = open_database(db_path(kind), kind)
+    try:
+        return [
+            conn.execute(f"SELECT * FROM {table} ORDER BY id").fetchall()
+            for table in ("fs_study", "fs_study_target")
+        ]
+    finally:
+        conn.close()
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "body"),
+    [("GET", STUDY, None), ("POST", STUDY, STUDY_BODY), ("PUT", STUDY_TARGET, TARGET_BODY)],
+)
+def test_study_routes_refuse_no_key_and_a_vault_key(personal_client, method, path, body):
+    personal_client.post("/api/career/unlock")
+    vault_key = personal_client.post("/api/vault/unlock").json()["key"]
+    for headers in ({}, {"X-Career-Key": vault_key}):
+        response = personal_client.request(method, path, json=body, headers=headers)
+        assert (response.status_code, response.json()) == (
+            403,
+            {"detail": "Flight School is locked."},
+        )
+    assert _study_rows() == [[], []]
+
+
+def test_study_is_open_in_sample(sample_client):
+    assert sample_client.get(STUDY).status_code == 200
+    logged = sample_client.post(STUDY, json=STUDY_BODY | {"mode": "sample"})
+    assert logged.status_code == 200
+    saved = sample_client.put(STUDY_TARGET, json=TARGET_BODY | {"mode": "sample"})
+    assert saved.status_code == 200
+
+
+def test_logging_study_counts_today_and_answers_with_the_new_totals(personal_client):
+    c = _keyed(personal_client)
+    first = c.get(STUDY).json()
+    assert (first["month_minutes"], first["target_minutes"]) == (0, 0)
+    assert first["weeks"][-1] == {"start": "2026-11-23", "minutes": 0}  # NOW is a Sunday
+    for amount in (15, 30, 60):
+        response = c.post(STUDY, json=STUDY_BODY | {"minutes": amount})
+        assert response.status_code == 200
+    view = response.json()
+    assert view["month_minutes"] == 105
+    assert view["weeks"][-1]["minutes"] == 105
+    assert view == c.get(STUDY).json()
+    assert [row[1] for row in _study_rows()[0]] == ["2026-11-29"] * 3
+
+
+def test_study_goes_by_the_macs_local_date(tmp_path, monkeypatch, toronto_clock):
+    app = _app(tmp_path, monkeypatch)
+    app.state.clock = lambda: datetime(2026, 11, 30, 3, 0, tzinfo=UTC)  # Sunday evening here
+    c = _keyed(_client(app))
+    view = c.post(STUDY, json=STUDY_BODY).json()
+    assert view["weeks"][-1] == {"start": "2026-11-23", "minutes": 30}
+    assert [row[1] for row in _study_rows()[0]] == ["2026-11-29"]
+
+
+def test_logging_study_for_a_skill(personal_client):
+    c = _keyed(personal_client)
+    _open_recommendation(DbKind.PERSONAL, "Practise an imaginary hitch")
+    response = c.post(STUDY, json=STUDY_BODY | {"skill": "Imaginary knot tying"})
+    assert response.status_code == 200
+    assert response.json()["skills"] == [{"name": "Imaginary knot tying", "category": 1}]
+    assert _study_rows()[0][0][3] is not None  # linked to the skill
+
+
+def test_study_for_an_unknown_skill_is_422(personal_client):
+    c = _keyed(personal_client)
+    response = c.post(STUDY, json=STUDY_BODY | {"skill": "No such made-up skill"})
+    assert response.status_code == 422
+    assert response.json() == {
+        "detail": "No skill by that name yet; accept its new skill proposal first."
+    }
+    assert _study_rows() == [[], []]
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"minutes": 20},
+        {"minutes": 0},
+        {"minutes": 600},
+        {"minutes": "30"},
+        {"minutes": True},
+        {"skill": 3},
+        {"day": "2026-01-01"},  # the page never picks the day
+    ],
+)
+def test_a_badly_shaped_study_log_is_422(personal_client, change):
+    c = _keyed(personal_client)
+    assert c.post(STUDY, json=STUDY_BODY | change).status_code == 422
+    assert _study_rows() == [[], []]
+
+
+@pytest.mark.parametrize("target", [0, 3000])
+def test_setting_the_target(personal_client, target):
+    c = _keyed(personal_client)
+    c.put(STUDY_TARGET, json=TARGET_BODY)
+    response = c.put(STUDY_TARGET, json=TARGET_BODY | {"minutes_per_week": target})
+    assert response.status_code == 200
+    assert response.json()["target_minutes"] == target
+    assert c.get(STUDY).json()["target_minutes"] == target
+
+
+@pytest.mark.parametrize("bad", [-1, 3001, 2**70, 1.5, 90.0, "90", True, None])
+def test_a_bad_target_is_422(personal_client, bad):
+    c = _keyed(personal_client)
+    response = c.put(STUDY_TARGET, json=TARGET_BODY | {"minutes_per_week": bad})
+    assert response.status_code == 422
+    assert _study_rows() == [[], []]
+
+
+MODE_WRITES = [
+    ("POST", STUDY, {"minutes": 30, "skill": None}),
+    ("PUT", STUDY_TARGET, {"minutes_per_week": 90}),
+    ("POST", DECIDE.format(1), {"action": "accept", "payload": None}),
+    ("POST", SEND.format(1), {}),
+]
+
+
+@pytest.mark.parametrize(
+    ("kind", "loaded"),
+    [(DbKind.PERSONAL, "sample"), (DbKind.SAMPLE, "personal")],
+    ids=["now-personal", "now-sample"],
+)
+@pytest.mark.parametrize(("method", "path", "body"), MODE_WRITES)
+def test_a_write_from_the_other_mode_is_refused_before_any_database_opens(
+    tmp_path, monkeypatch, kind, loaded, method, path, body
+):
+    c = _client(_app(tmp_path, monkeypatch, kind=kind))
+    if kind == DbKind.PERSONAL:  # Sample mode has no key
+        _keyed(c)
+
+    def never(*args):
+        raise AssertionError("no database may be opened")
+
+    monkeypatch.setattr(flight_routes, "open_database", never)
+    response = c.request(method, path, json=body | {"mode": loaded})
+    assert response.status_code == 409
+    assert response.json() == {"detail": "The app's mode changed; reload to continue."}
+
+
+@pytest.mark.parametrize("extra", [{}, {"mode": "other"}], ids=["missing", "unknown"])
+@pytest.mark.parametrize(("method", "path", "body"), MODE_WRITES)
+def test_a_write_must_say_its_mode(personal_client, method, path, body, extra):
+    c = _keyed(personal_client)
+    assert c.request(method, path, json=body | extra).status_code == 422
+
+
+def test_the_other_mode_leaves_proposals_recommendations_and_study_alone(personal_client):
+    c = _keyed(personal_client)
+    title = "Tie an imaginary reef knot"
+    rid = _open_recommendation(DbKind.PERSONAL, title)
+    [pid] = _propose(QUOTED)
+
+    def snapshot() -> list:
+        with _personal_store() as store:
+            return [store.pending(), store.recommendations(), store.examples()] + _study_rows()
+
+    before = snapshot()
+    assert _decide(c, pid, "accept", mode="sample").status_code == 409
+    assert _send(c, rid, mode="sample").status_code == 409
+    assert c.post(STUDY, json=STUDY_BODY | {"mode": "sample"}).status_code == 409
+    assert c.put(STUDY_TARGET, json=TARGET_BODY | {"mode": "sample"}).status_code == 409
+    assert snapshot() == before
+    assert _tasks_titled(DbKind.PERSONAL, title) == []
+
+
+def test_study_for_a_skill_with_a_broken_character_is_422(personal_client):
+    c = _keyed(personal_client)
+    # JSON can spell half of a surrogate pair, which the database can't be asked for.
+    response = c.post(
+        STUDY,
+        content=b'{"minutes": 15, "skill": "\\ud800", "mode": "personal"}',
+        headers={"content-type": "application/json"},
+    )
+    assert response.status_code == 422
+    assert _study_rows() == [[], []]

@@ -1,5 +1,6 @@
 // The words in the skills web's side panels. Made-up data only. Run: npm test.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import type { CareerOverview, WebGraph, WebNode, WebRec } from "../src/api.ts";
@@ -10,6 +11,7 @@ import {
   evidenceRows,
   grewNote,
   hubRows,
+  isAlreadySent,
   minutesText,
   overviewRows,
   recChip,
@@ -211,4 +213,14 @@ test("only a skill's or the Next competency's recommendation can be sent", () =>
   assert.equal(recToSend(node("c1.1"), graph), null);
   assert.equal(recToSend({ ...skill, top_rec: null }, graph), null);
   assert.equal(recToSend(node("h1"), graph), null);
+});
+
+test("only the engine's not-open refusal reads as already in to-dos", () => {
+  const detail = "Only an open recommendation can be sent to the to-do list.";
+  const store = readFileSync(new URL("../../src/aicity/flight_store.py", import.meta.url), "utf8");
+  assert.ok(store.includes(`"${detail}"`), "the engine still sends these words");
+  assert.equal(isAlreadySent(409, detail), true);
+  // The other 409: the page was loaded in the other mode, so nothing was sent.
+  assert.equal(isAlreadySent(409, "The app's mode changed; reload to continue."), false);
+  assert.equal(isAlreadySent(404, detail), false);
 });

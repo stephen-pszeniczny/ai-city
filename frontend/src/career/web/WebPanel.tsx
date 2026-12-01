@@ -6,6 +6,7 @@ import {
   ApiError,
   sendRecommendation,
   type CareerOverview,
+  type Mode,
   type WebGraph,
   type WebNode,
 } from "../../api";
@@ -16,6 +17,7 @@ import {
   evidenceRows,
   grewNote,
   hubRows,
+  isAlreadySent,
   overviewRows,
   recToSend,
   ringFraction,
@@ -28,7 +30,7 @@ interface Props {
   graph: WebGraph;
   overview: CareerOverview | undefined;
   overviewError: Error | null;
-  mode: string;
+  mode: Mode;
   onClose: () => void;
 }
 
@@ -169,11 +171,12 @@ function Send({ node, graph, mode }: Pick<Props, "node" | "graph" | "mode">) {
     void client.invalidateQueries({ queryKey: ["tasks", "open"] });
   };
   const send = useMutation({
-    mutationFn: sendRecommendation,
+    mutationFn: (id: number) => sendRecommendation(id, mode),
     onSuccess: refresh,
     onError: refresh,
   });
-  const already = send.error instanceof ApiError && send.error.status === 409;
+  const already =
+    send.error instanceof ApiError && isAlreadySent(send.error.status, send.error.message);
   if (send.isSuccess || already) {
     return (
       <button type="button" className="web__send" disabled>

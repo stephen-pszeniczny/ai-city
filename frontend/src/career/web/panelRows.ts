@@ -70,6 +70,13 @@ export function recToSend(node: WebNode, graph: WebGraph): WebRec | null {
   return null;
 }
 
+const NOT_OPEN = "Only an open recommendation can be sent to the to-do list.";
+
+/** A refused send that means it went earlier. The other 409 (the app's mode changed)
+ * means nothing was sent. */
+export const isAlreadySent = (status: number, message: string) =>
+  status === 409 && message === NOT_OPEN;
+
 /** The green note under a skill's name, if it grew or arrived in the latest log. */
 export function grewNote(skill: Of<"skill">, latest: string | null): string | null {
   if (latest === null) return null;

@@ -958,9 +958,10 @@ export interface CareerOverview {
 
 export const getCareerWeb = () => career<WebGraph>("GET", "/web");
 export const getCareerOverview = () => career<CareerOverview>("GET", "/overview");
-/** An open recommendation becomes a to-do, once (409 after that). */
-export const sendRecommendation = (id: number) =>
-  career<{ task_id: number }>("POST", `/recommendations/${id}/send`);
+/** An open recommendation becomes a to-do, once (409 after that). "mode" is the one the
+ * page loaded it in: the engine refuses it in the other (also a 409). */
+export const sendRecommendation = (id: number, mode: Mode) =>
+  career<{ task_id: number }>("POST", `/recommendations/${id}/send`, { mode });
 
 // The Monthly log (flight_log.py). Payload shapes are flight_proposals.py's.
 
@@ -1052,12 +1053,14 @@ export const getCareerLog = () => career<LogView>("GET", "/log");
 /** "mode" is the one the write-up was loaded in: the engine refuses it in the other. */
 export const saveCareerDraft = (month: string, text: string, mode: Mode) =>
   career<{ saved_at: string }>("PUT", "/log/draft", { month, text, mode });
-/** An edit sends the whole payload (see editedPayload). */
+/** An edit sends the whole payload (see editedPayload). "mode" is the one the card was
+ * loaded in: the engine refuses it in the other. */
 export const decideProposal = (
   id: number,
   action: "accept" | "edit" | "reject",
+  mode: Mode,
   payload?: object,
-) => career<LogView>("POST", `/log/proposals/${id}`, { action, payload: payload ?? null });
+) => career<LogView>("POST", `/log/proposals/${id}`, { action, payload: payload ?? null, mode });
 /** Local model only. It takes minutes. */
 export const analyseLog = () => career<LogView>("POST", "/log/analyse");
 
@@ -1177,3 +1180,30 @@ export async function exportResume(): Promise<{ blob: Blob; filename: string }> 
   const named = /filename="([^"]+)"/.exec(response.headers.get("Content-Disposition") ?? "");
   return { blob: await response.blob(), filename: named?.[1] ?? "resume.docx" };
 }
+
+// Study (flight_study.py).
+
+export interface StudyView {
+  month_minutes: number; // this calendar month
+  target_minutes: number; // a week's; 0 means no target
+  weeks: { start: string; minutes: number }[]; // five Mondays, the current week last
+  skills: { name: string; category: number }[];
+  recommendations: {
+    // open ones only, oldest first
+    id: number;
+    skill: string;
+    category: number;
+    kind: "task" | "course";
+    title: string;
+    free: boolean;
+    price: string; // may be ""
+    hours: number | null;
+  }[];
+}
+
+export const getStudy = () => career<StudyView>("GET", "/study");
+/** Logged for today. "mode" is the one the page is in: the engine refuses it in the other. */
+export const logStudy = (minutes: 15 | 30 | 60, skill: string | null, mode: Mode) =>
+  career<StudyView>("POST", "/study", { minutes, skill, mode });
+export const setStudyTarget = (minutesPerWeek: number, mode: Mode) =>
+  career<StudyView>("PUT", "/study/target", { minutes_per_week: minutesPerWeek, mode });

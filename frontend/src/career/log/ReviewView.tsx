@@ -3,7 +3,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
-import { ApiError, decideProposal, type LogProposal, type LogView } from "../../api";
+import { ApiError, decideProposal, type LogProposal, type LogView, type Mode } from "../../api";
 import { monthName } from "../web/panelRows";
 import { keyAction } from "./keys";
 import { afterDecision } from "./logText";
@@ -12,7 +12,7 @@ import { canEdit, progressRows } from "./proposalView";
 
 type Action = "accept" | "edit" | "reject";
 
-export function ReviewView({ view, mode }: { view: LogView; mode: string }) {
+export function ReviewView({ view, mode }: { view: LogView; mode: Mode }) {
   const card = view.pending[0];
   const { accepted, edited, rejected } = view.decided;
   const decided = accepted + edited + rejected;
@@ -62,21 +62,13 @@ export function ReviewView({ view, mode }: { view: LogView; mode: string }) {
 }
 
 /** One card and its decision; rebuilt for each proposal. */
-function Deciding({
-  proposal,
-  view,
-  mode,
-}: {
-  proposal: LogProposal;
-  view: LogView;
-  mode: string;
-}) {
+function Deciding({ proposal, view, mode }: { proposal: LogProposal; view: LogView; mode: Mode }) {
   const client = useQueryClient();
   const [editing, setEditing] = useState(false);
 
   const decide = useMutation({
     mutationFn: ({ action, payload }: { action: Action; payload?: Record<string, unknown> }) =>
-      decideProposal(proposal.id, action, payload),
+      decideProposal(proposal.id, action, mode, payload),
     onSuccess: (next) => {
       client.setQueryData(["career-log", mode], next);
       // A finished month ticks its to-do, changes the web and the badge.
