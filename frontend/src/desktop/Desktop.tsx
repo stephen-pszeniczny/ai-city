@@ -11,6 +11,7 @@ import { CompetenciesApp } from "../career/competencies/CompetenciesApp";
 import { MonthlyLogApp } from "../career/log/MonthlyLogApp";
 import { ResumeApp } from "../career/resume/ResumeApp";
 import { SkillsApp } from "../career/SkillsApp";
+import { StudyApp } from "../career/study/StudyApp";
 import { CheckinPanel } from "../plan/CheckinPanel";
 import { GroceryPanel } from "../plan/GroceryPanel";
 import { LogPanel } from "../jobs/LogPanel";
@@ -171,6 +172,8 @@ export function Desktop({ id, name }: { id: BuildingId; name: string }) {
                     <ArchiveApp />
                   ) : openApp === "resume" ? (
                     <ResumeApp />
+                  ) : openApp === "study" ? (
+                    <StudyApp />
                   ) : openApp === "log" ? (
                     <LogPanel />
                   ) : (

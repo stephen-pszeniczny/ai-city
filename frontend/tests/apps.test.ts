@@ -50,7 +50,7 @@ test("Opportunity Office: Platforms first (it opens first), then Log", () => {
   );
 });
 
-test("Flight School opens on Skills; Monthly log, Competencies, Archive and Resume are ready too", () => {
+test("Flight School opens on Skills, and all six apps are ready", () => {
   assert.deepEqual(
     appsFor("career").map((a) => [a.id, a.name, a.ready]),
     [
@@ -59,7 +59,7 @@ test("Flight School opens on Skills; Monthly log, Competencies, Archive and Resu
       ["competencies", "Competencies", true],
       ["archive", "Archive", true],
       ["resume", "Resume", true],
-      ["study", "Study", false],
+      ["study", "Study", true],
     ],
   );
 });

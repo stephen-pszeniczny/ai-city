@@ -57,7 +57,7 @@ export const evidenceKind = (kind: Of<"evidence">["evidence"]) =>
   ({ bullet: "Log bullet", example: "Example", course: "Course", task: "Task" })[kind];
 
 /** A recommendation as one chip: "Free course · 6 h". Hours only when given. */
-export function recChip(rec: WebRec): string {
+export function recChip(rec: Pick<WebRec, "kind" | "free" | "price" | "hours">): string {
   const cost = rec.free ? "Free" : rec.price || "Paid";
   const hours = rec.hours === null ? "" : ` · ${rec.hours} h`;
   return `${cost} ${rec.kind}${hours}`;
