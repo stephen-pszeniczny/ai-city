@@ -48,9 +48,14 @@ EXPECTED_AT_LEAST = {
     "/api/xp",
     "/api/career/competencies",
     "/api/career/examples/{example_id}",
+    "/api/career/archive",
+    "/api/career/archive/{month}",
 }
 # Values for path parameters other than task_id.
-PARAM_VALUES = {"example_id": 1}  # the made-up example added in setup
+PARAM_VALUES = {
+    "example_id": 1,  # the made-up example added in setup
+    "month": "2026-10",  # finished by accepting that example's proposal
+}
 # Extra query strings worth trying on particular routes.
 QUERY_VARIANTS = {
     "/api/plan/week": ["", "?start=2026-11-23", "?start=2026-11-30"],

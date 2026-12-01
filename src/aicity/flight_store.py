@@ -81,7 +81,7 @@ class FlightStore:
         their quotes came from aren't overwritten. The command line doesn't set it: it
         may still add to a proposed month's draft.
         """
-        _check_month(month)
+        check_month(month)
         if not isinstance(text, str) or len(text) > DRAFT_MAX:
             raise FlightError(f"The draft can be at most {DRAFT_MAX} characters.")
         try:
@@ -107,12 +107,12 @@ class FlightStore:
         return with_transaction(self._conn, work, immediate=True)
 
     def draft(self, month: str) -> str:
-        _check_month(month)
+        check_month(month)
         row = self._conn.execute("SELECT draft FROM fs_months WHERE month = ?", (month,)).fetchone()
         return "" if row is None else row[0]
 
     def month_status(self, month: str) -> dict:
-        _check_month(month)
+        check_month(month)
         row = self._conn.execute(
             "SELECT status, todo_task_id FROM fs_months WHERE month = ?", (month,)
         ).fetchone()
@@ -146,7 +146,7 @@ class FlightStore:
         analysed_draft, if given, is the write-up the proposals came from: a different
         stored one is refused.
         """
-        _check_month(month)
+        check_month(month)
 
         def work() -> list[int]:
             # Checked under the write lock, like the draft lock in save_draft.
@@ -176,7 +176,7 @@ class FlightStore:
         sql = "SELECT id, month, kind, payload_json FROM fs_proposals WHERE status = 'pending'"
         params: tuple = ()
         if month is not None:
-            _check_month(month)
+            check_month(month)
             sql += " AND month = ?"
             params = (month,)
         rows = self._conn.execute(sql + " ORDER BY id", params).fetchall()
@@ -592,6 +592,6 @@ def _example_text(part: str, value: str) -> str:
     return value
 
 
-def _check_month(month: str) -> None:
+def check_month(month: str) -> None:
     if not isinstance(month, str) or not _MONTH.fullmatch(month):
         raise FlightError("A month must look like 2026-11.")

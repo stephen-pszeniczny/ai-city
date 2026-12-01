@@ -32,6 +32,7 @@ from aicity.flight_local import OLLAMA_URL
 from aicity.flight_store import FlightStore
 from aicity.main import create_app
 from aicity.mode import OwnerCheck
+from aicity.sample_data import seed_sample_database
 from aicity.tasks import TaskStore
 
 APP_URL = "http://127.0.0.1:8765"
@@ -243,7 +244,11 @@ ANALYSE = "/api/career/log/analyse"
 COMPETENCY_LIST = "/api/career/competencies"
 EXAMPLE = "/api/career/examples/{}"
 EXAMPLE_STATUS = "/api/career/examples/{}/status"
+ARCHIVE = "/api/career/archive"
+ARCHIVE_MONTH = "/api/career/archive/{}"
 KEYED_ROUTES = {
+    ("GET", ARCHIVE),
+    ("GET", ARCHIVE_MONTH.format("{month}")),
     ("GET", COMPETENCY_LIST),
     ("GET", EXAMPLE.format("{example_id}")),
     ("PUT", EXAMPLE.format("{example_id}")),
@@ -1383,3 +1388,73 @@ def test_an_unknown_example_is_404(personal_client, call):
     else:
         response = _set_status(c, 999, "ready")
     assert (response.status_code, response.json()) == (404, NO_EXAMPLE)
+
+
+# --- The Archive ------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("path", [ARCHIVE, ARCHIVE_MONTH.format("2026-10")])
+def test_archive_routes_refuse_no_key_and_a_vault_key(personal_client, path):
+    personal_client.post("/api/career/unlock")
+    vault_key = personal_client.post("/api/vault/unlock").json()["key"]
+    _add_example()
+    for headers in ({}, {"X-Career-Key": vault_key}):
+        response = personal_client.get(path, headers=headers)
+        assert response.status_code == 403, headers
+        assert response.json() == {"detail": "Flight School is locked."}
+
+
+def test_the_personal_archive_has_its_months_and_experience(tmp_path, monkeypatch):
+    c = _keyed(_client(_app(tmp_path, monkeypatch, career=EXPERIENCE_BLOCK)))
+    _add_example()  # its only proposal, so October is finished
+    listed = c.get(ARCHIVE)
+    assert listed.status_code == 200
+    view = listed.json()
+    assert view["latest"] == "2026-10"
+    assert view["experience"] == {"months": 17, "target": 36}
+    [chips] = view["months"]
+    assert (chips["month"], chips["bullets"], chips["examples"]) == ("2026-10", 0, 1)
+    opened = c.get(ARCHIVE_MONTH.format("2026-10"))
+    assert opened.status_code == 200
+    assert opened.json() == chips | {"bullet_texts": []}
+
+
+def test_sample_archive_needs_no_key_or_settings(tmp_path, monkeypatch):
+    app = _app(tmp_path, monkeypatch, kind=DbKind.SAMPLE, career=EXPERIENCE_BLOCK)
+    seed_sample_database(clock=lambda: NOW)
+
+    def never(*_args, **_kwargs):
+        raise AssertionError("Sample mode must not read the settings")
+
+    monkeypatch.setattr(flight_routes, "load_settings", never)
+    c = _client(app)
+    view = c.get(ARCHIVE).json()
+    assert len(view["months"]) == 6
+    assert view["latest"] == view["months"][-1]["month"] == "2026-10"
+    assert view["latest"] == c.get(OVERVIEW).json()["last_month"]
+    assert view["experience"] == SAMPLE_EXPERIENCE
+    opened = c.get(ARCHIVE_MONTH.format(view["latest"])).json()
+    assert opened["bullets"] == len(opened["bullet_texts"]) > 0
+
+
+def test_the_archive_works_with_unreadable_settings(personal_client, tmp_path):
+    c = _keyed(personal_client)
+    _add_example()
+    (tmp_path / "settings" / "settings.toml").write_text("this is [not toml")
+    response = c.get(ARCHIVE)
+    assert response.status_code == 200
+    assert response.json()["experience"] == NO_EXPERIENCE
+    assert c.get(ARCHIVE_MONTH.format("2026-10")).status_code == 200
+
+
+@pytest.mark.parametrize(
+    ("month", "status", "detail"),
+    [
+        ("2026-13", 422, "A month must look like 2026-11."),
+        ("october", 422, "A month must look like 2026-11."),
+        ("2026-09", 404, "That month isn't finished."),
+    ],
+)
+def test_a_bad_or_unfinished_archive_month(personal_client, month, status, detail):
+    response = _keyed(personal_client).get(ARCHIVE_MONTH.format(month))
+    assert (response.status_code, response.json()) == (status, {"detail": detail})
