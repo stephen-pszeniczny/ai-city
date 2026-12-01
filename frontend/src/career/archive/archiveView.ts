@@ -34,9 +34,12 @@ export function columns(months: ArchiveMonthSummary[]): Column[] {
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 const levelsUp = (n: number) => `${plural(n, "level", "levels")} up`;
 
+/** "2031-05" reads "May 2031": two years' Mays mustn't read alike. */
+export const monthTitle = (month: string) => `${monthName(month)} ${month.slice(0, 4)}`;
+
 /** A column's accessible name. */
 export const columnLabel = (m: ArchiveMonthSummary) =>
-  `${monthName(m.month)}: ${m.ready} ready, ${levelsUp(m.levels_up)}`;
+  `${monthTitle(m.month)}: ${m.ready} ready, ${levelsUp(m.levels_up)}`;
 
 /** What the month added; anything at zero is left out. */
 export function monthChips(m: ArchiveMonthSummary): string[] {
@@ -58,6 +61,12 @@ export function bulletPreview(bullets: string[], shown = 3): { shown: string[]; 
 
 export function experienceChip({ months, target }: ArchiveView["experience"]): string | null {
   return months === null ? null : `${months} / ${target} months · your estimate`;
+}
+
+/** With no finished months. The estimate counts from the start date, so it still shows. */
+export function emptyChips(experience: ArchiveView["experience"]): string[] {
+  const chip = experienceChip(experience);
+  return ["No months logged yet", ...(chip === null ? [] : [chip])];
 }
 
 /**

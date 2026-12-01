@@ -93,6 +93,8 @@
 .arch__track {
   display: flex;
   align-items: flex-end;
+  /* A short timeline sits in the middle; "safe" keeps a long one scrollable. */
+  justify-content: safe center;
   gap: 10px;
   /* Room for the outlines, which the scrolling box would otherwise clip. */
   padding: 8px 7px;
@@ -102,6 +104,8 @@
 .arch__col {
   display: flex;
   flex: 1 0 28px;
+  /* One or two months mustn't stretch across the card. */
+  max-width: 90px;
   flex-direction: column;
   justify-content: flex-end;
   gap: 4px;

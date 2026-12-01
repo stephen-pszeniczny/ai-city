@@ -7,9 +7,11 @@ import {
   bulletPreview,
   columnLabel,
   columns,
+  emptyChips,
   experienceChip,
   headerText,
   monthChips,
+  monthTitle,
   pickMonth,
 } from "../src/career/archive/archiveView.ts";
 
@@ -71,12 +73,17 @@ test("columns: anything above zero is at least 4 px", () => {
   );
 });
 
-test("a column's button names its month, ready count and levels", () => {
+test("a month's title carries its year, so two Mays read apart", () => {
+  assert.equal(monthTitle("2031-05"), "May 2031");
+  assert.equal(monthTitle("2032-05"), "May 2032");
+});
+
+test("a column's button names its month and year, ready count and levels", () => {
   assert.equal(
     columnLabel(month({ month: "2031-11", ready: 5, levels_up: 3 })),
-    "November: 5 ready, 3 levels up",
+    "November 2031: 5 ready, 3 levels up",
   );
-  assert.equal(columnLabel(month({ levels_up: 1 })), "May: 0 ready, 1 level up");
+  assert.equal(columnLabel(month({ levels_up: 1 })), "May 2031: 0 ready, 1 level up");
 });
 
 test("month chips: newly ready, not the saved total, then the rest in order", () => {
@@ -125,6 +132,14 @@ test("experience chip is labelled as an estimate, and needs a start date", () =>
   assert.equal(experienceChip({ months: 6, target: 24 }), "6 / 24 months · your estimate");
   assert.equal(experienceChip({ months: 0, target: 24 }), "0 / 24 months · your estimate");
   assert.equal(experienceChip({ months: null, target: 24 }), null);
+});
+
+test("with no months, the experience chip still shows beside the note", () => {
+  assert.deepEqual(emptyChips({ months: 6, target: 24 }), [
+    "No months logged yet",
+    "6 / 24 months · your estimate",
+  ]);
+  assert.deepEqual(emptyChips({ months: null, target: 24 }), ["No months logged yet"]);
 });
 
 test("header counts the months, singular for one", () => {

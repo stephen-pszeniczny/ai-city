@@ -14,14 +14,15 @@ import {
 } from "../../api";
 import { CareerGate } from "../CareerGate";
 import { visibleText } from "../log/visible";
-import { monthName } from "../web/panelRows";
 import {
   bulletPreview,
   columnLabel,
   columns,
+  emptyChips,
   experienceChip,
   headerText,
   monthChips,
+  monthTitle,
   pickMonth,
 } from "./archiveView";
 import "./archive.css";
@@ -90,7 +91,11 @@ function Timeline({ view, mode }: { view: ArchiveView; mode: Mode }) {
   if (!month) {
     return (
       <p className="arch__chips">
-        <span className="arch__chip">No months logged yet</span>
+        {emptyChips(view.experience).map((chip) => (
+          <span key={chip} className="arch__chip">
+            {chip}
+          </span>
+        ))}
       </p>
     );
   }
@@ -152,7 +157,7 @@ function Month({ month, mode }: { month: ArchiveMonthSummary; mode: Mode }) {
   return (
     <>
       <p className="arch__chips">
-        <span className="arch__chip">{monthName(month.month)}</span>
+        <span className="arch__chip">{monthTitle(month.month)}</span>
         {monthChips(month).map((chip) => (
           <span key={chip} className={`arch__chip${chip.endsWith(" ready") ? " is-good" : ""}`}>
             {visibleText(chip)}
@@ -169,7 +174,7 @@ function Month({ month, mode }: { month: ArchiveMonthSummary; mode: Mode }) {
         <div className="arch__card">
           <ul
             className="arch__bullets"
-            aria-label={`${monthName(month.month)} log bullets`}
+            aria-label={`${monthTitle(month.month)} log bullets`}
             ref={list}
             tabIndex={-1}
           >
