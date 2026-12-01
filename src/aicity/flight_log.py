@@ -5,7 +5,8 @@ so an unfinished review stays reachable; with none, it's the month before today
 (current_log_month). Each waiting proposal gets a display category (its colour) and its
 source quote, lifted out of the payload and looked up in the write-up. A quote that isn't
 found is flagged; it never blocks a decision. A resume replace or remove also carries the
-item's text and section as they are now, so nothing is changed or removed unseen.
+item's text and section as they are now, so nothing is changed or removed unseen; never
+for a line of the resume's header (name and contact details), which can't be accepted.
 """
 
 import json
@@ -48,11 +49,14 @@ def _read(store: FlightStore, month: str) -> dict:
     draft = store.draft(month)
     skills = {s["name"].lower(): s for s in store.skills()}
     # Read whole, not looked up by id: a proposed id can be too big for the database.
+    # The header's lines are left out, so a proposal naming one shows as not in the resume:
+    # they are the name and contact details (and the section's title is the owner's name).
     resume = {
         item_id: (text, section)
         for item_id, text, section in store.conn.execute(
             "SELECT i.id, i.text, s.title FROM fs_resume_items i "
-            "JOIN fs_resume_sections s ON s.id = i.section_id WHERE i.archived_at IS NULL"
+            "JOIN fs_resume_sections s ON s.id = i.section_id "
+            "WHERE i.archived_at IS NULL AND s.header = 0"
         )
     }
     counts = {kind: {"decided": 0, "total": 0} for kind in KINDS}

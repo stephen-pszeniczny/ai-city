@@ -6,9 +6,11 @@ import { RouterProvider } from "react-router-dom";
 
 import "./startAtBelt"; // must stay first among the app's own imports
 import { router } from "./App";
+import { watchMode } from "./modeWatch";
 import "./styles.css";
 
 const queryClient = new QueryClient();
+watchMode(queryClient); // for the life of the page
 
 const root = document.getElementById("root");
 if (!root) throw new Error("Page is missing its #root element.");

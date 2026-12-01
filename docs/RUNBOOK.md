@@ -66,6 +66,8 @@ copy stay; run `update` to put it back.
 
 **Fresh Sample data before a demo** → `.venv/bin/python scripts/reset_sample_data.py`, then type `reset`. It deletes only the file labelled Sample and refills it with made-up tasks; Personal is never opened. Fine to run while the app is running.
 
+**Before recording in Sample mode** → close or reload every other window of the app first. A switch clears other tabs of the same browser at once, but it can't reach another browser or the Dock app's separate window instantly.
+
 ## 3. Back up
 
 _To be filled in when the external drive is set up (Phase 0)._
@@ -132,7 +134,7 @@ _Added as problems come up. Format: **Symptom** → what to do._
 
 **Changed your fixed times in settings?** → it applies from the next week created. For this week, press **Rebuild this week**: from today on, blocks you haven't touched are refreshed from settings. Anything you removed, edited or marked Done/Skipped, and anything you added, stays as it is, and past days aren't touched. Rebuilding twice changes nothing more.
 
-**Sunday check-in (Mission Control)** → open Mission Control's computer → **Sunday check-in**. From Sunday noon it plans next week; on other days it plans this week until this week is checked in. Tap a usual-event chip to add it on its day and time (a chip without a day asks which day; a ✓ chip is already added; a greyed one's day has passed), or *+ Add other event* for anything else, including side-work or build blocks. Pick the grocery day, look over the to-dos needing attention, then **Finish check-in**. Reopening it is safe: it edits the saved week, so nothing gets added twice, and the first finish time is kept. The belt label says **Check-in due** from Sunday noon until next week is checked in, and all week if this week never was (after "N overdue", before "N stale"). One reminder comes at 16:00 on Sunday (shuttle, ticker, Mac notification); if the Mac was asleep, it comes at the next wake. It's cleared when that week is checked in, even mid-week.
+**Sunday check-in (Mission Control)** → open Mission Control's computer → **Sunday check-in**. From Sunday noon it plans next week; on other days it plans this week until this week is checked in. Tap a usual-event chip to add it on its day and time (a chip without a day asks which day; a ✓ chip is already added; a greyed one's day has passed), *+ Study* for a study block, or *+ Add other event* for anything else, including side-work or build blocks. Pick the grocery day, look over the to-dos needing attention, then **Finish check-in**. Reopening it is safe: it edits the saved week, so nothing gets added twice, and the first finish time is kept. The belt label says **Check-in due** from Sunday noon until next week is checked in, and all week if this week never was (after "N overdue", before "N stale"). One reminder comes at 16:00 on Sunday (shuttle, ticker, Mac notification); if the Mac was asleep, it comes at the next wake. It's cleared when that week is checked in, even mid-week.
 
 **Usual events and check-in times (settings)** → under `[plan]`: `checkin_opens` (default `"12:00"`) and `checkin_reminder` (default `"16:00"`), and one `[[plan.usual_events]]` per chip: `title`, `start`, `end`, and optionally `day` (`"thu"`) and `kind` (`event`, `side_work`, `build` or `other`; default `event`). See the commented example in `settings.example.toml`. No restart needed: reopen the check-in. The check-in day itself is always Sunday.
 
@@ -157,6 +159,12 @@ _Added as problems come up. Format: **Symptom** → what to do._
 **Competencies app** → on Flight School's computer. The 34 competencies as dots in seven rows (filled = ready, outlined = draft, dashed = no example yet). Click a row or a dot for its examples: **Open to edit** changes the text (a bar and counter show each part's limit; **Save** keeps it), and **Mark ready** or **Back to draft** decides whether it counts.
 
 **Archive app** → on Flight School's computer. A column per finished month (blue: competencies ready when it was finished; green on top: levels gained), with the month finished last outlined. Click a column for that month's chips and log bullets (**+ N more** shows the rest). The experience chip is your own estimate. It only shows; nothing here changes your data.
+
+**Resume app** → on Flight School's computer, once your resume is imported (below). It shows the current version label, the resume's sections, what changed in each version and which platforms still show an older label (refresh those profiles, then update them in Opportunity Office). **Export** saves a fresh Word file.
+
+**Study app** → on Flight School's computer. This month's total and a bar per week. Log 15 min, 30 min or 1 h in one tap, with a skill if you like. The weekly target starts at 0, and minutes can be logged without one. **→ To-dos** sends an open suggestion to Mission Control once.
+
+**Study chip** → in the Sunday check-in, **+ Study** (after your usual events, while the week has days left) fills the event form with Study, 7–8 PM on the first open day. Change anything, then **Add**; nothing is added until you do.
 
 **Flight School experience tracker** → counts whole months from your start date toward a target. It shows as a ring in the Overview orb on the skills web and as a chip in the Archive app, labelled as your own estimate. **Update the app first** (section 5), **then** add the keys: an older version rejects keys it doesn't know and refuses the settings file. All three are optional and go under `[career]`: `experience_start` (a date with no quotes or time, like the made-up `experience_start = 2020-01-06`), `experience_months` (the target, 1 to 120, default 24) and `experience_paused_months` (whole months of gaps to take out, 0 to 600, default 0). Check it with `.venv/bin/python scripts/flight.py experience`: it prints months only, never the date (without a start date, it says none is set). The result is your own estimate, worked out from what you typed.
 
@@ -183,7 +191,7 @@ _Added as problems come up. Format: **Symptom** → what to do._
 8. If it needs them: a size limit in `look.ts` `scaleByBuilding`, and a level-up shuttle spot in `cargoRoute.ts` (`SPOTS`).
 9. Tests: add it to the lists in `frontend/tests/ladders.test.ts` and `growthStub.ts` (growth, clearance and shuttle tests loop over these, but some name `jobs` and `career` directly, so check those). In `tests/test_xp.py` and `tests/test_xp_routes.py`, fix tests that expect it to earn nothing. Run both test suites.
 
-**Flight School** already has its XP rules, ladder, piece models and landmark stages: switching it on is steps 1, 3 and 4 plus the tests. It has no made-up Sample records yet.
+**Flight School** is switched on: it earns XP and shows its spaceship instead of the construction sign. A Sample database made before then has its Flight School level marked as already seen the next time the app starts (`seed_xp_career`), so nothing replays and no reset is needed. A Personal database isn't seeded: XP from records you already have counts at once, and any upgrades it has reached play together, once, the first time you open the building.
 
 **A commit is blocked by gitleaks** → read the RuleID it printed. If it's a real secret or account number, follow section 7, Case A. If it's a false positive, ask Claude Code to add a narrow allowlist entry to `.gitleaks.toml`. Never disable the rule, and never use `--no-verify`.
 

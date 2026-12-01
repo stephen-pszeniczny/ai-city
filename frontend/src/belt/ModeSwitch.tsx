@@ -3,11 +3,12 @@
 // Personal → Sample switches at once. Sample → Personal waits while the
 // backend shows the Mac's Touch ID prompt (Mac password as the backup).
 // After any switch every cached answer is thrown away and fetched again,
-// so nothing from the other database stays on screen.
+// so nothing from the other database stays on screen. Other tabs are told at once.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
 import { getMode, setMode, type Mode } from "../api";
+import { announceMode } from "../modeWatch";
 import { canSwitchTo, switchStatus } from "./switchRules";
 
 /** Names the switch, so others can tell when one is under way. */
@@ -25,7 +26,10 @@ export function ModeSwitch() {
     mutationKey: MODE_SWITCH_KEY,
     mutationFn: setMode,
     onMutate: () => setError(null),
-    onSuccess: () => queryClient.resetQueries(),
+    onSuccess: (now) => {
+      announceMode(now); // the mode the engine confirmed
+      return queryClient.resetQueries();
+    },
     onError: (e: Error) => setError(e.message),
   });
 

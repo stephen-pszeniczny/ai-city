@@ -533,9 +533,12 @@ class FlightStore:
             raise FlightConflict("That month is already done.")
 
     def _find_skill(self, name: str) -> int | None:
-        row = self._conn.execute(
-            "SELECT id FROM fs_skills WHERE name = ? COLLATE NOCASE", (name.strip(),)
-        ).fetchone()
+        try:
+            row = self._conn.execute(
+                "SELECT id FROM fs_skills WHERE name = ? COLLATE NOCASE", (name.strip(),)
+            ).fetchone()
+        except UnicodeEncodeError:  # half of a surrogate pair: no saved name has one
+            return None
         return None if row is None else row[0]
 
     def _skill_id(self, name: str) -> int:

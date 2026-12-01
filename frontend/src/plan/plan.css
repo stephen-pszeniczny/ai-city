@@ -193,6 +193,12 @@
   cursor: pointer;
 }
 
+/* The Study chip, in Flight School's "continuing learning" colour. */
+.checkin__chip--study {
+  border-color: var(--tint);
+  background: color-mix(in srgb, var(--tint) 18%, transparent);
+}
+
 .checkin__chip:disabled {
   opacity: 0.45;
   cursor: default;

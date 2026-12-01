@@ -6,6 +6,7 @@ import { mock, test } from "node:test";
 import { afterDecision, summaryChips } from "../src/career/log/logText.ts";
 import {
   createSaveQueue,
+  flushOnLeave,
   isMonthChanged,
   type SaveState,
   shownView,
@@ -129,6 +130,7 @@ test("only an already-decided or missing card moves on; other refusals stay", ()
   assert.equal(afterDecision(409, "That proposal has already been decided."), "refresh");
   assert.equal(afterDecision(404, "No proposal with that id."), "refresh");
   assert.equal(afterDecision(409, "A skill with that name already exists."), "stay");
+  assert.equal(afterDecision(409, "The app's mode changed; reload to continue."), "stay");
   assert.equal(
     afterDecision(
       409,
@@ -304,7 +306,54 @@ test("unsaved text keeps its month's write-up on screen when a new month arrives
   const old = { month: "2026-10", draft: "a" };
   const next = { month: "2026-11", draft: "" };
   const sameMonth = { month: "2026-10", draft: "b" };
-  assert.equal(shownView(old, next, true), old);
-  assert.equal(shownView(old, next, false), next);
-  assert.equal(shownView(old, sameMonth, true), sameMonth);
+  const mine = (view: typeof old) => ({ mode: "personal" as const, view });
+  assert.equal(shownView(mine(old), mine(next), true).view, old);
+  assert.equal(shownView(mine(old), mine(next), false).view, next);
+  assert.equal(shownView(mine(old), mine(sameMonth), true).view, sameMonth);
+  assert.equal(shownView(undefined, mine(next), true).view, next);
+});
+
+test("a held write-up is cleared by a mode change, even with unsaved typing", () => {
+  const held = { mode: "personal" as const, view: { month: "2026-10" } };
+  const latest = { mode: "sample" as const, view: { month: "2026-11" } };
+  assert.equal(shownView(held, latest, true), latest);
+});
+
+test("leaving saves what's typed only while the app is still in its mode", () => {
+  assert.equal(flushOnLeave("personal", "personal"), true);
+  assert.equal(flushOnLeave("personal", "sample"), false);
+  assert.equal(flushOnLeave("sample", "personal"), false);
+  assert.equal(flushOnLeave("personal", undefined), false); // a switch was just heard of
+});
+
+test("a stopped queue sends nothing more, not even what a running save left", async () => {
+  const { calls, save } = slowSave();
+  const queue = createSaveQueue({ save, delayMs: 0, onState: () => {} });
+  queue.change("first");
+  const first = queue.flush();
+  queue.change("second");
+  const waiting = queue.flush(); // as "Ready for analysis" would
+  queue.stop();
+  calls[0]!.done();
+  await first;
+  assert.equal(await waiting, false);
+  queue.change("third"); // a late paste
+  assert.equal(await queue.flush(), false);
+  assert.deepEqual(
+    calls.map((c) => c.text),
+    ["first"],
+  );
+  assert.equal(queue.dirty(), false);
+});
+
+test("a stopped queue doesn't retry a save that failed", async () => {
+  const { calls, save } = slowSave();
+  const queue = createSaveQueue({ save, delayMs: 0, onState: () => {} });
+  queue.change("first");
+  const first = queue.flush();
+  queue.stop();
+  calls[0]!.fail(new Error("no"));
+  assert.equal(await first, false);
+  assert.equal(await queue.flush(), false);
+  assert.equal(calls.length, 1);
 });

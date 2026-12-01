@@ -63,6 +63,16 @@ export function nextTickerIndex(index: number, count: number): number {
   return count > 0 ? (index + 1) % count : 0;
 }
 
+/**
+ * The shuttle trip to draw: only while the list it was launched from is up, in the same
+ * mode. Checked as the screen is drawn, so its words never outlast that list.
+ */
+export const visibleTrip = <T>(
+  trip: T | null,
+  launchedIn: Mode | undefined,
+  listMode: Mode | undefined,
+): T | null => (listMode !== undefined && listMode === launchedIn ? trip : null);
+
 /** After a mode switch nothing from the other mode may stay queued for the screen. */
 export function queueAfterModeChange<T>(
   prevMode: Mode | undefined,

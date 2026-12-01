@@ -14,14 +14,17 @@ import {
 } from "../../api";
 import { setDirty as setLeaveDirty } from "../../leaveGuard";
 import { CareerGate } from "../CareerGate";
+import { replaceCached } from "../gateView";
 import { dueText, monthName } from "../web/panelRows";
 import { summaryChips } from "./logText";
 import { ReviewView } from "./ReviewView";
 import {
   createSaveQueue,
+  flushOnLeave,
   isMonthChanged,
   type SaveQueue,
   type SaveState,
+  type Shown,
   shownView,
   warnOnLeave,
 } from "./saveQueue";
@@ -53,9 +56,9 @@ function MonthlyLog() {
     retry: false,
   });
   // Unsaved typing holds the write-up on screen, even if proposals have arrived
-  // meanwhile, so nothing typed disappears.
+  // meanwhile, so nothing typed disappears (except on a mode change, which drops it).
   const [holding, setHolding] = useState(false);
-  const held = useRef<LogView | undefined>(undefined);
+  const held = useRef<Shown<LogView> | undefined>(undefined);
 
   if (mode.data === undefined || log.data === undefined) {
     const failed = mode.error ?? log.error;
@@ -66,8 +69,8 @@ function MonthlyLog() {
     );
   }
   // Held typing also keeps its own month on screen if the log moves to another.
-  const view = shownView(held.current ?? log.data, log.data, holding);
-  held.current = view;
+  held.current = shownView(held.current, { mode: mode.data, view: log.data }, holding);
+  const { view } = held.current;
   const writing = view.status === null || view.status === "draft" || holding;
 
   return (
@@ -126,7 +129,8 @@ function WriteUp({
     onHold(queue.current!.dirty());
   }, [text, save, onHold]);
 
-  // A failed save's text is unsaved: every way out asks first (leaveGuard.ts).
+  // A failed save's text is unsaved: every way out asks first (leaveGuard.ts), except a
+  // mode change.
   const warn = useRef(false);
   useEffect(() => {
     warn.current = warnOnLeave(save, queue.current!.dirty(), warn.current);
@@ -140,14 +144,19 @@ function WriteUp({
     if (!queue.current!.dirty()) setText(view.draft);
   }, [view.draft]);
 
-  // Leaving the app saves anything still waiting.
+  // Leaving the app saves anything still waiting. Leaving because the mode changed drops
+  // it instead.
   useEffect(() => {
     const q = queue.current!;
     return () => {
-      void q.flush().finally(() => q.dispose());
+      if (flushOnLeave(mode, client.getQueryData<Mode>(["mode"]))) {
+        void q.flush().finally(() => q.dispose());
+      } else {
+        q.stop();
+      }
       onHold(false);
     };
-  }, [onHold]);
+  }, [client, mode, onHold]);
 
   function type(value: string) {
     setText(value);
@@ -167,9 +176,11 @@ function WriteUp({
   }
 
   const analyse = useMutation({
+    // Never held to send later: it names no mode, so it must go now or fail.
+    networkMode: "always",
     mutationFn: analyseLog,
     onSuccess: (next) => {
-      client.setQueryData(key, next);
+      replaceCached(client, key, next);
       void client.invalidateQueries({ queryKey: ["career-badge"] });
     },
     onError: () => void client.invalidateQueries({ queryKey: key }),

@@ -1,0 +1,203 @@
+/* Study: panel 5 of the approved mockup, in the design kit. Colours with
+   transparency use commas (the secret scanner's SIN rule). --c is a category's colour. */
+
+.study {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  height: 100%;
+  min-height: 0;
+  overflow-y: auto;
+  /* Room for focus rings, which the scrolling box would otherwise clip. */
+  margin: -3px;
+  padding: 3px;
+}
+
+.study > * {
+  flex: none;
+}
+
+.study p,
+.study ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.study__muted {
+  color: #8d97ab;
+}
+
+.study__top,
+.study__line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.study__line--end {
+  justify-content: flex-end;
+}
+
+.study__top h2 {
+  margin: 0 auto 0 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.study__chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 999px;
+  background: rgba(120, 140, 180, 0.12);
+  color: #d6dcea;
+  font-size: 10.5px;
+  overflow-wrap: anywhere;
+}
+
+.study__chip i {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--c);
+}
+
+.study__chip.is-good {
+  border-color: rgba(52, 199, 89, 0.4);
+}
+
+.study__chip.is-warn {
+  align-self: flex-start;
+  border-color: rgba(255, 179, 64, 0.5);
+  color: #ffcb7d;
+}
+
+.study__tap,
+.study__send {
+  cursor: pointer;
+  font-family: inherit;
+  transition: background 150ms ease;
+}
+
+.study__tap {
+  min-height: 26px;
+}
+
+.study__tap:hover:not(:disabled),
+.study__send:hover:not(:disabled) {
+  background: rgba(140, 160, 200, 0.24);
+}
+
+.study__tap[aria-pressed="true"] {
+  border-color: rgba(120, 160, 255, 0.6);
+  background: rgba(61, 109, 242, 0.32);
+}
+
+.study__tap:disabled,
+.study__send:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.study__skill select {
+  max-width: 180px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.study .study__weeks {
+  display: flex;
+  gap: 6px;
+  padding: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 14px;
+  background: rgba(120, 140, 180, 0.12);
+}
+
+.study__weeks li {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.study__track {
+  display: flex;
+  align-items: flex-end;
+  height: 90px;
+}
+
+.study__track i {
+  width: 100%;
+  border-radius: 4px 4px 2px 2px;
+  background: linear-gradient(180deg, rgba(61, 109, 242, 0.9), rgba(61, 109, 242, 0.35));
+  transition: height 300ms ease;
+}
+
+.study__weeks li.is-current .study__track i {
+  opacity: 0.5;
+}
+
+.study__week {
+  color: #8d97ab;
+  font-size: 10px;
+  text-align: center;
+}
+
+.study__heading {
+  margin: 0;
+  color: #8d97ab;
+  font-size: 11px;
+  font-weight: 400;
+}
+
+.study .study__recs {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.study__rec {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 10px;
+  background: rgba(120, 140, 180, 0.12);
+  font-size: 11.5px;
+}
+
+.study__rec b {
+  flex: 1;
+  min-width: 120px;
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+
+.study__send {
+  padding: 3px 8px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 6px;
+  background: transparent;
+  color: #b9c1d0;
+  font-size: 10px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .study__tap,
+  .study__send,
+  .study__track i {
+    transition: none;
+  }
+}

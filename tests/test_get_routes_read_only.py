@@ -11,6 +11,7 @@ skipped by accident.
 
 import hashlib
 import shutil
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -18,6 +19,7 @@ from fastapi.testclient import TestClient
 
 from aicity import config
 from aicity.db import DbKind, db_path, open_database
+from aicity.flight_resume import Section, apply_resume_change, bump_version, confirm_import
 from aicity.flight_store import FlightStore
 from aicity.main import create_app
 from aicity.tasks import TaskStore
@@ -50,6 +52,9 @@ EXPECTED_AT_LEAST = {
     "/api/career/examples/{example_id}",
     "/api/career/archive",
     "/api/career/archive/{month}",
+    "/api/career/resume",
+    "/api/career/resume/export",
+    "/api/career/study",
 }
 # Values for path parameters other than task_id.
 PARAM_VALUES = {
@@ -100,7 +105,20 @@ def setup(tmp_path, monkeypatch):
     client.post(f"/api/tasks/{ids[1]}/complete")
     client.post(f"/api/tasks/{ids[2]}/archive")
     _add_example()  # no route makes one
+    _add_resume()  # nor one of these
     return app, client, tmp_path, ids
+
+
+def _add_resume() -> None:
+    """A made-up resume with two versions, so the view and the export have something."""
+    now = datetime(2026, 11, 15, 15, 0, tzinfo=UTC)
+    conn = open_database(db_path(DbKind.SAMPLE), DbKind.SAMPLE)
+    try:
+        confirm_import(conn, [Section("Skills", ["Spreadsheets"])], now=now)
+        apply_resume_change(conn, {"action": "add", "section": "Skills", "text": "Charts"})
+        bump_version(conn, "2026-11", now=now)
+    finally:
+        conn.close()
 
 
 def get_routes(app) -> dict[str, set[str]]:

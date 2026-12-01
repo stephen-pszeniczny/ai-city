@@ -170,11 +170,11 @@ test("after a save, text and revision both come from the engine's reply", () => 
   assert.equal(isChanged(saved), false);
 });
 
-test("a mode change closes a sheet only when nothing typed would be lost", () => {
-  assert.equal(keepSheet("sample", "sample", false), true);
-  assert.equal(keepSheet("sample", "personal", false), false);
-  assert.equal(keepSheet("sample", "personal", true), true);
-  assert.equal(keepSheet("sample", undefined, false), true); // still asking
+test("a mode change closes a sheet, typed in or not", () => {
+  assert.equal(keepSheet("sample", "sample"), true);
+  assert.equal(keepSheet("sample", "personal"), false);
+  assert.equal(keepSheet("personal", "sample"), false);
+  assert.equal(keepSheet("sample", undefined), true); // still asking
 });
 
 test("after a change to an example, exactly these answers are fetched again", () => {

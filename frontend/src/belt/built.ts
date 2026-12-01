@@ -5,4 +5,9 @@
 // docs/RUNBOOK.md ("Belt XP: adding a building") lists everything else it needs.
 import type { BuildingId } from "../api";
 
-export const BUILT: ReadonlySet<BuildingId> = new Set<BuildingId>(["planner", "finance", "jobs"]);
+export const BUILT: ReadonlySet<BuildingId> = new Set<BuildingId>([
+  "planner",
+  "finance",
+  "jobs",
+  "career",
+]);

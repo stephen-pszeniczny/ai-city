@@ -536,6 +536,12 @@ export const forgetVaultKey = () => {
   vaultKey = null;
 };
 
+/** Forgets the key and brings back the lock on any open Vault screen. */
+export function dropVaultKey(): void {
+  forgetVaultKey();
+  lockListeners.forEach((listener) => listener());
+}
+
 export async function unlockVault(): Promise<void> {
   const { key } = await request<{ key: string | null }>("POST", "/api/vault/unlock");
   vaultKey = key;
@@ -554,10 +560,7 @@ async function vaultAt<T>(method: string, fullPath: string, body?: unknown): Pro
       vaultKey ? { "X-Vault-Key": vaultKey } : undefined,
     );
   } catch (err) {
-    if (err instanceof ApiError && err.status === 403) {
-      vaultKey = null; // locked again
-      lockListeners.forEach((listener) => listener());
-    }
+    if (err instanceof ApiError && err.status === 403) dropVaultKey(); // locked again
     throw err;
   }
 }
@@ -601,10 +604,7 @@ export async function previewStatement(csv: Blob | string): Promise<StatementPre
   }
   if (!response.ok) {
     const err = new ApiError(response.status, await errorMessage(response));
-    if (response.status === 403) {
-      vaultKey = null;
-      lockListeners.forEach((listener) => listener());
-    }
+    if (response.status === 403) dropVaultKey();
     throw err;
   }
   return (await response.json()) as StatementPreview;
@@ -793,6 +793,12 @@ const forgetJobsKey = () => {
   jobsKey = null;
 };
 
+/** Forgets the key and brings back the lock on any open Opportunity Office screen. */
+export function dropJobsKey(): void {
+  forgetJobsKey();
+  jobsLockListeners.forEach((listener) => listener());
+}
+
 export async function unlockJobs(): Promise<void> {
   const { key } = await request<{ key: string | null }>("POST", "/api/jobs/unlock");
   jobsKey = key;
@@ -807,10 +813,7 @@ async function jobs<T>(method: string, path: string, body?: unknown): Promise<T>
       jobsKey ? { "X-Jobs-Key": jobsKey } : undefined,
     );
   } catch (err) {
-    if (err instanceof ApiError && err.status === 403) {
-      jobsKey = null; // locked again
-      jobsLockListeners.forEach((listener) => listener());
-    }
+    if (err instanceof ApiError && err.status === 403) dropJobsKey(); // locked again
     throw err;
   }
 }
@@ -848,6 +851,12 @@ const forgetCareerKey = () => {
   careerKey = null;
 };
 
+/** Forgets the key and brings back the lock on any open Flight School screen. */
+export function dropCareerKey(): void {
+  forgetCareerKey();
+  careerLockListeners.forEach((listener) => listener());
+}
+
 export async function unlockCareer(): Promise<void> {
   const { key } = await request<{ key: string | null }>("POST", "/api/career/unlock");
   careerKey = key;
@@ -863,10 +872,7 @@ export async function career<T>(method: string, path: string, body?: unknown): P
       careerKey ? { "X-Career-Key": careerKey } : undefined,
     );
   } catch (err) {
-    if (err instanceof ApiError && err.status === 403) {
-      careerKey = null; // locked again
-      careerLockListeners.forEach((listener) => listener());
-    }
+    if (err instanceof ApiError && err.status === 403) dropCareerKey(); // locked again
     throw err;
   }
 }
@@ -958,9 +964,10 @@ export interface CareerOverview {
 
 export const getCareerWeb = () => career<WebGraph>("GET", "/web");
 export const getCareerOverview = () => career<CareerOverview>("GET", "/overview");
-/** An open recommendation becomes a to-do, once (409 after that). */
-export const sendRecommendation = (id: number) =>
-  career<{ task_id: number }>("POST", `/recommendations/${id}/send`);
+/** An open recommendation becomes a to-do, once (409 after that). "mode" is the one the
+ * page loaded it in: the engine refuses it in the other (also a 409). */
+export const sendRecommendation = (id: number, mode: Mode) =>
+  career<{ task_id: number }>("POST", `/recommendations/${id}/send`, { mode });
 
 // The Monthly log (flight_log.py). Payload shapes are flight_proposals.py's.
 
@@ -1052,12 +1059,14 @@ export const getCareerLog = () => career<LogView>("GET", "/log");
 /** "mode" is the one the write-up was loaded in: the engine refuses it in the other. */
 export const saveCareerDraft = (month: string, text: string, mode: Mode) =>
   career<{ saved_at: string }>("PUT", "/log/draft", { month, text, mode });
-/** An edit sends the whole payload (see editedPayload). */
+/** An edit sends the whole payload (see editedPayload). "mode" is the one the card was
+ * loaded in: the engine refuses it in the other. */
 export const decideProposal = (
   id: number,
   action: "accept" | "edit" | "reject",
+  mode: Mode,
   payload?: object,
-) => career<LogView>("POST", `/log/proposals/${id}`, { action, payload: payload ?? null });
+) => career<LogView>("POST", `/log/proposals/${id}`, { action, payload: payload ?? null, mode });
 /** Local model only. It takes minutes. */
 export const analyseLog = () => career<LogView>("POST", "/log/analyse");
 
@@ -1143,3 +1152,70 @@ export interface ArchiveMonth extends ArchiveMonthSummary {
 
 export const getArchive = () => career<ArchiveView>("GET", "/archive");
 export const getArchiveMonth = (month: string) => career<ArchiveMonth>("GET", `/archive/${month}`);
+
+export interface ResumeView {
+  imported: boolean;
+  label: string | null; // the newest version, e.g. "v3 Nov 2026"
+  versions: number;
+  // The header (name and contact details) comes as "Name and contact" and a count only.
+  sections: { title: string; header: boolean; items: number; added: number }[];
+  changed: { change: "add" | "replace" | "remove"; section: string; text: string }[];
+  platforms_to_update: string[]; // names of platforms with another resume label
+}
+
+export const getResume = () => career<ResumeView>("GET", "/resume");
+
+/** The Word download: the one answer that holds the name and contact details. */
+export async function exportResume(
+  signal?: AbortSignal,
+): Promise<{ blob: Blob; filename: string }> {
+  let response: Response;
+  try {
+    response = await fetch("/api/career/resume/export", {
+      headers: careerKey ? { "X-Career-Key": careerKey } : {},
+      signal,
+    });
+  } catch {
+    throw new ApiError(0, "The engine isn't reachable. Is the backend running?");
+  }
+  if (!response.ok) {
+    const err = new ApiError(response.status, await errorMessage(response));
+    if (response.status === 403) dropCareerKey(); // locked again
+    throw err;
+  }
+  const named = /filename="([^"]+)"/.exec(response.headers.get("Content-Disposition") ?? "");
+  let blob: Blob;
+  try {
+    blob = await response.blob();
+  } catch {
+    throw new ApiError(0, "The download didn't finish.");
+  }
+  return { blob, filename: named?.[1] ?? "resume.docx" };
+}
+
+// Study (flight_study.py).
+
+export interface StudyView {
+  month_minutes: number; // this calendar month
+  target_minutes: number; // a week's; 0 means no target
+  weeks: { start: string; minutes: number }[]; // five Mondays, the current week last
+  skills: { name: string; category: number }[];
+  recommendations: {
+    // open ones only, oldest first
+    id: number;
+    skill: string;
+    category: number;
+    kind: "task" | "course";
+    title: string;
+    free: boolean;
+    price: string; // may be ""
+    hours: number | null;
+  }[];
+}
+
+export const getStudy = () => career<StudyView>("GET", "/study");
+/** Logged for today. "mode" is the one the page is in: the engine refuses it in the other. */
+export const logStudy = (minutes: 15 | 30 | 60, skill: string | null, mode: Mode) =>
+  career<StudyView>("POST", "/study", { minutes, skill, mode });
+export const setStudyTarget = (minutesPerWeek: number, mode: Mode) =>
+  career<StudyView>("PUT", "/study/target", { minutes_per_week: minutesPerWeek, mode });

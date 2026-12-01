@@ -13,6 +13,7 @@ import {
   nextTickerIndex,
   nextTrip,
   queueAfterModeChange,
+  visibleTrip,
   shortTitle,
   tickerPosition,
   tickerShouldRotate,
@@ -158,4 +159,12 @@ test("a mode change empties the shuttle queue; the same mode keeps it", () => {
   assert.deepEqual(queueAfterModeChange("personal", "sample", queue), []);
   assert.deepEqual(queueAfterModeChange("sample", "sample", queue), queue);
   assert.deepEqual(queueAfterModeChange(undefined, "sample", queue), queue);
+});
+
+test("a shuttle's words show only while its own mode's list is up", () => {
+  const trip = { ids: [1], text: "Made-up reminder" };
+  assert.equal(visibleTrip(trip, "personal", "personal"), trip);
+  assert.equal(visibleTrip(trip, "personal", "sample"), null);
+  assert.equal(visibleTrip(trip, "personal", undefined), null); // the list was thrown away
+  assert.equal(visibleTrip(null, "personal", "personal"), null);
 });

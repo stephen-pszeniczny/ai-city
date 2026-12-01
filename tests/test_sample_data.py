@@ -9,17 +9,21 @@ import json
 import time
 from collections import Counter
 from contextlib import contextmanager
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 
 import pytest
 
-from aicity import config
+from aicity import config, flight_resume, sample_data
 from aicity.db import DatabaseError, DbKind, db_path, open_database
 from aicity.flight_reminder import log_due
+from aicity.flight_resume_view import resume_view
 from aicity.flight_store import FlightStore
+from aicity.flight_study import study_view
 from aicity.flight_web import web_graph
+from aicity.jobs_settings import JobPlatform
 from aicity.sample_data import (
     SAMPLE_TASKS,
     last_seeded_payday,
@@ -28,6 +32,9 @@ from aicity.sample_data import (
     seed_flight,
     seed_flight_evidence,
     seed_flight_evidence_more,
+    seed_flight_resume,
+    seed_flight_study_recent,
+    seed_jobs,
     seed_sample_database,
 )
 from aicity.tasks import TaskStore
@@ -465,7 +472,8 @@ def test_sample_jobs_seed():
             "comet": "not_applied",
         }
         assert [c.id for c in store.due()] == ["nimbus"]
-        assert [c.id for c in cards if c.refresh_due] == ["nimbus"]
+        # Nimbus by age and resume version, Quasar by resume version only.
+        assert [c.id for c in cards if c.refresh_due] == ["nimbus", "quasar"]
         statuses = sorted(p.status for p in store.projects())
         assert statuses == ["active", "applied", "ended", "found", "rejected"]
         assert any(p.currency == "CAD" for p in store.projects())
@@ -611,7 +619,7 @@ def test_sample_flight_school_works_on_any_day(now):
         stamp = now.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
         made = [r[6] for r in progress]
         assert made == sorted(made) and made[-1] <= stamp
-        assert count(conn, f"fs_study WHERE day >= '{today.replace(day=1).isoformat()}'") == 0
+        assert count(conn, f"fs_study WHERE day > '{today.isoformat()}'") == 0
 
 
 @pytest.fixture
@@ -802,8 +810,10 @@ def test_an_older_sample_database_gets_the_extra_evidence_once():
         assert {m for m, _, _ in extras} == {m[0] for m in months}
         assert conn.execute("SELECT * FROM fs_months ORDER BY month").fetchall() == months
         after = flight_counts(conn)
-        # fs_bullets (third) is the only table that changes.
-        assert after == [*before[:2], before[2] + len(extras), *before[3:]]
+        # Only fs_bullets (third) and the recent study (ninth) change.
+        grown = [*before[:2], before[2] + len(extras), *before[3:]]
+        grown[8] += recent_study_count(later)
+        assert after == grown
         assert count(conn, f"meta WHERE key = '{FLIGHT_EVIDENCE_SEEDED_KEY}'") == 1
         assert seed_flight_evidence(conn, later) is False
         assert seed_flight_evidence_more(conn, later) is False
@@ -873,7 +883,9 @@ def test_an_older_sample_database_gets_the_second_batch_once():
     added = sum(len(month) for month in SAMPLE_FLIGHT_MORE_BULLETS)
     with sample_conn() as conn:
         after = flight_counts(conn)
-        assert after == [*before[:2], before[2] + added, *before[3:]]
+        grown = [*before[:2], before[2] + added, *before[3:]]
+        grown[8] += recent_study_count(later)
+        assert after == grown
         assert count(conn, f"meta WHERE key = '{FLIGHT_EVIDENCE_MORE_KEY}'") == 1
         assert seed_flight_evidence_more(conn, later) is False
     seed_sample_database(clock=lambda: later)
@@ -895,3 +907,197 @@ def test_seed_flight_evidence_more_refuses_the_personal_database():
         with pytest.raises(DatabaseError):
             seed_flight_evidence_more(conn, NOW)
         assert flight_counts(conn) == [0] * 11
+
+
+# --- Sample resume ----------------------------------------------------------------------
+
+TO_UPDATE = ["Nimbus Experts", "Quasar Tasks"]
+
+
+def jobs_store(conn):
+    from aicity.jobs_store import JobsStore
+    from aicity.sample_data import SAMPLE_JOBS
+
+    return JobsStore(conn, SAMPLE_JOBS, clock=lambda: NOW)
+
+
+def sample_resume_view(conn) -> dict:
+    return resume_view(conn, jobs_store(conn).label_out_of_date())
+
+
+def resume_rows(conn) -> list:
+    tables = (
+        "fs_resume_sections",
+        "fs_resume_items",
+        "fs_resume_versions",
+        "platform_profiles",
+        "platform_profile_refreshes",
+    )
+    return [conn.execute(f"SELECT * FROM {t} ORDER BY 1").fetchall() for t in tables]
+
+
+def test_the_sample_resume_has_three_versions_and_two_platforms_to_update():
+    seed_sample_database(clock=lambda: NOW)
+    with sample_conn() as conn:
+        view = sample_resume_view(conn)
+        assert (view["label"], view["versions"]) == ("v3 Oct 2026", 3)
+        assert view["platforms_to_update"] == TO_UPDATE
+        assert [s["title"] for s in view["sections"]] == [
+            "Name and contact",
+            "Experience",
+            "Skills",
+            "Education",
+            "Certifications",
+        ]
+        assert sorted({c["change"] for c in view["changed"]}) == ["add", "remove", "replace"]
+        assert sum(s["added"] for s in view["sections"]) >= 1
+        labels = [r[0] for r in conn.execute("SELECT label FROM fs_resume_versions ORDER BY id")]
+        assert labels == ["v1 Aug 2026", "v2 Sep 2026", "v3 Oct 2026"]
+        header = flight_resume.resume_sections(conn)[0]
+        assert header["header"] and header["title"] == "Sample Person"
+        assert any("sample@example.com" in i["text"] for i in header["items"])
+        assert "Sample Person" not in json.dumps(view)
+        assert "sample@example.com" not in json.dumps(view)
+
+
+def test_the_sample_resume_is_seeded_once():
+    seed_sample_database(clock=lambda: NOW)
+    with sample_conn() as conn:
+        first = resume_rows(conn)
+        assert seed_flight_resume(conn, NOW) is False
+    seed_sample_database(clock=lambda: NOW + timedelta(days=40))
+    with sample_conn() as conn:
+        assert resume_rows(conn) == first
+
+
+def test_seed_flight_resume_refuses_the_personal_database():
+    with sample_conn(DbKind.PERSONAL) as conn:
+        with pytest.raises(DatabaseError):
+            seed_flight_resume(conn, NOW)
+        assert resume_rows(conn) == [[]] * 5
+
+
+def test_an_older_sample_database_gets_the_resume_once():
+    with sample_conn() as conn:
+        seed(conn, NOW)
+        seed_jobs(conn, NOW)
+        seed_flight(conn, NOW)
+        # Someone moved the fourth platform on while trying Sample mode.
+        jobs_store(conn).set_status("comet", "applied")
+        refreshes = count(conn, "platform_profile_refreshes")
+    seed_sample_database(clock=lambda: NOW)
+    with sample_conn() as conn:
+        view = sample_resume_view(conn)
+        assert view["versions"] == 3
+        assert view["platforms_to_update"] == TO_UPDATE
+        # Only the labels moved: no profile counts as refreshed, so no XP.
+        assert count(conn, "platform_profile_refreshes") == refreshes
+
+
+def test_a_resume_already_in_sample_is_left_alone():
+    with sample_conn() as conn:
+        flight_resume.confirm_import(
+            conn, [flight_resume.Section("Practice", ["A practice line"])], now=NOW
+        )
+        before = resume_rows(conn)
+    seed_sample_database(clock=lambda: NOW)
+    with sample_conn() as conn:
+        assert resume_rows(conn)[:3] == before[:3]
+
+
+def test_a_failed_resume_seed_saves_nothing(monkeypatch):
+    from aicity.jobs_store import JobsStore
+
+    with sample_conn() as conn:
+        seed_jobs(conn, NOW)
+        before = resume_rows(conn)
+
+        def fail(self, platform_id, **fields):
+            raise RuntimeError("stopped half way")
+
+        monkeypatch.setattr(JobsStore, "set_profile", fail)
+        with pytest.raises(RuntimeError):
+            seed_flight_resume(conn, NOW)
+        assert resume_rows(conn) == before
+        monkeypatch.undo()
+        assert seed_flight_resume(conn, NOW) is True
+
+
+def test_a_sample_platform_the_resume_seeder_doesnt_know_sorts_last(monkeypatch):
+    extra = JobPlatform("vega", "Vega Desk", "https://example.com/vega", "active")
+    settings = replace(
+        sample_data.SAMPLE_JOBS, platforms=(extra, *sample_data.SAMPLE_JOBS.platforms)
+    )
+    monkeypatch.setattr(sample_data, "SAMPLE_JOBS", settings)
+    with sample_conn() as conn:
+        seed_jobs(conn, NOW)
+        assert seed_flight_resume(conn, NOW) is True
+        assert sample_resume_view(conn)["platforms_to_update"] == TO_UPDATE
+
+
+# --- Sample recent study ----------------------------------------------------------------
+
+
+def recent_study_count(now: datetime) -> int:
+    """This week's entries (two on Tuesday, three later, one on Monday) and four before."""
+    return min(now.astimezone().weekday(), 2) + 1 + 4
+
+
+@pytest.mark.parametrize(
+    "now",
+    [
+        local(2026, 11, 30, 0, 5),  # a Monday
+        local(2026, 11, 29, 23, 50),  # a Sunday
+        local(2027, 2, 1, 9, 0),  # a first of the month that is a Monday
+        local(2027, 1, 1, 0, 30),  # the earlier weeks are in last year
+        local(2026, 12, 8, 12, 0),  # a Tuesday whose earlier weeks reach last month
+        local(2027, 3, 31, 12, 0),  # late in a month
+    ],
+)
+def test_sample_study_screen_has_recent_minutes_on_any_day(now):
+    seed_sample_database(clock=lambda: now)
+    today = now.date()
+    with sample_conn() as conn:
+        view = study_view(conn, today)
+        assert all(week["minutes"] > 0 for week in view["weeks"][-3:])
+        assert view["month_minutes"] > 0
+        assert count(conn, f"fs_study WHERE day > '{today.isoformat()}'") == 0
+        assert count(conn, "fs_study WHERE skill_id IS NULL") == 0
+        # The six made-up months' six entries, then the recent ones.
+        assert count(conn, "fs_study") == 6 + recent_study_count(now)
+
+
+def test_sample_recent_study_follows_the_macs_local_date(toronto_clock):
+    now = datetime(2026, 12, 1, 3, 0, tzinfo=UTC)  # still Monday 30 November in Toronto
+    with sample_conn() as conn:
+        seed_flight(conn, now)
+        assert seed_flight_study_recent(conn, now) is True
+        assert count(conn, "fs_study WHERE day > '2026-11-30'") == 0
+        assert count(conn, "fs_study WHERE day = '2026-11-30'") == 1
+
+
+def test_sample_recent_study_is_seeded_once():
+    seed_sample_database(clock=lambda: NOW)
+    with sample_conn() as conn:
+        first = flight_counts(conn)
+        assert seed_flight_study_recent(conn, NOW) is False
+    seed_sample_database(clock=lambda: NOW + timedelta(days=40))
+    with sample_conn() as conn:
+        assert flight_counts(conn) == first
+
+
+def test_no_recent_study_without_the_made_up_months():
+    with sample_conn() as conn:
+        flight_store(conn).save_draft("2026-10", "A practice note")
+        before = flight_counts(conn)
+        assert seed_flight_study_recent(conn, NOW) is False
+        assert flight_counts(conn) == before
+
+
+def test_seed_flight_study_recent_refuses_the_personal_database():
+    with sample_conn(DbKind.PERSONAL) as conn:
+        meta = conn.execute("SELECT * FROM meta ORDER BY key").fetchall()
+        with pytest.raises(DatabaseError):
+            seed_flight_study_recent(conn, NOW)
+        assert flight_counts(conn) == [0] * 11
+        assert conn.execute("SELECT * FROM meta ORDER BY key").fetchall() == meta

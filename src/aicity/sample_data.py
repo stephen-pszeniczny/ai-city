@@ -24,6 +24,14 @@ from pathlib import Path
 from aicity.checkin_reminder import CHECKIN_TITLE
 from aicity.db import DatabaseError, DbKind, db_path, open_database, with_transaction
 from aicity.flight_proposals import validate_proposals
+from aicity.flight_resume import (
+    Section,
+    apply_resume_change,
+    bump_version,
+    confirm_import,
+    resume_imported,
+    resume_sections,
+)
 from aicity.flight_store import FlightStore
 from aicity.fx import rate_on
 from aicity.grocery import GroceryStore
@@ -44,7 +52,7 @@ from aicity.settings import (
 from aicity.side_work import SideWorkStore
 from aicity.side_work_math import expected_cents, pay_period, rate_text, to_cad_cents
 from aicity.tasks import TaskStore, utc_now
-from aicity.xp import XpStore, backfill_routine_finishes, belt_view, building_view
+from aicity.xp import BuildingXp, XpStore, backfill_routine_finishes, belt_view, building_view
 
 SEEDED_KEY = "sample_seeded"
 
@@ -89,8 +97,9 @@ SAMPLE_INCOME = IncomeSettings(
 
 # Made-up XP added to each earning building in Sample mode only (never stored), so
 # screenshots show a belt part-way up: with the seeded records, about Mission Control
-# level 34, the Vault 27 and Opportunity Office 22.
-SAMPLE_XP_HEAD_START: dict[str, int] = {"planner": 4500, "finance": 60, "jobs": 270}
+# level 34, the Vault 27, Opportunity Office 22 and Flight School 44 (its made-up
+# records already put it well up, so its head start is small).
+SAMPLE_XP_HEAD_START: dict[str, int] = {"planner": 4500, "finance": 60, "jobs": 270, "career": 25}
 
 # Sample mode's Opportunity Office settings: made-up platforms, never the private
 # settings. Nothing is ever fetched from them.
@@ -179,7 +188,10 @@ def seed_sample_database(clock: Callable[[], datetime] = utc_now) -> bool:
         seed_flight(conn, now)
         seed_flight_evidence(conn, now)
         seed_flight_evidence_more(conn, now)
-        seed_xp(conn, now)  # last: it marks the levels all the data above adds up to
+        seed_flight_resume(conn, now)  # after seed_jobs: it sets those profiles' labels
+        seed_flight_study_recent(conn, now)  # before the XP seeders, so they count it
+        seed_xp(conn, now)  # after the data: it marks the levels all of it adds up to
+        seed_xp_career(conn, now)  # after seed_xp: for a database seeded before it
         return seeded
     finally:
         conn.close()
@@ -1321,6 +1333,165 @@ def _seed_extra_bullets(
     return with_transaction(conn, work, immediate=True)
 
 
+FLIGHT_RESUME_SEEDED_KEY = "sample_flight_resume_seeded"
+
+_SAMPLE_RESUME: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("Sample Person", ("sample@example.com",)),  # the header: name and contact details
+    (
+        "Experience",
+        (
+            "Rated made-up AI answers against a written rubric.",
+            "Wrote short test prompts to check a model's unit conversions.",
+            "Helped with lab setups as an engineering student.",
+        ),
+    ),
+    ("Skills", ("Python", "Technical writing", "Spreadsheet modelling")),
+    ("Education", ("Mechanical engineering degree, Example University.",)),
+    ("Certifications", ("Introductory data analysis course.",)),
+)
+# The two later versions, oldest first: (action, section, the line it changes, new text).
+_SAMPLE_RESUME_CHANGES: tuple[tuple[tuple[str, str, str | None, str], ...], ...] = (
+    (
+        ("add", "Experience", None, "Checked an AI agent's step-by-step work for mistakes."),
+        ("add", "Skills", None, "MATLAB"),
+    ),
+    (
+        ("add", "Certifications", None, "Introductory technical drawing course."),
+        (
+            "replace",
+            "Skills",
+            "Spreadsheet modelling",
+            "Spreadsheet modelling and charts",
+        ),
+        ("remove", "Experience", "Helped with lab setups as an engineering student.", ""),
+    ),
+)
+# The two platforms left "to update" (the first of these that have applied), so Sample
+# shows both states. Nimbus's profile is also old enough to be due a refresh anyway.
+_SAMPLE_OLD_LABEL_FIRST = ("nimbus", "quasar", "orbit", "comet")
+
+
+def seed_flight_resume(conn: sqlite3.Connection, now: datetime) -> bool:
+    """A made-up master resume with three versions, once. Sample database only.
+
+    Imported and changed through the engine, dated in each of the last three months.
+    Every Sample platform that has applied then gets the newest version's label, apart
+    from two. Only the label changes, so no profile counts as refreshed (no XP). A
+    resume already imported here is left alone. All of it is saved, or none.
+    """
+    from aicity.jobs_store import JobsStore, has_applied
+
+    label = conn.execute("SELECT value FROM meta WHERE key = 'db_kind'").fetchone()
+    if label is None or label[0] != DbKind.SAMPLE.value:
+        raise DatabaseError("The sample resume only goes into the Sample database.")
+    today = now.astimezone().date()
+
+    def moment(months_back: int) -> datetime:
+        return datetime.combine(
+            _months_before(today, months_back).replace(day=15), time(12)
+        ).astimezone()
+
+    def work() -> bool:
+        key = FLIGHT_RESUME_SEEDED_KEY
+        if conn.execute("SELECT 1 FROM meta WHERE key = ?", (key,)).fetchone():
+            return False
+        if resume_imported(conn):
+            return False
+        sections = [
+            Section(title, list(items), header=pos == 0)
+            for pos, (title, items) in enumerate(_SAMPLE_RESUME)
+        ]
+        newest = confirm_import(conn, sections, now=moment(3))
+        for back, changes in zip((2, 1), _SAMPLE_RESUME_CHANGES, strict=True):
+            for action, section, old, text in changes:
+                payload = {"action": action, "section": section, "text": text}
+                if old is not None:
+                    payload["item"] = next(
+                        i["id"]
+                        for s in resume_sections(conn)
+                        if s["title"] == section
+                        for i in s["items"]
+                        if i["text"] == old
+                    )
+                apply_resume_change(conn, payload, now=moment(back))
+            newest = bump_version(conn, f"{moment(back):%Y-%m}", now=moment(back))
+
+        jobs = JobsStore(conn, SAMPLE_JOBS, clock=lambda: now)
+        applied = sorted(
+            (c for c in jobs.platforms() if has_applied(c.status)),
+            # A platform not named there sorts last: this runs at app startup.
+            key=lambda c: (
+                _SAMPLE_OLD_LABEL_FIRST.index(c.id)
+                if c.id in _SAMPLE_OLD_LABEL_FIRST
+                else len(_SAMPLE_OLD_LABEL_FIRST)
+            ),
+        )
+        for position, card in enumerate(applied):
+            if position >= 2:
+                jobs.set_profile(card.id, resume_label=newest)
+            elif card.resume_label == newest:  # typed in by hand while trying Sample
+                jobs.set_profile(card.id, resume_label=SAMPLE_JOBS.master_resume_label)
+        conn.execute("INSERT INTO meta (key, value) VALUES (?, '1')", (key,))
+        return True
+
+    return with_transaction(conn, work, immediate=True)
+
+
+FLIGHT_STUDY_RECENT_KEY = "sample_flight_study_recent_seeded"
+# (weeks back, days after that week's Monday, minutes, skill). This week's are only those
+# before today; today always gets one of its own, so a Monday still has some.
+_SAMPLE_STUDY_TODAY = (30, "Statistics")
+_SAMPLE_STUDY_THIS_WEEK = ((0, 45, "Python"), (1, 20, "Presenting"))
+_SAMPLE_STUDY_EARLIER = (
+    (2, 1, 45, "MATLAB"),
+    (2, 5, 30, "Cost estimating"),
+    (1, 2, 60, "Statistics"),
+    (1, 4, 25, "Python"),
+)
+
+
+def seed_flight_study_recent(conn: sqlite3.Connection, now: datetime) -> bool:
+    """Made-up study in this week and the two before, once. Sample database only.
+
+    The six made-up months' study falls behind, so without this the Study screen can
+    open empty. Never a future day. Only after seed_flight, whose skills it uses.
+    """
+    label = conn.execute("SELECT value FROM meta WHERE key = 'db_kind'").fetchone()
+    if label is None or label[0] != DbKind.SAMPLE.value:
+        raise DatabaseError("Sample study only goes into the Sample database.")
+    clock = _StepClock(now)
+    # stale_after_days only affects reading; no to-do is made or finished here.
+    store = FlightStore(conn, TaskStore(conn, stale_after_days=7, clock=clock), clock=clock)
+    today = now.astimezone().date()
+    monday = monday_of(today)
+    entries = [
+        (monday - timedelta(weeks=back) + timedelta(days=offset), minutes, skill)
+        for back, offset, minutes, skill in _SAMPLE_STUDY_EARLIER
+    ]
+    entries += [
+        (monday + timedelta(days=offset), minutes, skill)
+        for offset, minutes, skill in _SAMPLE_STUDY_THIS_WEEK
+        if offset < today.weekday()
+    ]
+    entries.append((today, *_SAMPLE_STUDY_TODAY))
+
+    def work() -> bool:
+        keys = {r[0] for r in conn.execute("SELECT key FROM meta")}
+        if FLIGHT_STUDY_RECENT_KEY in keys or FLIGHT_SEEDED_KEY not in keys:
+            return False
+        # On a database whose XP was already marked, these minutes mustn't play a
+        # level-up. One already waiting beforehand is left waiting.
+        marked = conn.execute("SELECT 1 FROM meta WHERE key = ?", (XP_SEEDED_KEY,)).fetchone()
+        shown = _sample_career_shown(conn) if marked else (False, False)
+        for day, minutes, skill in entries:
+            store.log_study(day.isoformat(), minutes, skill)
+        _mark_career_xp(conn, XpStore(conn, clock=lambda: now), career=shown[0], belt=shown[1])
+        conn.execute("INSERT INTO meta (key, value) VALUES (?, '1')", (FLIGHT_STUDY_RECENT_KEY,))
+        return True
+
+    return with_transaction(conn, work, immediate=True)
+
+
 XP_SEEDED_KEY = "sample_xp_seeded"
 # The building left with one upgrade still to celebrate, so a demo can play it.
 _XP_UPGRADE_WAITING = "jobs"
@@ -1342,12 +1513,7 @@ def seed_xp(conn: sqlite3.Connection, now: datetime) -> bool:
     store = XpStore(conn, clock=lambda: now)
 
     def work() -> None:
-        views = [
-            building_view(
-                conn, bid, SAMPLE_ROUTINES, None, head_start=SAMPLE_XP_HEAD_START.get(bid, 0)
-            )
-            for bid in BUILDING_IDS
-        ]
+        views = _sample_xp_views(conn)
         for view in views:
             if not view.earning:
                 continue
@@ -1361,6 +1527,63 @@ def seed_xp(conn: sqlite3.Connection, now: datetime) -> bool:
 
     with_transaction(conn, work, immediate=True)
     return True
+
+
+XP_CAREER_SEEDED_KEY = "sample_xp_career_seeded"
+
+
+def seed_xp_career(conn: sqlite3.Connection, now: datetime) -> bool:
+    """Mark Flight School's XP as already shown, once, when it starts earning. Sample only.
+
+    For a Sample database seed_xp already ran on: Flight School's level and upgrades,
+    and the belt level they add to, count as seen, so none of it replays. No other
+    building is touched, so a waiting upgrade stays waiting. After a fresh seed_xp it
+    changes nothing, since what has been shown only goes up.
+    """
+    label = conn.execute("SELECT value FROM meta WHERE key = 'db_kind'").fetchone()
+    if label is None or label[0] != DbKind.SAMPLE.value:
+        raise DatabaseError("Sample XP only goes into the Sample database.")
+    store = XpStore(conn, clock=lambda: now)
+
+    def work() -> bool:
+        key = XP_CAREER_SEEDED_KEY
+        if conn.execute("SELECT 1 FROM meta WHERE key = ?", (key,)).fetchone():
+            return False
+        _mark_career_xp(conn, store, career=True, belt=True)
+        conn.execute("INSERT INTO meta (key, value) VALUES (?, '1')", (key,))
+        return True
+
+    return with_transaction(conn, work, immediate=True)
+
+
+def _sample_career_shown(conn: sqlite3.Connection) -> tuple[bool, bool]:
+    """Whether Flight School's XP, and the belt level, have nothing left to show."""
+    views = _sample_xp_views(conn)
+    career = next(v for v in views if v.id == "career")
+    belt_seen = XpStore(conn, clock=utc_now).seen("belt")[0]
+    return (
+        career.seen_level >= career.level and not career.upgrade_waiting,
+        belt_seen >= belt_view(views, BUILDING_IDS, seen_level=0).level,
+    )
+
+
+def _mark_career_xp(conn: sqlite3.Connection, store: XpStore, *, career: bool, belt: bool) -> None:
+    """Count Flight School's level and upgrades, and/or the belt level, as shown."""
+    views = _sample_xp_views(conn)
+    if career:
+        view = next(v for v in views if v.id == "career")
+        store.mark_celebrated("career", view.tier, current_tier=view.tier)
+        store.mark_seen("career", view.level)
+    if belt:
+        store.mark_seen("belt", belt_view(views, BUILDING_IDS, seen_level=0).level)
+
+
+def _sample_xp_views(conn: sqlite3.Connection) -> list[BuildingXp]:
+    """Every building as Sample shows it, head start included."""
+    return [
+        building_view(conn, bid, SAMPLE_ROUTINES, None, head_start=SAMPLE_XP_HEAD_START.get(bid, 0))
+        for bid in BUILDING_IDS
+    ]
 
 
 CHECKIN_SEEDED_KEY = "sample_checkin_seeded"

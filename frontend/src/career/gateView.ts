@@ -1,5 +1,5 @@
-// What Flight School's gate shows, and when it asks the engine again (CareerGate.tsx).
-// No React or DOM code here.
+// What Flight School's gate shows, when it asks the engine again (CareerGate.tsx), and
+// what counts as a mode change (modeWatch.ts). No React or DOM code here.
 
 import type { QueryClient } from "@tanstack/react-query";
 
@@ -44,8 +44,33 @@ export const handledAtMount = ({ status, errorUpdatedAt }: Checked) =>
 export const recoveredAt = (handled: number, { status, errorUpdatedAt }: Checked) =>
   status === "success" && errorUpdatedAt > handled ? errorUpdatedAt : null;
 
+export const isCareerKey = ([first]: readonly unknown[]) =>
+  typeof first === "string" && first.startsWith("career-");
+
 /** Fetches every open "career-..." query again and marks the rest out of date. */
 export const recheckCareer = (client: QueryClient) =>
-  client.invalidateQueries({
-    predicate: ({ queryKey: [first] }) => typeof first === "string" && first.startsWith("career-"),
-  });
+  client.invalidateQueries({ predicate: ({ queryKey }) => isCareerKey(queryKey) });
+
+// --- When the mode changes ----------------------------------------------------
+
+/** True only between two known, different modes. */
+export const modeChanged = (previous: Mode | undefined, next: Mode | undefined) =>
+  previous !== undefined && next !== undefined && previous !== next;
+
+/**
+ * The mode another tab says it switched to, if that's news here: a well-formed message
+ * not naming the mode already known (with none known yet, any is news). Otherwise null.
+ */
+export function onModeMessage(own: Mode | undefined, message: unknown): Mode | null {
+  const mode = (message as { mode?: unknown } | null | undefined)?.mode;
+  if (mode !== "personal" && mode !== "sample") return null;
+  return mode === own ? null : mode;
+}
+
+/**
+ * Puts a write's reply in place of a cached answer, only if one is still there: a reply
+ * that lands after a mode change must not bring the old mode's data back.
+ */
+export const replaceCached = <T>(client: QueryClient, key: readonly unknown[], value: T) => {
+  client.setQueryData<T>(key, (old) => (old === undefined ? undefined : value));
+};

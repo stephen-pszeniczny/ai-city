@@ -57,7 +57,7 @@ export const evidenceKind = (kind: Of<"evidence">["evidence"]) =>
   ({ bullet: "Log bullet", example: "Example", course: "Course", task: "Task" })[kind];
 
 /** A recommendation as one chip: "Free course · 6 h". Hours only when given. */
-export function recChip(rec: WebRec): string {
+export function recChip(rec: Pick<WebRec, "kind" | "free" | "price" | "hours">): string {
   const cost = rec.free ? "Free" : rec.price || "Paid";
   const hours = rec.hours === null ? "" : ` · ${rec.hours} h`;
   return `${cost} ${rec.kind}${hours}`;
@@ -69,6 +69,19 @@ export function recToSend(node: WebNode, graph: WebGraph): WebRec | null {
   if (node.kind === "competency" && node.next) return graph.next?.rec ?? null;
   return null;
 }
+
+const NOT_OPEN = "Only an open recommendation can be sent to the to-do list.";
+
+/** A refused send that means it went earlier. The other 409 (the app's mode changed)
+ * means nothing was sent. */
+export const isAlreadySent = (status: number, message: string) =>
+  status === 409 && message === NOT_OPEN;
+
+/** Whether a refused send means the screen is out of date: the recommendation went
+ * earlier, or is gone. Nothing else refreshes: after a mode change, a fetch could save
+ * the other mode's answer under this mode's key. */
+export const refreshAfterSendError = (status: number, message: string) =>
+  status === 404 || isAlreadySent(status, message);
 
 /** The green note under a skill's name, if it grew or arrived in the latest log. */
 export function grewNote(skill: Of<"skill">, latest: string | null): string | null {

@@ -19,7 +19,7 @@ import {
 } from "../api";
 import { flightState } from "../belt/flightState";
 import { LOOK } from "../belt/look";
-import { nextTrip, queueAfterModeChange, type ShuttleTrip } from "./rules";
+import { nextTrip, queueAfterModeChange, visibleTrip, type ShuttleTrip } from "./rules";
 
 const POLL_MS = 30_000;
 const LAUNCH_CHECK_MS = 400;
@@ -140,5 +140,5 @@ export function useNotifications(atBelt: boolean): Notifications {
     [mode, queryClient],
   );
 
-  return { mode, items, trip, tripDone, dismiss };
+  return { mode, items, trip: visibleTrip(trip, tripMode.current, mode), tripDone, dismiss };
 }

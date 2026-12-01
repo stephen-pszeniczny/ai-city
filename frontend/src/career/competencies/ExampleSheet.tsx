@@ -1,5 +1,6 @@
 // The editor for one example, a glass sheet over the app and the only place its text
-// shows. Saving never changes its status. Unsaved typing is asked about on every way out.
+// shows. Saving never changes its status. Unsaved typing is asked about on every way out
+// but one: a mode change drops it at once.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 
@@ -50,9 +51,7 @@ export function ExampleSheet({ id, mode, currentMode, onClose }: Props) {
   if (opened) {
     return <Editor example={opened} mode={mode} currentMode={currentMode} onClose={onClose} />;
   }
-  return (
-    <Loading error={example.error} keep={keepSheet(mode, currentMode, false)} onClose={onClose} />
-  );
+  return <Loading error={example.error} keep={keepSheet(mode, currentMode)} onClose={onClose} />;
 }
 
 function Loading({
@@ -137,7 +136,7 @@ function Editor({
   }
   useEscape(close);
 
-  const keep = keepSheet(mode, currentMode, changed || saving);
+  const keep = keepSheet(mode, currentMode);
   useEffect(() => {
     if (!keep) onClose();
   }, [keep, onClose]);
@@ -197,9 +196,6 @@ function Editor({
           <span className="comps__chip is-warn" role="alert">
             {save.error.message}
           </span>
-        )}
-        {changed && currentMode !== undefined && currentMode !== mode && (
-          <span className="comps__chip is-warn">Mode changed · copy what you need</span>
         )}
         <span className="comps__chip is-good" role="status" hidden={!saved}>
           Saved

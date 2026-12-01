@@ -10,7 +10,8 @@ applied: its item id would mean some freshly imported item. It stays recorded as
 
 Changes come from accepted resume_change proposals: add (to a section, created if new),
 replace (an item by id) or remove (archives the item). A month with an applied change bumps
-the version ("v5 Nov 2026"). Export writes a fresh .docx from the current sections.
+the version ("v5 Nov 2026"). Export writes a fresh .docx from the current sections, to a
+file (flight.py) or to a stream (the web download, which never touches the disk).
 """
 
 import json
@@ -18,6 +19,7 @@ import sqlite3
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from pathlib import Path
+from typing import BinaryIO
 
 from docx import Document
 from docx.opc.exceptions import PackageNotFoundError
@@ -178,13 +180,14 @@ def resume_sections(conn: sqlite3.Connection, *, include_header: bool = True) ->
     return out
 
 
-def export_docx(conn: sqlite3.Connection, path: Path) -> None:
+def export_docx(conn: sqlite3.Connection, target: Path | BinaryIO) -> None:
+    """Write the current resume, header included, to a file path or a binary stream."""
     doc = Document()
     for s in resume_sections(conn):
         doc.add_heading(s["title"], level=0 if s["header"] else 1)
         for item in s["items"]:
             doc.add_paragraph(item["text"])
-    doc.save(str(path))
+    doc.save(str(target) if isinstance(target, Path) else target)
 
 
 # --- Helpers -------------------------------------------------------------------------

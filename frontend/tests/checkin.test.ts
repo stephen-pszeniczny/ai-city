@@ -3,7 +3,13 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import type { PlanBlock, PlanWeek, Task, UsualEvent } from "../src/api.ts";
-import { addedEvents, chipState, needsAttention } from "../src/plan/checkin.ts";
+import {
+  addedEvents,
+  chipState,
+  needsAttention,
+  STUDY_CHIP,
+  studyChipForm,
+} from "../src/plan/checkin.ts";
 
 const block = (over: Partial<PlanBlock>): PlanBlock => ({
   id: 1,
@@ -98,4 +104,16 @@ test("addedEvents: only blocks Steve added, by day then start", () => {
     addedEvents(w).map((b) => b.id),
     [2, 1, 3],
   );
+});
+
+test("the Study chip: a one-hour evening block of kind other", () => {
+  assert.deepEqual(STUDY_CHIP, { title: "Study", kind: "other", start: "19:00", end: "20:00" });
+});
+
+test("the Study chip shows only while days are open, filled in for the first one", () => {
+  assert.equal(studyChipForm([]), null);
+  assert.deepEqual(studyChipForm(["2026-12-03", "2026-12-04"]), {
+    ...STUDY_CHIP,
+    day: "2026-12-03",
+  });
 });

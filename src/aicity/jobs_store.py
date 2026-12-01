@@ -9,6 +9,7 @@ A profile refresh is due for a platform that has applied or gone further (not
 rejected) when its profile date is missing or 90+ days old, or its resume label
 differs from the current resume label
 (Flight School's newest version, or the settings label until it has one).
+label_out_of_date names the platforms that differ by label alone.
 
 Logged projects move forward along found -> applied -> assessment -> accepted ->
 active -> ended (skipping is fine), or to rejected before they're active. Rejected
@@ -137,6 +138,15 @@ class JobsStore:
             "SELECT label FROM fs_resume_versions ORDER BY id DESC LIMIT 1"
         ).fetchone()
         return row[0] if row else self._settings.master_resume_label
+
+    def label_out_of_date(self) -> list[str]:
+        """Names, sorted, of the platforms that have applied or gone further (not
+        rejected) whose profile doesn't carry the current resume label."""
+        return sorted(
+            c.name
+            for c in self.platforms()
+            if has_applied(c.status) and self._label_differs(c.resume_label)
+        )
 
     def due(self) -> list[PlatformCard]:
         return [c for c in self.platforms() if c.due]
@@ -342,13 +352,16 @@ class JobsStore:
         return _local_date(max(stamps)) + timedelta(days=days)
 
     def _refresh_due(self, status: str, profile: dict, today: date) -> bool:
-        if status in ("not_applied", "rejected"):
+        if not has_applied(status):
             return False
         updated = profile["profile_updated_on"]
         if updated is None or (today - date.fromisoformat(updated)).days >= REFRESH_DAYS:
             return True
+        return self._label_differs(profile["resume_label"])
+
+    def _label_differs(self, label: str | None) -> bool:
         master = self.current_resume_label()
-        return master is not None and profile["resume_label"] != master
+        return master is not None and label != master
 
     def _profile(self, platform_id: str) -> dict:
         row = self._conn.execute(
@@ -430,6 +443,11 @@ class JobsStore:
 
     def _today(self) -> date:
         return self._now().astimezone().date()
+
+
+def has_applied(status: str) -> bool:
+    """Applied or gone further, and not rejected: the platform has a profile to keep up."""
+    return status not in ("not_applied", "rejected")
 
 
 def _can_move(current: str, target: str) -> bool:
