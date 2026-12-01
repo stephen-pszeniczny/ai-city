@@ -22,6 +22,8 @@ import {
   afterStudyLog,
   afterStudySend,
   loggedChip,
+  logFailure,
+  mayLog,
   monthHeader,
   recRows,
   refreshAfterLogError,
@@ -98,8 +100,13 @@ function Sheet({ view, mode }: { view: StudyView; mode: Mode }) {
   const [problem, setProblem] = useState<string | null>(null);
   const [sent, setSent] = useState<StudyRec[]>([]);
 
-  const timer = useRef<number | undefined>(undefined);
-  useEffect(() => () => window.clearTimeout(timer.current), []);
+  // The confirmation goes after a few seconds. An effect, so leaving the screen clears
+  // the timer too, even when the reply arrives after leaving.
+  useEffect(() => {
+    if (logged === null) return;
+    const timer = window.setTimeout(() => setLogged(null), CONFIRM_MS);
+    return () => window.clearTimeout(timer);
+  }, [logged]);
 
   // One write at a time: each answer is the whole screen, so a late one could undo
   // another's. The ref is set at the click itself ("pending" reaches the screen a moment
@@ -127,13 +134,16 @@ function Sheet({ view, mode }: { view: StudyView; mode: Mode }) {
         void client.invalidateQueries({ queryKey });
       }
       setLogged(loggedChip(w.minutes, w.skill));
-      timer.current = window.setTimeout(() => setLogged(null), CONFIRM_MS);
     },
     onError: (err, w) => {
-      setProblem(failureText(err));
-      // Status 0 also covers a reply that couldn't be read.
-      const status = err instanceof ApiError ? err.status : 0;
-      if (w.kind === "log" && refreshAfterLogError(status)) {
+      if (w.kind === "target") {
+        setProblem(failureText(err));
+        return;
+      }
+      // No status: a reply came back that couldn't be read.
+      const status = err instanceof ApiError ? err.status : null;
+      setProblem(logFailure(status, failureText(err)));
+      if (status === null || refreshAfterLogError(status)) {
         void client.invalidateQueries({ queryKey: key });
       }
     },
@@ -142,10 +152,19 @@ function Sheet({ view, mode }: { view: StudyView; mode: Mode }) {
     },
   });
 
+  const inFlight = () => writing.current || client.isMutating({ mutationKey: writeKey }) > 0;
+
+  const lastLog = useRef<number | null>(null);
+  function log(detail: number, minutes: (typeof MINUTES)[number]) {
+    const now = performance.now();
+    if (!mayLog({ detail, now, lastAcceptedAt: lastLog.current, busy: inFlight() })) return;
+    lastLog.current = now;
+    send({ kind: "log", minutes, skill: chosen === "" ? null : chosen });
+  }
+
   function send(w: Write) {
-    if (writing.current || client.isMutating({ mutationKey: writeKey }) > 0) return;
+    if (inFlight()) return;
     writing.current = true;
-    window.clearTimeout(timer.current);
     setLogged(null);
     setProblem(null);
     write.mutate(w);
@@ -209,7 +228,11 @@ function Sheet({ view, mode }: { view: StudyView; mode: Mode }) {
             type="button"
             className="study__chip study__tap"
             disabled={busy}
-            onClick={() => send({ kind: "log", minutes, skill: chosen === "" ? null : chosen })}
+            onClick={(e) => log(e.detail, minutes)}
+            // A held-down Enter would otherwise click again and again.
+            onKeyDown={(e) => {
+              if (e.repeat) e.preventDefault();
+            }}
           >
             + {minutesText(minutes)}
           </button>

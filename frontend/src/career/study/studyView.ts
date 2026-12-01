@@ -81,3 +81,29 @@ export const afterStudySend = (mode: Mode): string[][] => [
  * minutes may have been saved. Not after "locked" or "the mode changed": a fetch could
  * save the other mode's answer under this mode's key. */
 export const refreshAfterLogError = (status: number) => status !== 403 && status !== 409;
+
+/** How long after a log another is ignored. */
+export const LOG_COOLDOWN_MS = 600;
+
+/** Whether a click on a log button logs. The engine can answer before a double click's
+ * second click lands, so being idle isn't enough, and a logged row can't be deleted.
+ * `detail` counts the clicks in a row (0 from the keyboard); the cooldown covers
+ * browsers that count differently. */
+export const mayLog = ({
+  detail,
+  now,
+  lastAcceptedAt,
+  busy,
+}: {
+  detail: number;
+  now: number; // ms, on the same clock as lastAcceptedAt
+  lastAcceptedAt: number | null;
+  busy: boolean;
+}) => !busy && detail <= 1 && (lastAcceptedAt === null || now - lastAcceptedAt >= LOG_COOLDOWN_MS);
+
+const UNCLEAR = "No clear answer. Check the total before logging again.";
+
+/** What a failed log says. With no status (the reply couldn't be read), nothing back, or
+ * a crash, the minutes may have been saved: don't invite a second try. */
+export const logFailure = (status: number | null, message: string) =>
+  status === null || status === 0 || status === 500 ? UNCLEAR : message;
