@@ -1,7 +1,8 @@
 // The apps on each building's desktop (its modules, spec section 7).
 // Built so far: Mission Control's To-do, Daily plan, Sunday check-in and Grocery list, and the Vault's
 // Income, Side work and Statements, and Opportunity Office's Platforms and Log.
-// Flight School's Skills, Monthly log and Competencies are ready; its other apps are "later".
+// Flight School's Skills, Monthly log, Competencies and Archive are ready; its other apps
+// are "later".
 // Every other building is under construction.
 import type { BuildingId } from "../api";
 
@@ -33,7 +34,7 @@ const FLIGHT_SCHOOL: readonly App[] = [
   { id: "skills", name: "Skills", ready: true },
   { id: "monthly", name: "Monthly log", ready: true },
   { id: "competencies", name: "Competencies", ready: true },
-  { id: "archive", name: "Archive", ready: false },
+  { id: "archive", name: "Archive", ready: true },
   { id: "resume", name: "Resume", ready: false },
   { id: "study", name: "Study", ready: false },
 ];

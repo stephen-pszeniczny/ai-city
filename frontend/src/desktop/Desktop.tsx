@@ -6,6 +6,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 
 import type { BuildingId } from "../api";
+import { ArchiveApp } from "../career/archive/ArchiveApp";
 import { CompetenciesApp } from "../career/competencies/CompetenciesApp";
 import { MonthlyLogApp } from "../career/log/MonthlyLogApp";
 import { SkillsApp } from "../career/SkillsApp";
@@ -165,6 +166,8 @@ export function Desktop({ id, name }: { id: BuildingId; name: string }) {
                     <MonthlyLogApp />
                   ) : openApp === "competencies" ? (
                     <CompetenciesApp />
+                  ) : openApp === "archive" ? (
+                    <ArchiveApp />
                   ) : openApp === "log" ? (
                     <LogPanel />
                   ) : (
