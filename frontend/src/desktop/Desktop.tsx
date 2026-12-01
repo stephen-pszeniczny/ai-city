@@ -3,9 +3,10 @@
 // glass window whose left side lists the building's apps as glass buttons (the open one
 // glows with a blue bar); the open app fills the rest and slides in when switched.
 // The desktop background is tinted with the building's colour (deskTheme).
+import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 
-import type { BuildingId } from "../api";
+import { getMode, type BuildingId } from "../api";
 import { ArchiveApp } from "../career/archive/ArchiveApp";
 import { CompetenciesApp } from "../career/competencies/CompetenciesApp";
 import { MonthlyLogApp } from "../career/log/MonthlyLogApp";
@@ -58,6 +59,7 @@ export function Desktop({ id, name }: { id: BuildingId; name: string }) {
   const [openApp, setOpenApp] = useState<string>(firstReady ?? "construction");
   const [note, setNote] = useState<string | null>(null);
   const sample = useSampleReminder();
+  const mode = useQuery({ queryKey: ["mode"], queryFn: getMode, retry: false }).data;
   const clock = useClock();
   const reduceMotion = useReducedMotion();
   const theme = deskTheme(id);
@@ -136,8 +138,10 @@ export function Desktop({ id, name }: { id: BuildingId; name: string }) {
                 ))}
               </nav>
               <OpenAppContext.Provider value={openById}>
+                {/* Rebuilt on a mode change too: nothing typed, uploaded or kept on
+                    screen in one mode stays in the other. */}
                 <div
-                  key={openApp}
+                  key={`${openApp}-${mode}`}
                   className={`window__pane window__pane--${switchMode(reduceMotion)}${
                     skillsWeb ? " window__pane--full" : ""
                   }`}

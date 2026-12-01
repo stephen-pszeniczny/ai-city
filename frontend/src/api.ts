@@ -536,6 +536,12 @@ export const forgetVaultKey = () => {
   vaultKey = null;
 };
 
+/** Forgets the key and brings back the lock on any open Vault screen. */
+export function dropVaultKey(): void {
+  forgetVaultKey();
+  lockListeners.forEach((listener) => listener());
+}
+
 export async function unlockVault(): Promise<void> {
   const { key } = await request<{ key: string | null }>("POST", "/api/vault/unlock");
   vaultKey = key;
@@ -554,10 +560,7 @@ async function vaultAt<T>(method: string, fullPath: string, body?: unknown): Pro
       vaultKey ? { "X-Vault-Key": vaultKey } : undefined,
     );
   } catch (err) {
-    if (err instanceof ApiError && err.status === 403) {
-      vaultKey = null; // locked again
-      lockListeners.forEach((listener) => listener());
-    }
+    if (err instanceof ApiError && err.status === 403) dropVaultKey(); // locked again
     throw err;
   }
 }
@@ -601,10 +604,7 @@ export async function previewStatement(csv: Blob | string): Promise<StatementPre
   }
   if (!response.ok) {
     const err = new ApiError(response.status, await errorMessage(response));
-    if (response.status === 403) {
-      vaultKey = null;
-      lockListeners.forEach((listener) => listener());
-    }
+    if (response.status === 403) dropVaultKey();
     throw err;
   }
   return (await response.json()) as StatementPreview;
@@ -793,6 +793,12 @@ const forgetJobsKey = () => {
   jobsKey = null;
 };
 
+/** Forgets the key and brings back the lock on any open Opportunity Office screen. */
+export function dropJobsKey(): void {
+  forgetJobsKey();
+  jobsLockListeners.forEach((listener) => listener());
+}
+
 export async function unlockJobs(): Promise<void> {
   const { key } = await request<{ key: string | null }>("POST", "/api/jobs/unlock");
   jobsKey = key;
@@ -807,10 +813,7 @@ async function jobs<T>(method: string, path: string, body?: unknown): Promise<T>
       jobsKey ? { "X-Jobs-Key": jobsKey } : undefined,
     );
   } catch (err) {
-    if (err instanceof ApiError && err.status === 403) {
-      jobsKey = null; // locked again
-      jobsLockListeners.forEach((listener) => listener());
-    }
+    if (err instanceof ApiError && err.status === 403) dropJobsKey(); // locked again
     throw err;
   }
 }

@@ -66,6 +66,8 @@ copy stay; run `update` to put it back.
 
 **Fresh Sample data before a demo** → `.venv/bin/python scripts/reset_sample_data.py`, then type `reset`. It deletes only the file labelled Sample and refills it with made-up tasks; Personal is never opened. Fine to run while the app is running.
 
+**Before recording in Sample mode** → close or reload every other window of the app first. A switch clears other tabs of the same browser at once, but it can't reach another browser or the Dock app's separate window instantly.
+
 ## 3. Back up
 
 _To be filled in when the external drive is set up (Phase 0)._

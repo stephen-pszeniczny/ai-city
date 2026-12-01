@@ -59,12 +59,12 @@ export const modeChanged = (previous: Mode | undefined, next: Mode | undefined) 
 
 /**
  * The mode another tab says it switched to, if that's news here: a well-formed message
- * naming a mode other than the one known. Otherwise null.
+ * not naming the mode already known (with none known yet, any is news). Otherwise null.
  */
 export function onModeMessage(own: Mode | undefined, message: unknown): Mode | null {
   const mode = (message as { mode?: unknown } | null | undefined)?.mode;
   if (mode !== "personal" && mode !== "sample") return null;
-  return modeChanged(own, mode) ? mode : null;
+  return mode === own ? null : mode;
 }
 
 /**
