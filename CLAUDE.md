@@ -20,7 +20,8 @@
 - Never suggest anything on the Do not install list.
 
 ## Security checkpoints
-- Run a security audit (the installed `security-audit` skill, quick profile unless Steve picks another) at these checkpoints: when a phase ends, when a building is finished, before any public README screenshots or demo, and after a change to locks, the front door (`security.py`), file imports or anything an AI model can drive.
+- Run a security audit (the installed `security-audit` skill, quick profile unless Steve picks another) only at these larger checkpoints: when a phase ends, before the first public README screenshots or demo, and before a new way in or out goes live (phone access, an email connection, or an AI model that can act on its own).
+- A finished building or a smaller change (locks, `security.py`, file imports) doesn't trigger its own audit. List it in the handoff note so the next audit covers it.
 - At a checkpoint, say in one line that an audit is due and what it covers. A full audit uses many helper agents and a lot of usage, so before starting ask Steve to check his usage limit, and wait for his go-ahead. Never start one without that yes.
 - Gitleaks and the blocked-words check still run on every commit, as now.
 
