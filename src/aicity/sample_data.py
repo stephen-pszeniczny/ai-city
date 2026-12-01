@@ -24,6 +24,14 @@ from pathlib import Path
 from aicity.checkin_reminder import CHECKIN_TITLE
 from aicity.db import DatabaseError, DbKind, db_path, open_database, with_transaction
 from aicity.flight_proposals import validate_proposals
+from aicity.flight_resume import (
+    Section,
+    apply_resume_change,
+    bump_version,
+    confirm_import,
+    resume_imported,
+    resume_sections,
+)
 from aicity.flight_store import FlightStore
 from aicity.fx import rate_on
 from aicity.grocery import GroceryStore
@@ -179,6 +187,7 @@ def seed_sample_database(clock: Callable[[], datetime] = utc_now) -> bool:
         seed_flight(conn, now)
         seed_flight_evidence(conn, now)
         seed_flight_evidence_more(conn, now)
+        seed_flight_resume(conn, now)  # after seed_jobs: it sets those profiles' labels
         seed_xp(conn, now)  # last: it marks the levels all the data above adds up to
         return seeded
     finally:
@@ -1315,6 +1324,105 @@ def _seed_extra_bullets(
                     for b in bullets
                 ],
             )
+        conn.execute("INSERT INTO meta (key, value) VALUES (?, '1')", (key,))
+        return True
+
+    return with_transaction(conn, work, immediate=True)
+
+
+FLIGHT_RESUME_SEEDED_KEY = "sample_flight_resume_seeded"
+
+_SAMPLE_RESUME: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("Sample Person", ("sample@example.com",)),  # the header: name and contact details
+    (
+        "Experience",
+        (
+            "Rated made-up AI answers against a written rubric.",
+            "Wrote short test prompts to check a model's unit conversions.",
+            "Helped with lab setups as an engineering student.",
+        ),
+    ),
+    ("Skills", ("Python", "Technical writing", "Spreadsheet modelling")),
+    ("Education", ("Mechanical engineering degree, Example University.",)),
+    ("Certifications", ("Introductory data analysis course.",)),
+)
+# The two later versions, oldest first: (action, section, the line it changes, new text).
+_SAMPLE_RESUME_CHANGES: tuple[tuple[tuple[str, str, str | None, str], ...], ...] = (
+    (
+        ("add", "Experience", None, "Checked an AI agent's step-by-step work for mistakes."),
+        ("add", "Skills", None, "MATLAB"),
+    ),
+    (
+        ("add", "Certifications", None, "Introductory technical drawing course."),
+        (
+            "replace",
+            "Skills",
+            "Spreadsheet modelling",
+            "Spreadsheet modelling and charts",
+        ),
+        ("remove", "Experience", "Helped with lab setups as an engineering student.", ""),
+    ),
+)
+# The two platforms left "to update" (the first of these that have applied), so Sample
+# shows both states. Nimbus's profile is also old enough to be due a refresh anyway.
+_SAMPLE_OLD_LABEL_FIRST = ("nimbus", "quasar", "orbit", "comet")
+
+
+def seed_flight_resume(conn: sqlite3.Connection, now: datetime) -> bool:
+    """A made-up master resume with three versions, once. Sample database only.
+
+    Imported and changed through the engine, dated in each of the last three months.
+    Every Sample platform that has applied then gets the newest version's label, apart
+    from two. Only the label changes, so no profile counts as refreshed (no XP). A
+    resume already imported here is left alone. All of it is saved, or none.
+    """
+    from aicity.jobs_store import JobsStore, has_applied
+
+    label = conn.execute("SELECT value FROM meta WHERE key = 'db_kind'").fetchone()
+    if label is None or label[0] != DbKind.SAMPLE.value:
+        raise DatabaseError("The sample resume only goes into the Sample database.")
+    today = now.astimezone().date()
+
+    def moment(months_back: int) -> datetime:
+        return datetime.combine(
+            _months_before(today, months_back).replace(day=15), time(12)
+        ).astimezone()
+
+    def work() -> bool:
+        key = FLIGHT_RESUME_SEEDED_KEY
+        if conn.execute("SELECT 1 FROM meta WHERE key = ?", (key,)).fetchone():
+            return False
+        if resume_imported(conn):
+            return False
+        sections = [
+            Section(title, list(items), header=pos == 0)
+            for pos, (title, items) in enumerate(_SAMPLE_RESUME)
+        ]
+        newest = confirm_import(conn, sections, now=moment(3))
+        for back, changes in zip((2, 1), _SAMPLE_RESUME_CHANGES, strict=True):
+            for action, section, old, text in changes:
+                payload = {"action": action, "section": section, "text": text}
+                if old is not None:
+                    payload["item"] = next(
+                        i["id"]
+                        for s in resume_sections(conn)
+                        if s["title"] == section
+                        for i in s["items"]
+                        if i["text"] == old
+                    )
+                apply_resume_change(conn, payload, now=moment(back))
+            newest = bump_version(conn, f"{moment(back):%Y-%m}", now=moment(back))
+
+        jobs = JobsStore(conn, SAMPLE_JOBS, clock=lambda: now)
+        applied = sorted(
+            (c for c in jobs.platforms() if has_applied(c.status)),
+            key=lambda c: _SAMPLE_OLD_LABEL_FIRST.index(c.id),
+        )
+        for position, card in enumerate(applied):
+            if position >= 2:
+                jobs.set_profile(card.id, resume_label=newest)
+            elif card.resume_label == newest:  # typed in by hand while trying Sample
+                jobs.set_profile(card.id, resume_label=SAMPLE_JOBS.master_resume_label)
         conn.execute("INSERT INTO meta (key, value) VALUES (?, '1')", (key,))
         return True
 

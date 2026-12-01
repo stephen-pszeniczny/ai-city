@@ -1143,3 +1143,37 @@ export interface ArchiveMonth extends ArchiveMonthSummary {
 
 export const getArchive = () => career<ArchiveView>("GET", "/archive");
 export const getArchiveMonth = (month: string) => career<ArchiveMonth>("GET", `/archive/${month}`);
+
+export interface ResumeView {
+  imported: boolean;
+  label: string | null; // the newest version, e.g. "v3 Nov 2026"
+  versions: number;
+  // The header (name and contact details) comes as "Name and contact" and a count only.
+  sections: { title: string; header: boolean; items: number; added: number }[];
+  changed: { change: "add" | "replace" | "remove"; section: string; text: string }[];
+  platforms_to_update: string[]; // names of platforms with another resume label
+}
+
+export const getResume = () => career<ResumeView>("GET", "/resume");
+
+/** The Word download: the one answer that holds the name and contact details. */
+export async function exportResume(): Promise<{ blob: Blob; filename: string }> {
+  let response: Response;
+  try {
+    response = await fetch("/api/career/resume/export", {
+      headers: careerKey ? { "X-Career-Key": careerKey } : {},
+    });
+  } catch {
+    throw new ApiError(0, "The engine isn't reachable. Is the backend running?");
+  }
+  if (!response.ok) {
+    const err = new ApiError(response.status, await errorMessage(response));
+    if (response.status === 403) {
+      careerKey = null; // locked again
+      careerLockListeners.forEach((listener) => listener());
+    }
+    throw err;
+  }
+  const named = /filename="([^"]+)"/.exec(response.headers.get("Content-Disposition") ?? "");
+  return { blob: await response.blob(), filename: named?.[1] ?? "resume.docx" };
+}

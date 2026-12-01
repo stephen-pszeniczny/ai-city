@@ -27,6 +27,11 @@
                                   counts and the latest one, plus "experience" as above
     GET  /api/career/archive/{month}
                                   one finished month's counts and its bullet texts
+    GET  /api/career/resume       the Resume view (flight_resume_view.py): version,
+                                  section counts, changed lines and the platforms whose
+                                  profile has another resume label; never the header
+    GET  /api/career/resume/export
+                                  the current resume as a Word download, header included
 
 Career data is sensitive (spec section 4): in Personal mode every route but unlock and
 badge needs the X-Career-Key header from unlock (403 without it). A new route goes on
@@ -39,11 +44,18 @@ Experience months come from a private start date, so they are keyed and never on
 badge; the date itself is never sent. months is null with no start date or unreadable
 settings. Sample mode uses an invented start six months back.
 
+The export is the only route that sends the resume's header (name and contact details).
+It is built in memory (the app writes no file) and sent with Cache-Control: no-store.
+
+"platforms_to_update" compares version labels only (jobs_store.label_out_of_date):
+Opportunity Office never reads the resume. It uses the made-up platforms in Sample mode,
+and is empty with no [jobs] section or unreadable settings.
+
 The overview's next log date uses the settings' reminder day, or the 1st in Sample mode,
-with no [career] section or with unreadable settings. The web, the overview and the
-archive routes don't need the settings file to be readable. Sending and the log,
-competency and example routes use the default stale days if the file can't be read from
-disk.
+with no [career] section or with unreadable settings. The web, the overview, the
+archive and the resume routes don't need the settings file to be readable. Sending and
+the log, competency and example routes use the default stale days if the file can't be
+read from disk.
 
 Every log view says who analyses in "ai": "local" when [career] ai = "local", else
 "claude_code" (always in Sample mode, which reads no settings and runs no model). Analyse
@@ -64,7 +76,8 @@ lock. A status change doesn't change the revision.
 
 Answers: 400 a draft or decision the engine refuses (with its message), 403 locked or
 Touch ID didn't confirm, 404 no such recommendation, proposal or example, or an archive
-month that isn't finished, 409 already waiting for Touch ID, the recommendation isn't
+month that isn't finished, 409 an export before the resume is imported, already waiting
+for Touch ID, the recommendation isn't
 open, the write-up is locked, the proposal is already decided or it can't be applied, a
 write from the other mode, an example whose text changed since it was opened, or Analyse
 isn't allowed (not in local mode, an empty write-up, a month already analysed, a run
@@ -80,11 +93,13 @@ import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import date
+from io import BytesIO
 from typing import Literal
 
-from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict
 
+from aicity import sample_data
 from aicity.career_settings import CareerSettings
 from aicity.competencies import COMPETENCIES
 from aicity.db import DatabaseError, DbKind, db_path, open_database
@@ -94,8 +109,11 @@ from aicity.flight_competencies import competencies_view, example_view
 from aicity.flight_context import run_local
 from aicity.flight_log import current_log_month, log_view
 from aicity.flight_reminder import log_due
+from aicity.flight_resume import export_docx, resume_imported
+from aicity.flight_resume_view import resume_view
 from aicity.flight_store import FlightConflict, FlightError, FlightNotFound, FlightStore
 from aicity.flight_web import overview, web_graph
+from aicity.jobs_store import JobsStore
 from aicity.settings import SettingsError, load_settings
 from aicity.tasks import TaskStore
 
@@ -106,6 +124,8 @@ _DEFAULT_REMINDER_DAY = 1  # Sample mode, and when [career] can't be read
 _DEFAULT_STALE_DAYS = 7
 _IN_CLAUDE_CODE = "Analysis runs in Claude Code: type /flight-log."
 _MODE_CHANGED = "The app's mode changed; reload to continue."
+_NO_RESUME = "Import your resume first (flight.py resume-import)."
+_DOCX_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 
 
 def _require_key(request: Request) -> None:
@@ -449,6 +469,47 @@ def archive(request: Request) -> dict:
 def one_archive_month(month: str, request: Request) -> dict:
     with _database(request) as conn, _engine_errors(refused=422):
         return archive_month(conn, month)
+
+
+def _platforms_to_update(request: Request, conn: sqlite3.Connection) -> list[str]:
+    """Opportunity Office's platforms with another resume label than the current one."""
+    if _kind(request) == DbKind.SAMPLE:  # never reads the real settings
+        jobs = sample_data.SAMPLE_JOBS
+    else:
+        try:
+            jobs = load_settings().jobs
+        except (SettingsError, OSError):
+            jobs = None
+    if jobs is None:
+        return []
+    return JobsStore(conn, jobs, clock=request.app.state.clock).label_out_of_date()
+
+
+@router.get("/resume")
+def resume(request: Request) -> dict:
+    with _database(request) as conn:
+        return resume_view(conn, _platforms_to_update(request, conn))
+
+
+@router.get("/resume/export")
+def export_resume(request: Request) -> Response:
+    with _database(request) as conn:
+        if not resume_imported(conn):
+            raise HTTPException(status_code=409, detail=_NO_RESUME)
+        label = conn.execute(
+            "SELECT label FROM fs_resume_versions ORDER BY id DESC LIMIT 1"
+        ).fetchone()[0]
+        document = BytesIO()
+        export_docx(conn, document)
+    filename = f"resume-{label.replace(' ', '-')}.docx"
+    return Response(
+        document.getvalue(),
+        media_type=_DOCX_TYPE,
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "Cache-Control": "no-store",
+        },
+    )
 
 
 def register(app: FastAPI) -> None:

@@ -15,9 +15,10 @@ from pathlib import Path
 
 import pytest
 
-from aicity import config
+from aicity import config, flight_resume
 from aicity.db import DatabaseError, DbKind, db_path, open_database
 from aicity.flight_reminder import log_due
+from aicity.flight_resume_view import resume_view
 from aicity.flight_store import FlightStore
 from aicity.flight_web import web_graph
 from aicity.sample_data import (
@@ -28,6 +29,8 @@ from aicity.sample_data import (
     seed_flight,
     seed_flight_evidence,
     seed_flight_evidence_more,
+    seed_flight_resume,
+    seed_jobs,
     seed_sample_database,
 )
 from aicity.tasks import TaskStore
@@ -465,7 +468,8 @@ def test_sample_jobs_seed():
             "comet": "not_applied",
         }
         assert [c.id for c in store.due()] == ["nimbus"]
-        assert [c.id for c in cards if c.refresh_due] == ["nimbus"]
+        # Nimbus by age and resume version, Quasar by resume version only.
+        assert [c.id for c in cards if c.refresh_due] == ["nimbus", "quasar"]
         statuses = sorted(p.status for p in store.projects())
         assert statuses == ["active", "applied", "ended", "found", "rejected"]
         assert any(p.currency == "CAD" for p in store.projects())
@@ -895,3 +899,117 @@ def test_seed_flight_evidence_more_refuses_the_personal_database():
         with pytest.raises(DatabaseError):
             seed_flight_evidence_more(conn, NOW)
         assert flight_counts(conn) == [0] * 11
+
+
+# --- Sample resume ----------------------------------------------------------------------
+
+TO_UPDATE = ["Nimbus Experts", "Quasar Tasks"]
+
+
+def jobs_store(conn):
+    from aicity.jobs_store import JobsStore
+    from aicity.sample_data import SAMPLE_JOBS
+
+    return JobsStore(conn, SAMPLE_JOBS, clock=lambda: NOW)
+
+
+def sample_resume_view(conn) -> dict:
+    return resume_view(conn, jobs_store(conn).label_out_of_date())
+
+
+def resume_rows(conn) -> list:
+    tables = (
+        "fs_resume_sections",
+        "fs_resume_items",
+        "fs_resume_versions",
+        "platform_profiles",
+        "platform_profile_refreshes",
+    )
+    return [conn.execute(f"SELECT * FROM {t} ORDER BY 1").fetchall() for t in tables]
+
+
+def test_the_sample_resume_has_three_versions_and_two_platforms_to_update():
+    seed_sample_database(clock=lambda: NOW)
+    with sample_conn() as conn:
+        view = sample_resume_view(conn)
+        assert (view["label"], view["versions"]) == ("v3 Oct 2026", 3)
+        assert view["platforms_to_update"] == TO_UPDATE
+        assert [s["title"] for s in view["sections"]] == [
+            "Name and contact",
+            "Experience",
+            "Skills",
+            "Education",
+            "Certifications",
+        ]
+        assert sorted({c["change"] for c in view["changed"]}) == ["add", "remove", "replace"]
+        assert sum(s["added"] for s in view["sections"]) >= 1
+        labels = [r[0] for r in conn.execute("SELECT label FROM fs_resume_versions ORDER BY id")]
+        assert labels == ["v1 Aug 2026", "v2 Sep 2026", "v3 Oct 2026"]
+        header = flight_resume.resume_sections(conn)[0]
+        assert header["header"] and header["title"] == "Sample Person"
+        assert any("sample@example.com" in i["text"] for i in header["items"])
+        assert "Sample Person" not in json.dumps(view)
+        assert "sample@example.com" not in json.dumps(view)
+
+
+def test_the_sample_resume_is_seeded_once():
+    seed_sample_database(clock=lambda: NOW)
+    with sample_conn() as conn:
+        first = resume_rows(conn)
+        assert seed_flight_resume(conn, NOW) is False
+    seed_sample_database(clock=lambda: NOW + timedelta(days=40))
+    with sample_conn() as conn:
+        assert resume_rows(conn) == first
+
+
+def test_seed_flight_resume_refuses_the_personal_database():
+    with sample_conn(DbKind.PERSONAL) as conn:
+        with pytest.raises(DatabaseError):
+            seed_flight_resume(conn, NOW)
+        assert resume_rows(conn) == [[]] * 5
+
+
+def test_an_older_sample_database_gets_the_resume_once():
+    with sample_conn() as conn:
+        seed(conn, NOW)
+        seed_jobs(conn, NOW)
+        seed_flight(conn, NOW)
+        # Someone moved the fourth platform on while trying Sample mode.
+        jobs_store(conn).set_status("comet", "applied")
+        refreshes = count(conn, "platform_profile_refreshes")
+    seed_sample_database(clock=lambda: NOW)
+    with sample_conn() as conn:
+        view = sample_resume_view(conn)
+        assert view["versions"] == 3
+        assert view["platforms_to_update"] == TO_UPDATE
+        # Only the labels moved: no profile counts as refreshed, so no XP.
+        assert count(conn, "platform_profile_refreshes") == refreshes
+
+
+def test_a_resume_already_in_sample_is_left_alone():
+    with sample_conn() as conn:
+        flight_resume.confirm_import(
+            conn, [flight_resume.Section("Practice", ["A practice line"])], now=NOW
+        )
+        before = resume_rows(conn)
+    seed_sample_database(clock=lambda: NOW)
+    with sample_conn() as conn:
+        assert resume_rows(conn)[:3] == before[:3]
+
+
+def test_a_failed_resume_seed_saves_nothing(monkeypatch):
+    from aicity.jobs_store import JobsStore
+
+    with sample_conn() as conn:
+        seed_jobs(conn, NOW)
+        before = resume_rows(conn)
+
+        def fail(self, platform_id, **fields):
+            raise RuntimeError("stopped half way")
+
+        monkeypatch.setattr(JobsStore, "set_profile", fail)
+        with pytest.raises(RuntimeError):
+            seed_flight_resume(conn, NOW)
+        assert resume_rows(conn) == before
+        monkeypatch.undo()
+        assert seed_flight_resume(conn, NOW) is True

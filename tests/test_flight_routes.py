@@ -10,11 +10,13 @@ import sqlite3
 import time
 from contextlib import contextmanager
 from datetime import UTC, datetime
+from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
 
 import httpx
 import pytest
+from docx import Document
 from fastapi.routing import iter_route_contexts
 from fastapi.testclient import TestClient
 
@@ -29,6 +31,7 @@ from aicity.db import (
     schema_version,
 )
 from aicity.flight_local import OLLAMA_URL
+from aicity.flight_resume import Section, confirm_import
 from aicity.flight_store import FlightStore
 from aicity.main import create_app
 from aicity.mode import OwnerCheck
@@ -247,6 +250,8 @@ EXAMPLE_STATUS = "/api/career/examples/{}/status"
 ARCHIVE = "/api/career/archive"
 ARCHIVE_MONTH = "/api/career/archive/{}"
 KEYED_ROUTES = {
+    ("GET", "/api/career/resume"),
+    ("GET", "/api/career/resume/export"),
     ("GET", ARCHIVE),
     ("GET", ARCHIVE_MONTH.format("{month}")),
     ("GET", COMPETENCY_LIST),
@@ -1458,3 +1463,123 @@ def test_the_archive_works_with_unreadable_settings(personal_client, tmp_path):
 def test_a_bad_or_unfinished_archive_month(personal_client, month, status, detail):
     response = _keyed(personal_client).get(ARCHIVE_MONTH.format(month))
     assert (response.status_code, response.json()) == (status, {"detail": detail})
+
+
+# --- The resume ---------------------------------------------------------------------
+
+RESUME = "/api/career/resume"
+EXPORT = "/api/career/resume/export"
+DOCX_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+NO_RESUME = {"detail": "Import your resume first (flight.py resume-import)."}
+# Made-up platforms: A will carry the newest label, B an old one, C none; D and E
+# haven't got far enough to need a profile.
+JOBS_BLOCK = '[jobs]\npay_floor_usd = "30"\npay_preferred_usd = "40"\n' + "".join(
+    f'[[jobs.platforms]]\nid = "platform_{key}"\nname = "Platform {key.upper()}"\n'
+    f'url = "https://example.com/{key}"\nstart_status = "{status}"\n'
+    for key, status in (
+        ("c", "paused"),
+        ("b", "applied"),
+        ("a", "active"),
+        ("d", "not_applied"),
+        ("e", "rejected"),
+    )
+)
+
+
+def _import_resume(kind=DbKind.PERSONAL) -> str:
+    """A made-up resume; returns its version label."""
+    sections = [
+        Section("Robin Madeup", ["robin@example.com"], header=True),
+        Section("Experience", ["Sorted made-up parts"]),
+        Section("Skills", ["Spreadsheets"]),
+    ]
+    conn = open_database(db_path(kind), kind)
+    try:
+        return confirm_import(conn, sections, now=NOW)
+    finally:
+        conn.close()
+
+
+@pytest.mark.parametrize("path", [RESUME, EXPORT])
+def test_resume_routes_refuse_no_key_and_a_vault_key(personal_client, path):
+    personal_client.post("/api/career/unlock")
+    vault_key = personal_client.post("/api/vault/unlock").json()["key"]
+    _import_resume()
+    for headers in ({}, {"X-Career-Key": vault_key}):
+        response = personal_client.get(path, headers=headers)
+        assert (response.status_code, response.json()) == (
+            403,
+            {"detail": "Flight School is locked."},
+        )
+
+
+def test_resume_routes_are_open_in_sample(sample_client):
+    _import_resume(DbKind.SAMPLE)
+    assert sample_client.get(RESUME).status_code == 200
+    assert sample_client.get(EXPORT).status_code == 200
+
+
+def test_the_resume_before_the_import(personal_client):
+    c = _keyed(personal_client)
+    view = c.get(RESUME).json()
+    assert (view["imported"], view["label"], view["sections"]) == (False, None, [])
+    response = c.get(EXPORT)
+    assert (response.status_code, response.json()) == (409, NO_RESUME)
+
+
+def test_the_export_is_a_word_file_of_the_current_resume(personal_client, tmp_path):
+    c = _keyed(personal_client)
+    assert _import_resume() == "v1 Nov 2026"
+    before = {p for p in tmp_path.rglob("*") if p.is_file()}
+    response = c.get(EXPORT)
+    assert response.status_code == 200
+    assert response.headers["content-type"] == DOCX_TYPE
+    assert response.headers["content-disposition"] == (
+        'attachment; filename="resume-v1-Nov-2026.docx"'
+    )
+    assert response.headers["cache-control"] == "no-store"
+    assert {p for p in tmp_path.rglob("*") if p.is_file()} == before  # nothing written
+    doc = Document(BytesIO(response.content))
+    assert [(p.style.name, p.text) for p in doc.paragraphs] == [
+        ("Title", "Robin Madeup"),
+        ("Normal", "robin@example.com"),
+        ("Heading 1", "Experience"),
+        ("Normal", "Sorted made-up parts"),
+        ("Heading 1", "Skills"),
+        ("Normal", "Spreadsheets"),
+    ]
+
+
+def test_platforms_to_update_are_the_ones_with_an_old_label(tmp_path, monkeypatch):
+    c = _keyed(_client(_app(tmp_path, monkeypatch, career=CAREER_BLOCK + JOBS_BLOCK)))
+    label = _import_resume()
+    jobs_key = c.post("/api/jobs/unlock").json()["key"]
+    for platform, resume_label in (("platform_a", label), ("platform_b", "v0 Old")):
+        saved = c.put(
+            f"/api/jobs/platforms/{platform}/profile",
+            json={"resume_label": resume_label},
+            headers={"X-Jobs-Key": jobs_key},
+        )
+        assert saved.status_code == 200
+    response = c.get(RESUME)
+    assert response.json()["platforms_to_update"] == ["Platform B", "Platform C"]
+    assert "robin" not in response.text.lower()
+
+
+def test_the_resume_in_sample_uses_the_made_up_platforms(sample_client):
+    seed_sample_database(clock=lambda: NOW)
+    view = sample_client.get(RESUME).json()
+    assert view["versions"] == 3
+    assert view["platforms_to_update"] == ["Nimbus Experts", "Quasar Tasks"]
+
+
+@pytest.mark.parametrize("broken", [False, True])
+def test_the_resume_works_without_jobs_settings(personal_client, tmp_path, broken):
+    c = _keyed(personal_client)  # the example settings have no [jobs] section
+    _import_resume()
+    if broken:
+        (tmp_path / "settings" / "settings.toml").write_text("this is [not toml")
+    response = c.get(RESUME)
+    assert response.status_code == 200
+    assert response.json()["platforms_to_update"] == []
+    assert c.get(EXPORT).status_code == 200
