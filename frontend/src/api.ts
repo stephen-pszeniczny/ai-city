@@ -1060,3 +1060,86 @@ export const decideProposal = (
 ) => career<LogView>("POST", `/log/proposals/${id}`, { action, payload: payload ?? null });
 /** Local model only. It takes minutes. */
 export const analyseLog = () => career<LogView>("POST", "/log/analyse");
+
+// Competencies (flight_competencies.py).
+
+export type CompetencyStatus = "ready" | "draft" | "none";
+export type ExampleStatus = "draft" | "ready";
+export interface ExampleParts<T> {
+  situation: T;
+  action: T;
+  outcome: T;
+}
+
+/** The 34 by category. No example text: that comes one example at a time. */
+export interface CompetencyView {
+  ready: number; // competencies with a ready example
+  total: number;
+  drafts: number; // competencies (not examples) in progress
+  limits: ExampleParts<number>;
+  categories: {
+    category: number; // 1 to 7
+    name: string;
+    competencies: {
+      id: string; // "1.4"
+      short: string;
+      status: CompetencyStatus;
+      examples: {
+        id: number;
+        status: ExampleStatus;
+        month: string | null; // "2026-10"
+        lengths: ExampleParts<number>; // code points after trimming
+      }[]; // oldest first
+    }[];
+  }[];
+}
+
+export interface ExampleView extends ExampleParts<string> {
+  id: number;
+  competency_id: string;
+  short: string;
+  official: string; // the competency's full wording
+  status: ExampleStatus;
+  month: string | null;
+  updated_at: string;
+  revision: string; // names this version of the text; a save sends it back
+  limits: ExampleParts<number>;
+}
+
+export const getCompetencies = () => career<CompetencyView>("GET", "/competencies");
+export const getExample = (id: number) => career<ExampleView>("GET", `/examples/${id}`);
+/** "mode" is the one the example was loaded in: the engine refuses it in the other. */
+export const saveExample = (
+  id: number,
+  body: ExampleParts<string> & { revision: string; mode: Mode },
+) => career<ExampleView>("PUT", `/examples/${id}`, body);
+export const setExampleStatus = (id: number, status: ExampleStatus, mode: Mode) =>
+  career<{ status: ExampleStatus }>("POST", `/examples/${id}/status`, { status, mode });
+
+// The Archive (flight_archive.py).
+
+/** One finished log month's counts. No stored text but the resume's version label. */
+export interface ArchiveMonthSummary {
+  month: string; // "2026-10"
+  ready: number; // competencies ready when the month was finished
+  new: number; // of those, newly ready since the check before
+  levels_up: number; // rises added up; new skills and falls not counted
+  new_skills: number;
+  bullets: number;
+  examples: number;
+  study_minutes: number;
+  resume_label: string | null; // null: the resume didn't change
+}
+
+export interface ArchiveView {
+  months: ArchiveMonthSummary[]; // oldest first
+  latest: string | null; // the month finished last, not the highest
+  experience: CareerOverview["experience"];
+}
+
+export interface ArchiveMonth extends ArchiveMonthSummary {
+  bullet_texts: string[]; // oldest first
+}
+
+export const getArchive = () => career<ArchiveView>("GET", "/archive");
+export const getArchiveMonth = (month: string) => career<ArchiveMonth>("GET", `/archive/${month}`);

@@ -14,6 +14,19 @@
                                   {"action": accept|edit|reject, "payload"} -> the log view
     POST /api/career/log/analyse  run the local model on the log month's write-up and save
                                   its proposals -> the log view (can take minutes)
+    GET  /api/career/competencies  the Competencies view (flight_competencies.py): the 34,
+                                  their statuses and each example's lengths, no text
+    GET  /api/career/examples/{example_id}
+                                  one example with its text and "revision"
+    PUT  /api/career/examples/{example_id}
+                                  {"situation", "action", "outcome", "revision", "mode"}
+                                  -> that example again; its status stays as it was
+    POST /api/career/examples/{example_id}/status
+                                  {"status": draft|ready, "mode"} -> {"status"}
+    GET  /api/career/archive      the Archive (flight_archive.py): each finished month's
+                                  counts and the latest one, plus "experience" as above
+    GET  /api/career/archive/{month}
+                                  one finished month's counts and its bullet texts
 
 Career data is sensitive (spec section 4): in Personal mode every route but unlock and
 badge needs the X-Career-Key header from unlock (403 without it). A new route goes on
@@ -27,9 +40,10 @@ badge; the date itself is never sent. months is null with no start date or unrea
 settings. Sample mode uses an invented start six months back.
 
 The overview's next log date uses the settings' reminder day, or the 1st in Sample mode,
-with no [career] section or with unreadable settings. The web and the overview don't
-need the settings file to be readable. Sending and the log routes use the default stale
-days if the file can't be read from disk.
+with no [career] section or with unreadable settings. The web, the overview and the
+archive routes don't need the settings file to be readable. Sending and the log,
+competency and example routes use the default stale days if the file can't be read from
+disk.
 
 Every log view says who analyses in "ai": "local" when [career] ai = "local", else
 "claude_code" (always in Sample mode, which reads no settings and runs no model). Analyse
@@ -39,19 +53,26 @@ locked during a run, it answers 403 with no view (what was saved stays).
 
 The log month is the oldest month with a review still open, or else last month. Only its
 write-up can be saved, and only until it has proposals; the store checks that second rule
-under its write lock. A save whose "mode" isn't the mode the request runs in is refused
-before any database is opened, so typing can't land in the other mode's. An edit never
-takes a source quote from the browser: the stored one is kept.
+under its write lock. A write that says its "mode" (the write-up, an example's text or
+status) is refused before any database is opened if that isn't the mode the request runs
+in, so typing can't land in the other mode's. An edit of a proposal never takes a source
+quote from the browser: the stored one is kept.
+
+An example's text is saved only if it is still what the page opened: the page sends back
+the "revision" it got, and the store compares it with the stored text under its write
+lock. A status change doesn't change the revision.
 
 Answers: 400 a draft or decision the engine refuses (with its message), 403 locked or
-Touch ID didn't confirm, 404 no such recommendation or proposal, 409 already waiting for
-Touch ID, the recommendation isn't open, the write-up is locked, the proposal is already
-decided or it can't be applied, a draft from the other mode, or Analyse isn't allowed (not
-in local mode, an empty write-up, a month already analysed, a run already going, or the
-write-up changed during the run), 422 a draft for any month but the log month or a badly shaped request, 502 the
-local model is down or its answer can't be used (nothing saved), 503 Touch ID can't run,
-or (from the app's handler, when sending or using the log) a missing or invalid settings
-file.
+Touch ID didn't confirm, 404 no such recommendation, proposal or example, or an archive
+month that isn't finished, 409 already waiting for Touch ID, the recommendation isn't
+open, the write-up is locked, the proposal is already decided or it can't be applied, a
+write from the other mode, an example whose text changed since it was opened, or Analyse
+isn't allowed (not in local mode, an empty write-up, a month already analysed, a run
+already going, or the write-up changed during the run), 422 a draft for any month but the
+log month, example text the engine refuses (with its message), a badly formed archive
+month or a badly shaped request, 502 the local model is down or its answer can't be used
+(nothing saved), 503 Touch ID can't run, or (from the app's handler, when sending, or
+using the log, competencies or examples) a missing or invalid settings file.
 """
 
 import sqlite3
@@ -68,6 +89,8 @@ from aicity.career_settings import CareerSettings
 from aicity.competencies import COMPETENCIES
 from aicity.db import DatabaseError, DbKind, db_path, open_database
 from aicity.experience import DEFAULT_TARGET, progress, sample_start
+from aicity.flight_archive import archive_month, archive_view
+from aicity.flight_competencies import competencies_view, example_view
 from aicity.flight_context import run_local
 from aicity.flight_log import current_log_month, log_view
 from aicity.flight_reminder import log_due
@@ -159,8 +182,11 @@ def _open(request: Request) -> Iterator[FlightStore]:
 
 
 @contextmanager
-def _engine_errors() -> Iterator[None]:
-    """The engine's refusals as HTTP answers, with its message."""
+def _engine_errors(refused: int = 400) -> Iterator[None]:
+    """The engine's refusals as HTTP answers, with its message.
+
+    refused is the status for input the engine won't take.
+    """
     try:
         yield
     except FlightNotFound as exc:
@@ -168,7 +194,7 @@ def _engine_errors() -> Iterator[None]:
     except FlightConflict as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from None
     except FlightError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from None
+        raise HTTPException(status_code=refused, detail=str(exc)) from None
 
 
 class _Body(BaseModel):
@@ -184,6 +210,29 @@ class DraftIn(_Body):
 class DecisionIn(_Body):
     action: str
     payload: dict | None = None
+
+
+class _StrictBody(_Body):
+    model_config = ConfigDict(strict=True)  # and extra="forbid", from _Body
+
+
+class ExampleIn(_StrictBody):
+    situation: str
+    action: str
+    outcome: str
+    revision: str
+    mode: Literal["personal", "sample"]
+
+
+class ExampleStatusIn(_StrictBody):
+    status: Literal["draft", "ready"]
+    mode: Literal["personal", "sample"]
+
+
+def _check_mode(request: Request, loaded_in: str) -> None:
+    """Refuse a write from a page loaded in the other mode. Call before any database opens."""
+    if loaded_in != _kind(request).value:
+        raise HTTPException(status_code=409, detail=_MODE_CHANGED)
 
 
 def _today(request: Request) -> date:
@@ -323,8 +372,7 @@ def _check_still_allowed(request: Request) -> None:
 
 @router.put("/log/draft")
 def save_log_draft(body: DraftIn, request: Request) -> dict[str, str]:
-    if body.mode != _kind(request).value:
-        raise HTTPException(status_code=409, detail=_MODE_CHANGED)
+    _check_mode(request, body.mode)
     with _open(request) as store, _engine_errors():
         if body.month != current_log_month(store, _today(request)):
             raise HTTPException(
@@ -354,6 +402,53 @@ def _with_stored_quote(store: FlightStore, proposal_id: int, edited: dict) -> di
         if waiting["id"] == proposal_id and "source" in waiting["payload"]:
             payload["source"] = waiting["payload"]["source"]
     return payload
+
+
+@router.get("/competencies")
+def competencies(request: Request) -> dict:
+    with _open(request) as store:
+        return competencies_view(store)
+
+
+@router.get("/examples/{example_id}")
+def get_example(example_id: int, request: Request) -> dict:
+    with _open(request) as store, _engine_errors():
+        return example_view(store, example_id)
+
+
+@router.put("/examples/{example_id}")
+def save_example(example_id: int, body: ExampleIn, request: Request) -> dict:
+    _check_mode(request, body.mode)
+    with _open(request) as store, _engine_errors(refused=422):
+        store.edit_example(
+            example_id,
+            body.situation,
+            body.action,
+            body.outcome,
+            expected_revision=body.revision,
+        )
+        return example_view(store, example_id)
+
+
+@router.post("/examples/{example_id}/status")
+def set_status(example_id: int, body: ExampleStatusIn, request: Request) -> dict[str, str]:
+    _check_mode(request, body.mode)
+    with _open(request) as store, _engine_errors(refused=422):
+        store.set_example_status(example_id, body.status)
+    return {"status": body.status}
+
+
+@router.get("/archive")
+def archive(request: Request) -> dict:
+    with _database(request) as conn:
+        months = archive_view(conn)
+    return months | {"experience": _experience(request, _today(request))}
+
+
+@router.get("/archive/{month}")
+def one_archive_month(month: str, request: Request) -> dict:
+    with _database(request) as conn, _engine_errors(refused=422):
+        return archive_month(conn, month)
 
 
 def register(app: FastAPI) -> None:

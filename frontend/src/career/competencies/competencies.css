@@ -1,0 +1,454 @@
+/* Competencies: panel 2 of the approved mockup, in the design kit. Colours with
+   transparency use commas (the secret scanner's SIN rule). --c is a category's colour. */
+
+.comps {
+  position: relative;
+  height: 100%;
+  min-height: 0;
+}
+
+.comps__main {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  height: 100%;
+  overflow-y: auto;
+  /* Room for focus rings, which the scrolling box would otherwise clip. */
+  margin: -3px;
+  padding: 3px;
+}
+
+.comps__main > * {
+  flex: none;
+}
+
+.comps__main ul,
+.comps__main p,
+.comps-sheet p {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.comps__note,
+.comps__muted {
+  color: #8d97ab;
+}
+
+.comps__top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.comps__top h2 {
+  margin: 0 auto 0 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.comps__chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 9px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 999px;
+  background: rgba(120, 140, 180, 0.12);
+  color: #d6dcea;
+  font-size: 10.5px;
+  overflow-wrap: anywhere;
+}
+
+.comps__chip[hidden] {
+  display: none;
+}
+
+.comps__chip.is-good {
+  border-color: rgba(52, 199, 89, 0.4);
+}
+
+.comps__chip.is-warn {
+  border-color: rgba(255, 179, 64, 0.5);
+  color: #ffcb7d;
+}
+
+.comps__coverage {
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.comps__coverage i {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: #3d6df2;
+}
+
+/* ── The seven rows ─────────────────────────────────────── */
+
+.comps__row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 4px;
+  border-top: 1px solid rgba(255, 255, 255, 0.05);
+  font-size: 11.5px;
+}
+
+.comps__row:hover,
+.comps__row.is-on {
+  background: rgba(120, 140, 180, 0.1);
+}
+
+.comps__name {
+  flex: none;
+  width: 190px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+/* The whole row clicks as its name; the dots sit above this. */
+.comps__name::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
+.comps__name:focus-visible {
+  outline: none;
+}
+
+.comps__name:focus-visible::after,
+.comps__dot:focus-visible {
+  outline: 2px solid #3d6df2;
+  outline-offset: 1px;
+}
+
+.comps__dots {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.comps__dot {
+  position: relative;
+  z-index: 1;
+  width: 14px;
+  height: 14px;
+  padding: 0;
+  border: 1.5px dashed #5a6376;
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
+}
+
+.comps__dot.is-ready {
+  border: 0;
+  background: var(--c);
+  box-shadow: 0 0 8px var(--c);
+}
+
+.comps__dot.is-draft {
+  border: 1.5px solid var(--c);
+}
+
+.comps__dot.is-on {
+  outline: 1.5px solid #e9eef8;
+  outline-offset: 2px;
+}
+
+/* Selected and focused: the selection's ring inside, the focus ring still outside. */
+.comps__dot.is-on:focus-visible {
+  outline: 2px solid #3d6df2;
+  outline-offset: 3px;
+  box-shadow: 0 0 0 2px #e9eef8;
+}
+
+.comps__dot.is-ready.is-on:focus-visible {
+  box-shadow:
+    0 0 0 2px #e9eef8,
+    0 0 8px var(--c);
+}
+
+.comps__tip {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 50%;
+  z-index: 2;
+  visibility: hidden;
+  padding: 3px 8px;
+  transform: translateX(-50%);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 7px;
+  background: rgba(14, 19, 32, 0.95);
+  color: #e9eef8;
+  font-size: 10.5px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.comps__dot:hover,
+.comps__dot:focus-visible {
+  z-index: 2;
+}
+
+.comps__dot:hover .comps__tip,
+.comps__dot:focus-visible .comps__tip {
+  visibility: visible;
+}
+
+/* ── Example cards ──────────────────────────────────────── */
+
+.comps__cards {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.comps__card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 14px;
+  background: rgba(120, 140, 180, 0.12);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+}
+
+.comps__title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 11.5px;
+}
+
+.comps__title b {
+  font-weight: 600;
+}
+
+.comps__limit {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11.5px;
+}
+
+.comps__limit > span:first-child {
+  width: 70px;
+  color: #8d97ab;
+}
+
+.comps__limit .comps__bar {
+  flex: 1;
+}
+
+.comps__bar {
+  display: block;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.comps__bar i {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--c, #3d6df2);
+}
+
+.comps__bar.is-near i,
+.comps__bar.is-over i {
+  background: #ffb340;
+}
+
+.comps__count {
+  color: #8d97ab;
+  font-size: 10px;
+  font-style: normal;
+  font-variant-numeric: tabular-nums;
+}
+
+.comps__count.is-near {
+  color: #ffcb7d;
+}
+
+/* Over the limit is marked by its shape too, not only the colour. */
+.comps__count.is-over {
+  padding: 0 5px;
+  border: 1px solid #ffb340;
+  border-radius: 5px;
+  background: rgba(255, 179, 64, 0.18);
+  color: #ffcb7d;
+  font-weight: 700;
+}
+
+.comps__card > .comps__chip {
+  align-self: flex-start;
+}
+
+.comps__acts {
+  display: flex;
+  gap: 6px;
+}
+
+.comps__acts .comps__btn {
+  flex: 1;
+}
+
+.comps__btn {
+  padding: 7px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 10px;
+  background: rgba(120, 140, 180, 0.12);
+  color: #e9eef8;
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.comps__btn.is-primary {
+  border-color: rgba(120, 160, 255, 0.55);
+  background: linear-gradient(135deg, rgba(61, 109, 242, 0.55), rgba(61, 109, 242, 0.22));
+}
+
+.comps__btn.is-good {
+  border-color: rgba(52, 199, 89, 0.45);
+  background: rgba(52, 199, 89, 0.18);
+}
+
+.comps__btn:disabled,
+.comps__btn[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* ── The editor sheet ───────────────────────────────────── */
+
+.comps-sheet {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 16px;
+  background: rgba(22, 30, 50, 0.94);
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+}
+
+.comps-sheet h3 {
+  margin: 0 0 3px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.comps-sheet .comps-sheet__official {
+  color: #8d97ab;
+  font-size: 10.5px;
+  line-height: 1.4;
+}
+
+.comps-sheet__body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 3px;
+}
+
+.comps-sheet__field {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.comps-sheet__field label,
+.comps-sheet__field .comps__bar {
+  align-self: stretch;
+}
+
+.comps-sheet__field label {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  color: #8d97ab;
+  font-size: 10.5px;
+}
+
+.comps-sheet__field label > span {
+  display: flex;
+  justify-content: space-between;
+}
+
+.comps-sheet textarea {
+  min-height: 54px;
+  padding: 8px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.3);
+  color: #e9eef8;
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+/* The action part is much longer than the other two. */
+.comps-sheet textarea.is-action {
+  min-height: 150px;
+}
+
+.comps-sheet textarea:read-only {
+  opacity: 0.75;
+}
+
+.comps-sheet__foot {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.comps-sheet__spacer {
+  flex: 1;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .comps-sheet {
+    animation: comps-sheet-in 200ms ease;
+  }
+
+  .comps__coverage i,
+  .comps__dot {
+    transition:
+      width 200ms ease,
+      background 200ms ease,
+      box-shadow 200ms ease;
+  }
+}
+
+@keyframes comps-sheet-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}

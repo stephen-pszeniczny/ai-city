@@ -17,7 +17,10 @@ import pytest
 from fastapi.testclient import TestClient
 
 from aicity import config
+from aicity.db import DbKind, db_path, open_database
+from aicity.flight_store import FlightStore
 from aicity.main import create_app
+from aicity.tasks import TaskStore
 
 APP_URL = "http://127.0.0.1:8765"
 EXAMPLE_SETTINGS = Path(__file__).resolve().parents[1] / "settings.example.toml"
@@ -43,6 +46,15 @@ EXPECTED_AT_LEAST = {
     "/api/jobs/platforms",
     "/api/jobs/projects",
     "/api/xp",
+    "/api/career/competencies",
+    "/api/career/examples/{example_id}",
+    "/api/career/archive",
+    "/api/career/archive/{month}",
+}
+# Values for path parameters other than task_id.
+PARAM_VALUES = {
+    "example_id": 1,  # the made-up example added in setup
+    "month": "2026-10",  # finished by accepting that example's proposal
 }
 # Extra query strings worth trying on particular routes.
 QUERY_VARIANTS = {
@@ -58,6 +70,17 @@ def snapshot(folder: Path) -> dict[str, str]:
         for p in sorted(folder.rglob("*"))
         if p.is_file()
     }
+
+
+def _add_example() -> None:
+    conn = open_database(db_path(DbKind.SAMPLE), DbKind.SAMPLE)
+    try:
+        store = FlightStore(conn, TaskStore(conn, stale_after_days=7))
+        payload = {"competency": "1.3", "situation": "S", "action": "A", "outcome": "O"}
+        [proposal] = store.add_proposals("2026-10", [{"kind": "example", "payload": payload}])
+        store.decide(proposal, "accept")
+    finally:
+        conn.close()
 
 
 @pytest.fixture
@@ -76,6 +99,7 @@ def setup(tmp_path, monkeypatch):
     client.patch(f"/api/tasks/{ids[0]}", json={"notes": "edited"})
     client.post(f"/api/tasks/{ids[1]}/complete")
     client.post(f"/api/tasks/{ids[2]}/archive")
+    _add_example()  # no route makes one
     return app, client, tmp_path, ids
 
 
@@ -102,9 +126,11 @@ def test_no_get_route_changes_any_data(setup):
     calls = 0
     for path, params in sorted(get_routes(app).items()):
         for task_id in ids if "task_id" in params else [None]:
-            unknown = set(params) - {"task_id"}
+            unknown = set(params) - {"task_id", *PARAM_VALUES}
             assert not unknown, f"Add a value for {unknown} to this test (route {path})."
             url = path.replace("{task_id}", str(task_id))
+            for name, value in PARAM_VALUES.items():
+                url = url.replace("{" + name + "}", str(value))
             for query in QUERY_VARIANTS.get(path, [""]):
                 response = client.get(url + query)
                 assert response.status_code == 200, f"GET {url + query}: {response.status_code}"

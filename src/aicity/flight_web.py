@@ -23,6 +23,7 @@ from fractions import Fraction
 
 from aicity.competencies import CATEGORIES, COMPETENCIES
 from aicity.db import with_transaction
+from aicity.flight_competencies import competency_statuses
 
 # How strongly each kind of link pulls in the layout. 0 is drawn but doesn't pull.
 _OVERVIEW_HUB = 0
@@ -76,7 +77,7 @@ def _overview(conn: sqlite3.Connection, today: date, reminder_day: int) -> dict:
             f"{today.year:04}",
         ),
         "months_logged": one("SELECT count(*) FROM fs_months WHERE status = 'done'"),
-        "last_month": _done_months(conn)[0],
+        "last_month": done_months(conn)[0],
         "next_log_due": _next_log_due(conn, today, reminder_day).isoformat(),
         "study_minutes": one(
             "SELECT coalesce(sum(minutes), 0) FROM fs_study WHERE substr(day, 1, 7) = ?",
@@ -99,7 +100,7 @@ def _next_log_due(conn: sqlite3.Connection, today: date, reminder_day: int) -> d
 
 
 def _build(conn: sqlite3.Connection) -> dict:
-    latest, previous_done, latest_done = _done_months(conn)
+    latest, previous_done, latest_done = done_months(conn)
     skills = conn.execute("SELECT id, name, category, level FROM fs_skills ORDER BY id").fetchall()
     supports, pairs = _skill_links(conn)
     examples = conn.execute(
@@ -135,8 +136,8 @@ def _build(conn: sqlite3.Connection) -> dict:
             }
             open_recs.append((skill_id, rec))
 
-    ready = {e[1] for e in examples if e[3] == "ready"}
-    drafted = {e[1] for e in examples}
+    statuses = competency_statuses((e[1], e[3]) for e in examples)
+    ready = {competency_id for competency_id, status in statuses.items() if status == "ready"}
     next_ = _next_competency(ready, supports, open_recs)
     next_id = None if next_ is None else next_["competency"]
     skill_nodes = _skill_nodes(conn, skills, latest, evidence, supports, open_recs)
@@ -154,7 +155,7 @@ def _build(conn: sqlite3.Connection) -> dict:
                 "category": c.category,
                 "name": c.name,
                 "short": c.short,
-                "status": "ready" if c.id in ready else "draft" if c.id in drafted else "none",
+                "status": statuses[c.id],
                 "next": c.id == next_id,
             }
             for c in COMPETENCIES
@@ -188,7 +189,7 @@ def _build(conn: sqlite3.Connection) -> dict:
     }
 
 
-def _done_months(conn: sqlite3.Connection) -> tuple[str | None, str | None, str | None]:
+def done_months(conn: sqlite3.Connection) -> tuple[str | None, str | None, str | None]:
     """(latest done month, when the one before it was done, when it was done)."""
     # Stamps are to the second; rowid settles a tie (these rows are never deleted).
     rows = conn.execute(
