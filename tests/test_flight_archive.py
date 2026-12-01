@@ -11,6 +11,7 @@ from aicity.db import DbKind, open_database
 from aicity.flight_archive import archive_month, archive_view
 from aicity.flight_resume import Section, confirm_import
 from aicity.flight_store import FlightError, FlightNotFound, FlightStore
+from aicity.flight_web import overview, web_graph
 from aicity.tasks import TaskStore
 
 NOW = datetime(2026, 12, 2, 15, 0, tzinfo=UTC)
@@ -104,8 +105,11 @@ def test_the_resume_label_is_the_months_own(store, conn):
 def test_levels_up_adds_the_rises_and_new_skills_are_counted_apart(store, conn):
     accept(store, skill("Alpha", 2), month="2026-09")
     accept(store, level("Alpha", 4), skill("Fresh", 5), month="2026-10")
-    month = archive_view(conn)["months"][1]
-    assert (month["levels_up"], month["new_skills"]) == (2, 1)
+    months = archive_view(conn)["months"]
+    assert (months[1]["levels_up"], months[1]["new_skills"]) == (2, 1)
+    # Every month is finished, so the Overview's year total is the Archive's added up.
+    year = overview(conn, NOW.date(), 1)["levels_this_year"]
+    assert year == sum(m["levels_up"] for m in months) == 2
 
 
 def test_a_lowered_level_counts_nothing(store, conn):
@@ -135,10 +139,12 @@ def test_latest_is_the_month_finished_last_not_the_highest(store, conn, now):
     assert view["latest"] == "2026-09"
 
 
-def test_months_finished_in_the_same_second_go_to_the_higher_month(store, conn):
+def test_a_same_second_tie_gives_the_archive_overview_and_web_one_latest_month(store, conn):
     accept(store, bullet(), month="2026-10")
-    accept(store, bullet(), month="2026-09")
-    assert archive_view(conn)["latest"] == "2026-10"
+    accept(store, bullet(), month="2026-09")  # the same second, saved second
+    latest = archive_view(conn)["latest"]
+    assert latest == overview(conn, NOW.date(), 1)["last_month"]
+    assert latest == web_graph(conn)["latest_month"] == "2026-09"
 
 
 def test_a_month_has_its_chips_and_its_bullets_oldest_first(store, conn, now):

@@ -5,7 +5,7 @@ resume_label are what that check saved. levels_up and new_skills come from its l
 changes: levels_up adds up the rises, as in the Overview's levels_this_year (a new
 skill's first level isn't a rise, and a fall isn't taken off). bullets and examples
 count what is saved under that month now. The latest month is the one finished last,
-not the highest; of two finished in the same second, the higher.
+not the highest, by the same rule as the web and the Overview (flight_web.done_months).
 
 The list carries no stored text but resume version labels. One month adds its bullets.
 """
@@ -15,6 +15,7 @@ import sqlite3
 
 from aicity.db import with_transaction
 from aicity.flight_store import FlightNotFound, check_month
+from aicity.flight_web import done_months
 
 
 def archive_view(conn: sqlite3.Connection) -> dict:
@@ -40,11 +41,7 @@ def archive_month(conn: sqlite3.Connection, month: str) -> dict:
 
 
 def _view(conn: sqlite3.Connection) -> dict:
-    latest = conn.execute(
-        "SELECT m.month FROM fs_progress p JOIN fs_months m ON m.month = p.month "
-        "ORDER BY m.done_at DESC, m.month DESC LIMIT 1"
-    ).fetchone()
-    return {"months": _months(conn), "latest": None if latest is None else latest[0]}
+    return {"months": _months(conn), "latest": done_months(conn)[0]}
 
 
 def _months(conn: sqlite3.Connection, only: str | None = None) -> list[dict]:

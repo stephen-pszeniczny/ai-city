@@ -77,7 +77,7 @@ def _overview(conn: sqlite3.Connection, today: date, reminder_day: int) -> dict:
             f"{today.year:04}",
         ),
         "months_logged": one("SELECT count(*) FROM fs_months WHERE status = 'done'"),
-        "last_month": _done_months(conn)[0],
+        "last_month": done_months(conn)[0],
         "next_log_due": _next_log_due(conn, today, reminder_day).isoformat(),
         "study_minutes": one(
             "SELECT coalesce(sum(minutes), 0) FROM fs_study WHERE substr(day, 1, 7) = ?",
@@ -100,7 +100,7 @@ def _next_log_due(conn: sqlite3.Connection, today: date, reminder_day: int) -> d
 
 
 def _build(conn: sqlite3.Connection) -> dict:
-    latest, previous_done, latest_done = _done_months(conn)
+    latest, previous_done, latest_done = done_months(conn)
     skills = conn.execute("SELECT id, name, category, level FROM fs_skills ORDER BY id").fetchall()
     supports, pairs = _skill_links(conn)
     examples = conn.execute(
@@ -189,7 +189,7 @@ def _build(conn: sqlite3.Connection) -> dict:
     }
 
 
-def _done_months(conn: sqlite3.Connection) -> tuple[str | None, str | None, str | None]:
+def done_months(conn: sqlite3.Connection) -> tuple[str | None, str | None, str | None]:
     """(latest done month, when the one before it was done, when it was done)."""
     # Stamps are to the second; rowid settles a tie (these rows are never deleted).
     rows = conn.execute(
