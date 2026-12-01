@@ -162,7 +162,7 @@ _Added as problems come up. Format: **Symptom** → what to do._
 
 **Resume app** → on Flight School's computer, once your resume is imported (below). It shows the current version label, the resume's sections, what changed in each version and which platforms still show an older label (refresh those profiles, then update them in Opportunity Office). **Export** saves a fresh Word file.
 
-**Study app** → on Flight School's computer. This month's total and a bar per week. Log minutes in one tap or type them (with a skill if you like). The weekly target starts at 0, and minutes can be logged without one. **→ To-dos** sends an open suggestion to Mission Control once.
+**Study app** → on Flight School's computer. This month's total and a bar per week. Log 15 min, 30 min or 1 h in one tap, with a skill if you like. The weekly target starts at 0, and minutes can be logged without one. **→ To-dos** sends an open suggestion to Mission Control once.
 
 **Study chip** → in the Sunday check-in, **+ Study** (after your usual events, while the week has days left) fills the event form with Study, 7–8 PM on the first open day. Change anything, then **Add**; nothing is added until you do.
 

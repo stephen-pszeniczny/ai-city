@@ -1180,10 +1180,7 @@ export async function exportResume(
   }
   if (!response.ok) {
     const err = new ApiError(response.status, await errorMessage(response));
-    if (response.status === 403) {
-      careerKey = null; // locked again
-      careerLockListeners.forEach((listener) => listener());
-    }
+    if (response.status === 403) dropCareerKey(); // locked again
     throw err;
   }
   const named = /filename="([^"]+)"/.exec(response.headers.get("Content-Disposition") ?? "");

@@ -21,6 +21,7 @@ from aicity.db import DatabaseError, DbKind, db_path, open_database
 from aicity.flight_reminder import log_due
 from aicity.flight_resume_view import resume_view
 from aicity.flight_store import FlightStore
+from aicity.flight_study import study_view
 from aicity.flight_web import web_graph
 from aicity.jobs_settings import JobPlatform
 from aicity.sample_data import (
@@ -32,6 +33,7 @@ from aicity.sample_data import (
     seed_flight_evidence,
     seed_flight_evidence_more,
     seed_flight_resume,
+    seed_flight_study_recent,
     seed_jobs,
     seed_sample_database,
 )
@@ -617,7 +619,7 @@ def test_sample_flight_school_works_on_any_day(now):
         stamp = now.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
         made = [r[6] for r in progress]
         assert made == sorted(made) and made[-1] <= stamp
-        assert count(conn, f"fs_study WHERE day >= '{today.replace(day=1).isoformat()}'") == 0
+        assert count(conn, f"fs_study WHERE day > '{today.isoformat()}'") == 0
 
 
 @pytest.fixture
@@ -808,8 +810,10 @@ def test_an_older_sample_database_gets_the_extra_evidence_once():
         assert {m for m, _, _ in extras} == {m[0] for m in months}
         assert conn.execute("SELECT * FROM fs_months ORDER BY month").fetchall() == months
         after = flight_counts(conn)
-        # fs_bullets (third) is the only table that changes.
-        assert after == [*before[:2], before[2] + len(extras), *before[3:]]
+        # Only fs_bullets (third) and the recent study (ninth) change.
+        grown = [*before[:2], before[2] + len(extras), *before[3:]]
+        grown[8] += recent_study_count(later)
+        assert after == grown
         assert count(conn, f"meta WHERE key = '{FLIGHT_EVIDENCE_SEEDED_KEY}'") == 1
         assert seed_flight_evidence(conn, later) is False
         assert seed_flight_evidence_more(conn, later) is False
@@ -879,7 +883,9 @@ def test_an_older_sample_database_gets_the_second_batch_once():
     added = sum(len(month) for month in SAMPLE_FLIGHT_MORE_BULLETS)
     with sample_conn() as conn:
         after = flight_counts(conn)
-        assert after == [*before[:2], before[2] + added, *before[3:]]
+        grown = [*before[:2], before[2] + added, *before[3:]]
+        grown[8] += recent_study_count(later)
+        assert after == grown
         assert count(conn, f"meta WHERE key = '{FLIGHT_EVIDENCE_MORE_KEY}'") == 1
         assert seed_flight_evidence_more(conn, later) is False
     seed_sample_database(clock=lambda: later)
@@ -1027,3 +1033,71 @@ def test_a_sample_platform_the_resume_seeder_doesnt_know_sorts_last(monkeypatch)
         seed_jobs(conn, NOW)
         assert seed_flight_resume(conn, NOW) is True
         assert sample_resume_view(conn)["platforms_to_update"] == TO_UPDATE
+
+
+# --- Sample recent study ----------------------------------------------------------------
+
+
+def recent_study_count(now: datetime) -> int:
+    """This week's entries (two on Tuesday, three later, one on Monday) and four before."""
+    return min(now.astimezone().weekday(), 2) + 1 + 4
+
+
+@pytest.mark.parametrize(
+    "now",
+    [
+        local(2026, 11, 30, 0, 5),  # a Monday
+        local(2026, 11, 29, 23, 50),  # a Sunday
+        local(2027, 2, 1, 9, 0),  # a first of the month that is a Monday
+        local(2027, 1, 1, 0, 30),  # the earlier weeks are in last year
+        local(2026, 12, 8, 12, 0),  # a Tuesday whose earlier weeks reach last month
+        local(2027, 3, 31, 12, 0),  # late in a month
+    ],
+)
+def test_sample_study_screen_has_recent_minutes_on_any_day(now):
+    seed_sample_database(clock=lambda: now)
+    today = now.date()
+    with sample_conn() as conn:
+        view = study_view(conn, today)
+        assert all(week["minutes"] > 0 for week in view["weeks"][-3:])
+        assert view["month_minutes"] > 0
+        assert count(conn, f"fs_study WHERE day > '{today.isoformat()}'") == 0
+        assert count(conn, "fs_study WHERE skill_id IS NULL") == 0
+        # The six made-up months' six entries, then the recent ones.
+        assert count(conn, "fs_study") == 6 + recent_study_count(now)
+
+
+def test_sample_recent_study_follows_the_macs_local_date(toronto_clock):
+    now = datetime(2026, 12, 1, 3, 0, tzinfo=UTC)  # still Monday 30 November in Toronto
+    with sample_conn() as conn:
+        seed_flight(conn, now)
+        assert seed_flight_study_recent(conn, now) is True
+        assert count(conn, "fs_study WHERE day > '2026-11-30'") == 0
+        assert count(conn, "fs_study WHERE day = '2026-11-30'") == 1
+
+
+def test_sample_recent_study_is_seeded_once():
+    seed_sample_database(clock=lambda: NOW)
+    with sample_conn() as conn:
+        first = flight_counts(conn)
+        assert seed_flight_study_recent(conn, NOW) is False
+    seed_sample_database(clock=lambda: NOW + timedelta(days=40))
+    with sample_conn() as conn:
+        assert flight_counts(conn) == first
+
+
+def test_no_recent_study_without_the_made_up_months():
+    with sample_conn() as conn:
+        flight_store(conn).save_draft("2026-10", "A practice note")
+        before = flight_counts(conn)
+        assert seed_flight_study_recent(conn, NOW) is False
+        assert flight_counts(conn) == before
+
+
+def test_seed_flight_study_recent_refuses_the_personal_database():
+    with sample_conn(DbKind.PERSONAL) as conn:
+        meta = conn.execute("SELECT * FROM meta ORDER BY key").fetchall()
+        with pytest.raises(DatabaseError):
+            seed_flight_study_recent(conn, NOW)
+        assert flight_counts(conn) == [0] * 11
+        assert conn.execute("SELECT * FROM meta ORDER BY key").fetchall() == meta

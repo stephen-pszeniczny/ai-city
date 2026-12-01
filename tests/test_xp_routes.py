@@ -487,6 +487,62 @@ def test_an_older_sample_database_gets_career_xp_marked_once(client, monkeypatch
     assert sql(DbKind.SAMPLE, "SELECT * FROM xp_seen ORDER BY key") == first
 
 
+def seed_before_recent_study(monkeypatch) -> None:
+    """A Sample database as it was before the recent study seeder, all XP marked."""
+    with monkeypatch.context() as before:
+        before.setattr(sample_data, "seed_flight_study_recent", lambda conn, now: False)
+        sample_data.seed_sample_database(lambda: NOW)
+
+
+def test_recent_study_added_to_an_older_sample_database_replays_nothing(client, monkeypatch):
+    # Just enough made-up XP that the new minutes cross an upgrade.
+    seed_before_recent_study(monkeypatch)
+    get_xp(client)
+    old = building(client, "career")
+    old_belt = get_xp(client)["belt"]
+    head_start = sample_data.SAMPLE_XP_HEAD_START["career"]
+    next_tier_xp = xp_rules.xp_for_level("career", (old["tier"] + 1) * 10)
+    head_start += next_tier_xp - old["xp"] - 1  # one XP short of the next upgrade
+    monkeypatch.setitem(sample_data.SAMPLE_XP_HEAD_START, "career", head_start)
+    conn = open_database(db_path(DbKind.SAMPLE), DbKind.SAMPLE)
+    try:
+        sample_data.XpStore(conn, clock=lambda: NOW).mark_celebrated(
+            "career", old["tier"], current_tier=old["tier"]
+        )
+        views = sample_data._sample_xp_views(conn)
+        view = next(v for v in views if v.id == "career")
+        store = sample_data.XpStore(conn, clock=lambda: NOW)
+        store.mark_seen("career", view.level)
+        belt = sample_data.belt_view(views, sample_data.BUILDING_IDS, seen_level=0)
+        store.mark_seen("belt", belt.level)
+    finally:
+        conn.close()
+    before = building(client, "career")
+    assert before["upgrade_waiting"] is False
+
+    sample_data.seed_sample_database(lambda: NOW)
+    body = get_xp(client)
+    career = building(client, "career")
+    assert career["xp"] > before["xp"]
+    assert career["tier"] == before["tier"] + 1
+    assert (career["seen_level"], career["celebrated_tier"]) == (career["level"], career["tier"])
+    assert body["belt"]["seen_level"] == body["belt"]["level"] >= old_belt["level"]
+    # Opportunity Office's waiting upgrade is left for the demo.
+    assert [b["id"] for b in body["buildings"] if b["upgrade_waiting"]] == ["jobs"]
+
+
+def test_recent_study_leaves_a_level_up_already_waiting(client, monkeypatch):
+    seed_before_recent_study(monkeypatch)
+    sql(
+        DbKind.SAMPLE, "UPDATE xp_seen SET seen_level = 1, celebrated_tier = 0 WHERE key = 'career'"
+    )
+    first = sql(DbKind.SAMPLE, "SELECT * FROM xp_seen ORDER BY key")
+    sample_data.seed_sample_database(lambda: NOW)
+    after = sql(DbKind.SAMPLE, "SELECT * FROM xp_seen ORDER BY key")
+    assert [r for r in after if r[0] != "belt"] == [r for r in first if r[0] != "belt"]
+    assert building(client, "career")["upgrade_waiting"] is True
+
+
 def add_study(kind: DbKind, minutes: int) -> None:
     sql(
         kind,
@@ -502,6 +558,8 @@ def test_xp_seen_is_never_seeded_into_personal(app):
             sample_data.seed_xp(conn, NOW)
         with pytest.raises(DatabaseError):
             sample_data.seed_xp_career(conn, NOW)
+        with pytest.raises(DatabaseError):
+            sample_data.seed_flight_study_recent(conn, NOW)
         assert conn.execute("SELECT count(*) FROM xp_seen").fetchone()[0] == 0
     finally:
         conn.close()
