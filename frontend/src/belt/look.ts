@@ -1,8 +1,11 @@
 // Every "how much" for the 3D belt in one place.
 // To tone something down, lower its number and reload the page.
 import type { BuildingId } from "../api";
+import type { QualityLevel } from "./quality";
 
 export const LOOK = {
+  /** Scene quality: "high" (default) or "balanced" (lighter on the GPU). Change it and reload. */
+  quality: { level: "high" as QualityLevel },
   /** Beyond this distance (scene units) desks and robots switch to their simpler version. */
   farDetailDistance: 22,
 
