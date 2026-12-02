@@ -42,7 +42,10 @@ export function geometryToArrays(geo: THREE.BufferGeometry): GeometryArrays {
     position: f32("position"),
     normal: f32("normal"),
     color: f32("color"),
-    vein: f32("vein"),
+    // Geometry without veins (not a rock from rockGeometry) stores zeros.
+    vein: geo.hasAttribute("vein")
+      ? f32("vein")
+      : new Float32Array(geo.getAttribute("position").count),
     index: geo.index ? new Uint32Array(geo.index.array as ArrayLike<number>) : null,
   };
 }

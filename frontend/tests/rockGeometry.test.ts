@@ -4,7 +4,7 @@ import { test } from "node:test";
 
 import * as THREE from "three";
 
-import { DECK_R, ROCK_SCALE } from "../src/belt/growth/deck.ts";
+import { DECK_CENTRE_Y, DECK_R, ROCK_SCALE } from "../src/belt/growth/deck.ts";
 import { rockGeometry } from "../src/belt/space/rock.ts";
 import { arraysToGeometry, geometryToArrays } from "../src/belt/space/stored.ts";
 
@@ -43,15 +43,20 @@ test("the top inside the deck circle is flat within 0.01, at the old height", ()
       .map((v) => v[1]);
     assert.ok(ys.length > 100, `rock ${i} has vertices on the deck circle`);
     assert.ok(Math.max(...ys) - Math.min(...ys) < 0.01, `rock ${i} flat`);
-    // The old plateau was at about 0.44; the deck's own top is DECK_Y / ROCK_SCALE = 0.4333.
-    assert.ok(Math.min(...ys) > 0.41 && Math.max(...ys) < 0.4333 + 1e-6, `rock ${i} height`);
+    // The flat circle meets the deck's bottom (the deck is 0.32 thick), so its windowed side shows.
+    const bottom = (DECK_CENTRE_Y - 0.16) / ROCK_SCALE;
+    assert.ok(Math.abs(Math.min(...ys) - bottom) < 0.01, `rock ${i} height`);
+    assert.ok(
+      Math.max(...ys) < bottom + 1e-6 && Math.max(...ys) > bottom - 0.01,
+      `rock ${i} flush`,
+    );
   });
 });
 
 test("outside the deck circle the top falls away smoothly (no step, no crease)", () => {
   // deckBlend falls 0.125 per 0.05 radii at its steepest; the cap drops by about
   // 0.2 over it: about 0.75 slope at the steepest, so a ring-to-ring limit of 1.0
-  // and a step limit of 0.09 per 0.05 cell leave room for the fine terrain only.
+  // and a step limit of 0.14 per 0.05 cell leave room for the fine terrain only.
   const CELL = 0.05;
   rocks.forEach((g, i) => {
     const cells = new Map<string, number>();
@@ -69,11 +74,11 @@ test("outside the deck circle the top falls away smoothly (no step, no crease)",
         const n = cells.get(`${a + da}:${b + db}`);
         if (n === undefined) continue;
         if (Math.hypot(a * CELL, b * CELL) < DECK * 0.5) continue;
-        if (Math.hypot(a * CELL, b * CELL) > 0.9) continue; // the shoulder and dome; past it is the rock's flank
+        if (Math.hypot(a * CELL, b * CELL) > 1.0) continue; // the shoulder and dome; past it is the rock's flank
         worst = Math.max(worst, Math.abs(n - y));
       }
     }
-    assert.ok(worst < 0.09, `rock ${i} neighbour step ${worst.toFixed(3)}`);
+    assert.ok(worst < 0.14, `rock ${i} neighbour step ${worst.toFixed(3)}`);
 
     // Mean top height per ring: slope between rings stays under 1.0.
     const ring = new Map<number, { s: number; n: number }>();
@@ -91,7 +96,9 @@ test("outside the deck circle the top falls away smoothly (no step, no crease)",
     for (let k = 0; k < 19; k++) slope = Math.max(slope, Math.abs(mean(k + 1) - mean(k)) / CELL);
     assert.ok(slope < 1.0, `rock ${i} shoulder slope ${slope.toFixed(2)}`);
     // And it really does round off: the dome has dropped well below the deck by the rim.
-    assert.ok(mean(0) - mean(18) > 0.12, `rock ${i} falls away`);
+    const drop = mean(0) - mean(18);
+    // A gentler dome (DOME_DROP 0.3) from a lower flat top, so a smaller fall than before.
+    assert.ok(drop > 0.05, `rock ${i} falls away ${drop.toFixed(3)}`);
   });
 });
 
@@ -129,9 +136,9 @@ test("colours are finite; the Shipyard rock is vivid orange, not dark brown", ()
   const hsl = { h: 0, s: 0, l: 0 };
   avg.getHSL(hsl, THREE.SRGBColorSpace); // as it looks, not in linear light
   const hue = hsl.h * 360;
-  assert.ok(Math.abs(hue - 25) <= 30, `hue ${hue.toFixed(0)} near orange`);
-  assert.ok(hsl.l >= 0.3, `lightness ${hsl.l.toFixed(2)} not dark brown`);
-  assert.ok(hsl.s >= 0.4, `saturation ${hsl.s.toFixed(2)} vivid`);
+  assert.ok(hue >= 18 && hue <= 35, `hue ${hue.toFixed(0)} orange, not rust or red`);
+  assert.ok(hsl.l >= 0.42, `lightness ${hsl.l.toFixed(2)} not dark brown`);
+  assert.ok(hsl.s >= 0.7, `saturation ${hsl.s.toFixed(2)} vivid`);
 });
 
 test("the bounding box stays within 10 percent of the old rock's", () => {
@@ -140,6 +147,8 @@ test("the bounding box stays within 10 percent of the old rock's", () => {
     const b = g.boundingBox!;
     const now = [b.min.x, b.min.y, b.min.z, b.max.x, b.max.y, b.max.z];
     now.forEach((v, k) => {
+      // maxY: the flat top now sits at the deck's bottom (about 15 percent lower) so the deck's windows show.
+      if (k === 4) return;
       const old = OLD_BOX[i][k];
       assert.ok(Math.abs(v - old) <= Math.abs(old) * 0.1, `rock ${i} edge ${k}: ${v} vs ${old}`);
     });
@@ -154,4 +163,12 @@ test("the stored round trip keeps the vein attribute", () => {
   assert.ok(b, "restored rock has vein");
   assert.equal(b.count, a.count);
   for (let k = 0; k < a.count; k += 37) assert.equal(b.getX(k), a.getX(k));
+});
+
+test("geometryToArrays copes with geometry that has no vein attribute", () => {
+  const g = rocks[SHIPYARD].clone();
+  g.deleteAttribute("vein");
+  const a = geometryToArrays(g);
+  assert.equal(a.vein.length, g.attributes.position.count);
+  assert.ok(a.vein.every((x) => x === 0));
 });

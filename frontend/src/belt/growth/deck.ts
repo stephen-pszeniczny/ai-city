@@ -7,3 +7,5 @@ export const DECK_R = 3.0;
 export const DECK_CENTRE_Y = 1.92;
 /** The deck's top: the robot's desk stands here. */
 export const DECK_Y = DECK_CENTRE_Y + 0.16;
+/** The deck's underside (the deck is 0.32 thick, centred on DECK_CENTRE_Y): the rock's flat circle meets it. */
+export const DECK_BOTTOM_Y = DECK_CENTRE_Y - 0.16;

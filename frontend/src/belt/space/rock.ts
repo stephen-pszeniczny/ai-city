@@ -4,16 +4,23 @@
 import * as THREE from "three";
 import { mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
 
-import { crackField, deckBlend, rockPalette, SURFACE_CODE, veinField } from "./asteroidSurface.ts";
-import { DECK_R, ROCK_SCALE } from "../growth/deck.ts";
+import {
+  crackField,
+  deckBlend,
+  isWarmTint,
+  rockPalette,
+  SURFACE_CODE,
+  veinField,
+} from "./asteroidSurface.ts";
+import { DECK_BOTTOM_Y, DECK_R, ROCK_SCALE } from "../growth/deck.ts";
 import { fbm, perlin } from "./noise.ts";
 import { fingerprint, geometryToArrays, rememberRock, setVersions, storedRock } from "./stored.ts";
 import { mulberry32 } from "../../interior/robotBrain.ts";
 
-/** Height of the flat desk circle (rock units): just under the deck's top, which hides it. */
-const FLAT_TOP = 0.43;
+/** Height of the flat desk circle (rock units): the deck's bottom, so the deck's windowed side shows above the rock. */
+const FLAT_TOP = DECK_BOTTOM_Y / ROCK_SCALE;
 /** How far the dome drops below the flat circle by the time the shoulder ends (fraction of FLAT_TOP). */
-const DOME_DROP = 0.5;
+const DOME_DROP = 0.3;
 /** The deck circle's radius in unit-rock space. */
 const DECK_UNIT = DECK_R / ROCK_SCALE;
 
@@ -73,6 +80,7 @@ function buildRock(seed: number, tint: string, detail: number): THREE.BufferGeom
   const colors = new Float32Array(p.count * 3);
   const veins = new Float32Array(p.count);
   const pal = rockPalette(tint);
+  const warm = isWarmTint(tint);
   const base = new THREE.Color(pal.base);
   const dust = new THREE.Color(pal.dust);
   const veinCol = new THREE.Color(pal.vein);
@@ -127,7 +135,7 @@ function buildRock(seed: number, tint: string, detail: number): THREE.BufferGeom
       // smoothly (deckBlend eases it) and joins the old silhouette.
       flat = deckBlend(nat.x, nat.z, DECK_UNIT);
       const cap = FLAT_TOP * (1 - DOME_DROP * (1 - flat));
-      const dome = smin(yLumpy, cap, 0.12);
+      const dome = smin(yLumpy, cap, 0.18);
       y = flat > 0.999 ? FLAT_TOP : dome + yDetail * (1 - flat) - crack * 0.01 * (1 - flat);
     }
     v.set(nat.x, y, nat.z);
@@ -141,12 +149,12 @@ function buildRock(seed: number, tint: string, detail: number): THREE.BufferGeom
       0.62 + 0.75 * (0.5 + fbm(v.x * 5 + 3, v.y * 5, v.z * 5, 2)) + (strata - 0.5) * 0.12;
     const cavity = THREE.MathUtils.clamp(
       1 + crater * 9 + pit * 6 - (1 - ridge) * 0.25 - crack * 0.5,
-      0.35,
+      warm ? 0.5 : 0.35,
       1.1,
     );
     c.copy(base)
       .lerp(dust, THREE.MathUtils.clamp(rim * 10 + grit * 0.6 + ridge * ridge * 0.12, 0, 0.5))
-      .lerp(veinCol, (veins[i] ?? 0) * 0.4)
+      .lerp(veinCol, (veins[i] ?? 0) * 0.25)
       .multiplyScalar(shade * cavity * (flat > 0.5 ? 1.1 : 1));
     colors.set([c.r, c.g, c.b], i * 3);
   }
@@ -182,6 +190,8 @@ setVersions({
     buildRock,
     makeCraters,
     smin,
+    DECK_UNIT,
+    mulberry32,
     SURFACE_CODE,
     fbm,
     perlin.noise,

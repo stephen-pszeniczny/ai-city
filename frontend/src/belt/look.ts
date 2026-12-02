@@ -201,6 +201,8 @@ export const LOOK = {
     veinPulse: 1,
     /** The faint rim light that keeps the rock readable at night (0 = off). */
     rimLight: 1,
+    /** How much of the rock's own colour glows at night so its top is not black (0 = off). */
+    nightFill: 1,
   },
 
   /** Upgrades: the pieces each building gains every 10 levels. */

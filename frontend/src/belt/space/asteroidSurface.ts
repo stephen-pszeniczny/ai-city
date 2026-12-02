@@ -77,12 +77,17 @@ export interface RockPalette {
 }
 
 /** Lightness and saturation of each colour, as fractions. Warm tints stay richer. */
-const BASE_L = 0.38; // warm tints: bright enough to read as rust-orange, not brown
+const BASE_L = 0.5; // warm tints: bright enough to read as orange (not rust) after tone mapping
 const COOL_BASE_L = 0.3;
 const DUST_L = 0.42;
+const WARM_DUST_L = 0.56;
 const VEIN_L = 0.6;
 const RIM_L = 0.75;
-const WARM_SAT = 0.62;
+const WARM_SAT = 0.85;
+/** Warm hues between these (degrees) are pushed up to at least ORANGE_MIN, so orange stays clear of red. */
+const ORANGE_FROM = 10;
+const ORANGE_TO = 35;
+const ORANGE_MIN = 24;
 const COOL_SAT = 0.4;
 
 function hslToHex(h: number, s: number, l: number): number {
@@ -111,14 +116,25 @@ function isWarm(hue: number): boolean {
   return hue < 60 || hue > 320;
 }
 
+function tintHue(tint: string): number {
+  const hex = parseInt(tint.replace("#", ""), 16);
+  return hueOf(Number.isFinite(hex) ? hex : 0x888888);
+}
+
+/** Whether a tint gets the rich warm rock colours. */
+export function isWarmTint(tint: string): boolean {
+  return isWarm(tintHue(tint));
+}
+
 /** Rock colours that follow the tint: a rust-orange rock for an orange tint, not brown. */
 export function rockPalette(tint: string): RockPalette {
-  const hex = parseInt(tint.replace("#", ""), 16);
-  const hue = hueOf(Number.isFinite(hex) ? hex : 0x888888);
-  const sat = isWarm(hue) ? WARM_SAT : COOL_SAT;
+  let hue = tintHue(tint);
+  const warm = isWarm(hue);
+  if (hue >= ORANGE_FROM && hue <= ORANGE_TO) hue = Math.max(hue, ORANGE_MIN);
+  const sat = warm ? WARM_SAT : COOL_SAT;
   return {
-    base: hslToHex(hue, sat, isWarm(hue) ? BASE_L : COOL_BASE_L),
-    dust: hslToHex(hue, sat * 0.7, DUST_L),
+    base: hslToHex(hue, sat, warm ? BASE_L : COOL_BASE_L),
+    dust: warm ? hslToHex(hue, sat * 0.8, WARM_DUST_L) : hslToHex(hue, sat * 0.7, DUST_L),
     vein: hslToHex(hue, 1, VEIN_L),
     rimLight: hslToHex(hue, 0.85, RIM_L),
   };
@@ -132,7 +148,9 @@ export const SURFACE_CODE = [
   hslToHex,
   hueOf,
   isWarm,
+  tintHue,
   smooth,
   [DECK_SHOULDER, WIND, CRACK_FREQ, CRACK_WIDTH, VEIN_FREQ, VEIN_WIDTH, VEIN_BRANCH_FREQ].join(),
   [VEIN_BRANCH_WIDTH, BASE_L, COOL_BASE_L, DUST_L, VEIN_L, RIM_L, WARM_SAT, COOL_SAT].join(),
+  [WARM_DUST_L, ORANGE_FROM, ORANGE_TO, ORANGE_MIN].join(),
 ];

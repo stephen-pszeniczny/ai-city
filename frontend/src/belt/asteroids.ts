@@ -80,7 +80,7 @@ export function createAsteroids(
     deck.position.y = DECK_CENTRE_Y;
     const rim = new THREE.Mesh(
       keep(new THREE.TorusGeometry(DECK_R + 0.1, 0.045, 6, 96)),
-      glow(def.tint, 2.2),
+      glow(def.tint, 1.3),
     );
     rim.rotation.x = Math.PI / 2;
     rim.position.y = DECK_Y;
@@ -223,6 +223,7 @@ function rockMaterial(kit: Kit, tint: string, phase: number): THREE.MeshStandard
     uGlow: LOOK.asteroids.veinGlow,
     uPulse: LOOK.asteroids.veinPulse,
     uRim: LOOK.asteroids.rimLight,
+    uFill: LOOK.asteroids.nightFill,
   };
   mat.customProgramCacheKey = () => "asteroid-rock-veins";
   mat.onBeforeCompile = (shader) => {
@@ -244,6 +245,7 @@ function rockMaterial(kit: Kit, tint: string, phase: number): THREE.MeshStandard
     shader.uniforms.uGlow = { value: uniforms.uGlow };
     shader.uniforms.uPulse = { value: uniforms.uPulse };
     shader.uniforms.uRim = { value: uniforms.uRim };
+    shader.uniforms.uFill = { value: uniforms.uFill };
     shader.vertexShader = shader.vertexShader
       .replace(
         "#include <common>",
@@ -255,7 +257,7 @@ function rockMaterial(kit: Kit, tint: string, phase: number): THREE.MeshStandard
         "#include <common>",
         `#include <common>
 varying float vVein;
-uniform float uTime, uNight, uPhase, uGlow, uPulse, uRim;
+uniform float uTime, uNight, uPhase, uGlow, uPulse, uRim, uFill;
 uniform vec3 uVeinColor, uRimColor;`,
       )
       .replace(
@@ -263,10 +265,13 @@ uniform vec3 uVeinColor, uRimColor;`,
         `#include <emissivemap_fragment>
 {
   float pulse = 1.0 - uPulse * 0.35 * (0.5 + 0.5 * sin(uTime * 0.9 + uPhase));
-  float vein = smoothstep(0.15, 0.9, vVein);
-  totalEmissiveRadiance += uVeinColor * vein * pulse * uGlow * (0.45 + 1.9 * uNight);
-  float edge = pow(1.0 - clamp(dot(normalize(normal), normalize(vViewPosition)), 0.0, 1.0), 2.2);
-  totalEmissiveRadiance += uRimColor * edge * uNight * uRim * 0.16;
+  float vein = smoothstep(0.35, 0.95, vVein);
+  totalEmissiveRadiance += uVeinColor * vein * pulse * uGlow * (0.35 + 0.9 * uNight);
+  // Night fill: the rock's own colour, so the top reads in Earth's shadow (the sky light there is almost black).
+  totalEmissiveRadiance += diffuseColor.rgb * uNight * 0.18 * uFill;
+  // Rim: a faint edge light that grows toward the silhouette as seen by the camera (scaled by night).
+  float edge = pow(1.0 - clamp(dot(normalize(normal), normalize(vViewPosition)), 0.0, 1.0), 1.4);
+  totalEmissiveRadiance += uRimColor * edge * uNight * uRim * 0.08;
 }`,
       );
   };
@@ -318,7 +323,7 @@ function createBoulders(
     kit.keep(pebbleGeometry(seed, 1)),
     kit.keep(
       new THREE.MeshStandardMaterial({
-        color: new THREE.Color(0x58524d).lerp(new THREE.Color(tint), 0.18),
+        color: new THREE.Color(rockPalette(tint).base).multiplyScalar(0.8),
         roughness: 0.95,
         metalness: 0.05,
         flatShading: true,
