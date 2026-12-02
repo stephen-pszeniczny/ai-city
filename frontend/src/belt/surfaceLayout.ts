@@ -14,6 +14,9 @@
 // - yaw: radians, applied as the model's rotation.y (its front is local +z); the layout
 //   faces most things away from the deck, with turns where a model should lie along the rim.
 // - size: footprint radius, in the same units; nothing of the model reaches past it.
+// - height: the cap on how tall the model may stand above its base (the rock under it for top
+//   spots, SIDE_Y for side spots). The tests keep the desk flight and the level-up pieces
+//   clear of a model up to this height, so the builders must stay inside it.
 import type { BuildingId } from "../api";
 
 export type FeatureSpot = {
@@ -22,6 +25,7 @@ export type FeatureSpot = {
   radialOffset: number;
   yaw: number;
   size: number;
+  height: number;
   onSide: boolean;
 };
 
@@ -39,13 +43,14 @@ function spot(
   angleDeg: number,
   radialOffset: number,
   size: number,
+  height: number,
   turn = 0,
   onSide = false,
 ): FeatureSpot {
-  return { kind, angleDeg, radialOffset, yaw: outward(angleDeg, turn), size, onSide };
+  return { kind, angleDeg, radialOffset, yaw: outward(angleDeg, turn), size, height, onSide };
 }
-const side = (kind: string, angleDeg: number, radialOffset: number, size: number) =>
-  spot(kind, angleDeg, radialOffset, size, 0, true);
+const side = (kind: string, angleDeg: number, radialOffset: number, size: number, height: number) =>
+  spot(kind, angleDeg, radialOffset, size, height, 0, true);
 
 const QUARTER = Math.PI / 2;
 
@@ -55,61 +60,64 @@ const LAYOUTS: Record<AsteroidId, Layout> = {
   // Opportunity Office: an observatory dome and scanning dish, a rover, a round pad.
   jobs: {
     features: [
-      spot("observatoryDome", 277, 5.1, 0.5),
-      spot("scanDish", 352, 4.9, 0.25, 0.4),
-      spot("rover", 190, 6.3, 0.3, 0.9),
+      spot("observatoryDome", 307, 5.9, 0.6, 1.0),
+      spot("scanDish", 352, 4.9, 0.25, 0.5, 0.4),
+      spot("rover", 190, 6.3, 0.3, 0.35, 0.9),
     ],
-    pad: spot("roundPad", 307, 5.9, 0.5),
+    pad: spot("roundPad", 277, 5.1, 0.5, 0.12),
   },
   // Post Office: a rocket terminal. Two pads on the flank are where the rockets start.
   mail: {
     features: [
-      spot("sortingHall", 310, 5.0, 0.8, QUARTER),
-      spot("gantry", 336, 4.9, 0.45),
-      spot("beacon", 262, 4.6, 0.15),
-      spot("beacon", 205, 4.8, 0.15),
-      side("pad", 220, 5.19, 0.6),
+      spot("sortingHall", 310, 5.0, 0.8, 1.4, QUARTER),
+      spot("gantry", 336, 4.9, 0.45, 2.2),
+      spot("beacon", 272, 4.7, 0.15, 0.5),
+      spot("beacon", 205, 4.8, 0.15, 0.5),
+      side("pad", 220, 5.19, 0.6, 0.12),
     ],
-    pad: side("pad", 280, 5.41, 0.6),
+    pad: side("pad", 280, 5.41, 0.6, 0.12),
   },
   // Training Bay: a track of lit hoops, a rover with a pennant, a hex pad on the flank.
   gym: {
-    features: [spot("hoopTrack", 322, 5.0, 0.9, QUARTER), spot("pennantRover", 215, 5.1, 0.3, 0.6)],
-    pad: side("hexPad", 256, 5.55, 0.6),
+    features: [
+      spot("hoopTrack", 322, 5.0, 0.9, 1.3, QUARTER),
+      spot("pennantRover", 215, 5.1, 0.3, 0.7, 0.6),
+    ],
+    pad: side("hexPad", 256, 5.55, 0.6, 0.12),
   },
   // Shipyard: an excavation site with a drill pit, a crane and a hauler, a cross pad.
   projects: {
     features: [
-      spot("drillPit", 300, 5.1, 0.8),
-      spot("crane", 335, 4.9, 0.5, 0.5),
-      spot("haulRover", 268, 4.7, 0.3, 1.0),
+      spot("drillPit", 300, 5.1, 0.8, 0.5),
+      spot("crane", 335, 4.9, 0.5, 2.2, 0.5),
+      spot("haulRover", 280, 4.8, 0.3, 0.45, 1.0),
     ],
-    pad: spot("crossPad", 205, 5.2, 0.55),
+    pad: spot("crossPad", 205, 5.2, 0.55, 0.12),
   },
   // Crew Quarters: three cabins, a garden bubble, a rover, a ring pad among them.
   relationships: {
     features: [
-      spot("cabin", 270, 5.0, 0.45),
-      spot("cabin", 294, 5.2, 0.45, 0.3),
-      spot("cabin", 318, 5.0, 0.45, -0.3),
-      spot("gardenBubble", 341, 5.0, 0.6),
-      spot("rover", 215, 5.0, 0.3, 0.8),
+      spot("cabin", 270, 5.0, 0.45, 0.7),
+      spot("cabin", 294, 5.2, 0.45, 0.7, 0.3),
+      spot("cabin", 318, 5.0, 0.45, 0.7, -0.3),
+      spot("gardenBubble", 341, 5.0, 0.6, 0.9),
+      spot("rover", 215, 5.0, 0.3, 0.35, 0.8),
     ],
-    pad: spot("ringPad", 0, 5.0, 0.55),
+    pad: spot("ringPad", 0, 5.0, 0.55, 0.12),
   },
   // Flight School: a lit runway strip, a windsock light, a small rocket on a flank pad.
   career: {
-    features: [spot("runway", 305, 4.8, 0.9, QUARTER), spot("windsock", 345, 4.8, 0.2)],
-    pad: side("rocketPad", 320, 5.54, 0.6),
+    features: [spot("runway", 305, 4.8, 0.9, 0.15, QUARTER), spot("windsock", 345, 4.8, 0.2, 1.0)],
+    pad: side("rocketPad", 320, 5.54, 0.6, 1.1),
   },
   // Data Core: server crystal spires, a satellite dish, a rover, a dish pad on the shoulder.
   library: {
     features: [
-      spot("crystalSpires", 300, 5.0, 0.7),
-      spot("dish", 340, 4.9, 0.4, 0.3),
-      spot("rover", 215, 5.0, 0.3, 0.8),
+      spot("crystalSpires", 300, 5.0, 0.7, 2.5),
+      spot("dish", 340, 4.9, 0.4, 1.0, 0.3),
+      spot("rover", 215, 5.0, 0.3, 0.35, 0.8),
     ],
-    pad: spot("dishPad", 278, 5.0, 0.5),
+    pad: spot("dishPad", 278, 5.0, 0.5, 0.12),
   },
 };
 
