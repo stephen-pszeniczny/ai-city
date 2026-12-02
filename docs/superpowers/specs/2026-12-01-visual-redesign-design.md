@@ -47,6 +47,12 @@ The staged order below is the assistant's recommendation; the owner has not yet 
 7. **Day/night cinematic and robot behaviour.** When the app opens after a sunrise or sunset has passed, show the previous mode first, then play the slow cinematic transition once, with Earth's city lights switching on or off in a staggered wave. Manual override skips the cinematic. Robots do small jobs on their asteroid while mostly working at the desk, and rush back to the desk and act busy when the camera arrives at their asteroid.
 8. **On-screen elements and computers.** XP bubble: better frosted glass, bars that fill like liquid. Ticker: frosted, bigger, better text and interactivity. Badges: visual upgrade (still counts only). Computers (supersedes the old Mac-style design): the desk screens are decorative; in Mission Control and the Vault the station rooms show several screens, and clicking one opens the full-screen page; no monitor or bezel in the opened view; belt motion pauses while a screen is open. Pages are premium web-page quality with life. Design rules below.
 
+## Deferred to the end of the redesign (after stage 8)
+
+- **Vault upgrade tiers (owner, 2026-12-02).** The armoured Vault's base already has plates and gold edging, so its level-10 upgrade (gold trim lights) and level-20 upgrade (armour plates) show less visible change than the Belt XP design promises (a visible change every 10 levels). The owner chose to leave both tiers as they are for now and revise them after stage 8.
+- **Asteroid proximity of flight routes** (existing before the redesign): routes ignore asteroids, and from the behind-the-station start view the camera can pass within about 4.7 units of an asteroid centre (rock radius about 5). To be handled with the asteroid and traffic work or at the end.
+- **Exit-flight frame hitch** (83 to 233 ms about 7 s into a flight out, also on `main` before the redesign): needs a feel check on the owner's Mac and a profiler run on real hardware.
+
 ## Computer-screen design rules
 
 Use: frosted glass and frosted buttons, continuous corners, nested radii (outer = inner + padding), alpha borders, OKLCH colour and gradients (to avoid grey middles), lighter surfaces for depth in dark mode and shadows in light mode, icon stroke matched to adjacent font weight, tabular numbers, balanced headlines, grouped labelled menus with navigation icons, a few charts, carousels with masked fade-out, immersive layered backgrounds, haze and motion instead of a flat glow.
