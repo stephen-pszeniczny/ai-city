@@ -280,6 +280,7 @@ function starMap(count: number) {
 function Hub({ plannerTint }: { plannerTint: string }) {
   const reducedMotion = useMemo(() => matchMedia("(prefers-reduced-motion: reduce)").matches, []);
   const hold = useHold();
+  const hubRef = useRef<THREE.Group>(null);
   const holoRef = useRef<THREE.Group>(null);
   const starsRef = useRef<THREE.Points>(null);
   const ringRefs = useRef<(THREE.Mesh | null)[]>([]);
@@ -566,7 +567,12 @@ function Hub({ plannerTint }: { plannerTint: string }) {
 
   useFrame((_, delta) => {
     const speed = LOOK.station.hub.holoMotion * motionScale(reducedMotion);
-    if (!speed || !shouldAnimate({ hold, inView: true, keepMoving: false })) return;
+    // Visible only if it and every group above it are (the parent hides the interior).
+    let inView = !!hubRef.current;
+    for (let o: THREE.Object3D | null = hubRef.current; o && inView; o = o.parent) {
+      inView = o.visible;
+    }
+    if (!speed || !shouldAnimate({ hold, inView, keepMoving: false })) return;
     const dt = Math.min(delta, 0.1) * speed;
     if (starsRef.current) starsRef.current.rotation.y += dt * 0.12;
     ringRefs.current.forEach((r, i) => {
@@ -588,7 +594,7 @@ function Hub({ plannerTint }: { plannerTint: string }) {
     return [p.x, p.y, p.z] as [number, number, number];
   };
   return (
-    <group name="hub" position={[0, FLOOR_Y, 0]}>
+    <group ref={hubRef} name="hub" position={[0, FLOOR_Y, 0]}>
       <mesh position={[0, -0.05, 0]} geometry={geos.floor} material={mats.floor} receiveShadow />
       <mesh position={[0, HUB.height + 0.05, 0]} geometry={geos.ceiling} material={mats.ceiling} />
       <mesh geometry={geos.walls} material={mats.wall} />

@@ -422,6 +422,16 @@ export function createVaultExterior(kit: Kit): VaultExterior {
   holo.add(named(orbitRing, "vault-hologram-ring"));
   group.add(holo);
 
+  // The level-30 gold dome (growth/modulePieces.ts) stands where the hologram hovers.
+  // Growth pieces are added to this group inside a child named "pieces", one child per
+  // piece named by its id, and removed when not shown: so the dome is on show exactly
+  // when such a child exists, and the hologram hides then.
+  let pieces: THREE.Object3D | undefined;
+  const domeShown = () => {
+    pieces ??= group.children.find((c) => c.name === "pieces");
+    return !!pieces && pieces.children.some((c) => c.name === "goldDome");
+  };
+
   const setGlow = (t: number) => {
     for (const l of lights)
       l.mat.emissiveIntensity = l.base * look.glow * (l.pulse ? l.pulse(t) : 1);
@@ -431,6 +441,7 @@ export function createVaultExterior(kit: Kit): VaultExterior {
   return {
     group,
     update(t) {
+      holo.visible = !domeShown();
       wheel.rotation.z = t * WHEEL_SPEED * look.wheelSpin;
       const h = t * 0.45 * look.hologramMotion;
       for (let i = 0; i < bars.length; i++) {

@@ -40,9 +40,12 @@ export function panelEdge(amount: number): number {
  * How lit the hatch's outside glow ring is (0 to 1) for a camera at `cameraZ`: full from
  * z 4.2 out, gone by z 3.3, smooth between. The ring stays drawn while the outside
  * model is still shown, so it must be gone before the camera crosses its plane.
+ * `axisDistance` is how far the camera is from the hatch's axis: only a camera near the
+ * axis fades the ring (a side or rear view stays fully lit); omitted means on the axis.
  */
-export function hatchRingFade(cameraZ: number): number {
-  if (Number.isNaN(cameraZ)) return 1;
+export const RING_FADE_RADIUS = 3;
+export function hatchRingFade(cameraZ: number, axisDistance = 0): number {
+  if (Number.isNaN(cameraZ) || axisDistance > RING_FADE_RADIUS) return 1;
   const t = Math.min(1, Math.max(0, (cameraZ - 3.3) / (4.2 - 3.3)));
   return t * t * (3 - 2 * t);
 }

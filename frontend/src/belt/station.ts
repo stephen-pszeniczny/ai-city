@@ -261,7 +261,15 @@ export function createStation(kit: Kit): Station {
   ringTilt.add(ring);
   {
     const torus = named(
-      new THREE.Mesh(new THREE.TorusGeometry(RING.radius, RING.tube, 28, 160), mats.hull),
+      new THREE.Mesh(
+        new THREE.TorusGeometry(
+          RING.radius,
+          RING.tube,
+          Math.max(12, Math.round(28 * quality)),
+          Math.max(64, Math.round(160 * quality)),
+        ),
+        mats.hull,
+      ),
       "ring-tube",
     );
     torus.rotation.y = Math.PI / 2;

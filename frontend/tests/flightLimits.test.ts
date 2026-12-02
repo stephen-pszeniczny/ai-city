@@ -1,6 +1,6 @@
-// Every station flight stays inside the smoothness limits in LOOK.flights.limits
-// while outside the hull, and inside them times LOOK.flights.insideBoost once in
-// (after the hatch hold going in, until the dock going out, all of room to room);
+// Every station flight stays inside the smoothness limits in LOOK.flights.limits;
+// flights in get them times LOOK.flights.insideBoost after the hatch hold (flights
+// out and room to room plan at 1x, so the plain limits hold for all of them);
 // its only still moments are the stops it declares. Run: npm test.
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -52,31 +52,28 @@ const routes = (): [string, Route][] => {
 };
 
 /**
- * The stretch of a route inside the hull, where the boosted limits apply: after
- * the hatch hold going in, until the camera passes the dock going out, and all of
- * a flight that starts inside and never leaves (room to room).
+ * The stretch of a route where the boosted limits apply: only flights IN, after the
+ * hatch hold. Flights out and room to room plan at 1x (inside: false), so they get
+ * no window and the plain limits hold for their whole length.
  */
-function insideWindow(name: string, r: Route): { from: number; to: number } {
+function boostedWindow(r: Route): { from: number; to: number } | null {
   const hatch = r.stops.find((s) => s.kind === "hatch");
-  if (hatch) return { from: hatch.at + hatch.hold, to: r.duration };
-  if (name.startsWith("out")) return { from: 0, to: r.dockPass ?? 0 };
-  return { from: 0, to: r.duration };
+  return hatch ? { from: hatch.at + hatch.hold, to: r.duration } : null;
 }
 
-test("outside the hull every flight stays within the limits; inside, within them times the boost", () => {
+test("every flight stays within the plain limits, except flights in, which get the boost after the hatch hold", () => {
   const L = LOOK.flights.limits;
   const boost = LOOK.flights.insideBoost;
   assert.equal(boost, 1.15);
   const f = (x: number) => x.toFixed(2);
   for (const [name, r] of routes()) {
-    const inside = insideWindow(name, r);
-    const parts: [string, { from: number; to: number }, number][] = [
-      ["inside", inside, boost],
-      // Going out, the outside part follows the inside one; going in, it comes first.
-      ...(inside.from > 0
-        ? ([["outside", { from: 0, to: inside.from }, 1]] as const)
-        : ([["outside", { from: inside.to, to: r.duration }, 1]] as const)),
-    ];
+    const boosted = boostedWindow(r);
+    const parts: [string, { from: number; to: number }, number][] = boosted
+      ? [
+          ["inside", boosted, boost],
+          ["outside", { from: 0, to: boosted.from }, 1],
+        ]
+      : [["whole flight", { from: 0, to: r.duration }, 1]];
     for (const [where, window, k] of parts) {
       const m = pathMetrics((t) => r.sample(t), r.duration, 60, window);
       const what = `${name}, ${where}`;

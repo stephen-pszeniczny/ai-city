@@ -45,7 +45,7 @@ import { createSpace, type Space } from "./space";
 import { createStation, type StationModule } from "./station";
 import type { DayNight } from "./useDayNight";
 import { useXp } from "./useXp";
-import { MODULE_X } from "../interior/stationLayout";
+import { HATCH, MODULE_X } from "../interior/stationLayout";
 
 /** Pointer movement (px) below which a press counts as a click, not a drag. */
 const CLICK_SLOP = 5;
@@ -309,7 +309,10 @@ export function BeltScene({
       const doorOpen = hatchDoor.amount(performance.now());
       world.station.door.update(doorOpen);
       // The glow ring fades out before the camera reaches its plane (and back in on the way out).
-      const ringFade = hatchRingFade(cam.position.z);
+      const ringFade = hatchRingFade(
+        cam.position.z,
+        Math.hypot(cam.position.x, cam.position.y - HATCH.centreY),
+      );
       const ring = world.station.hatchRing;
       (ring.material as THREE.MeshBasicMaterial).opacity = ringFade;
       ring.visible = ringFade > 0;

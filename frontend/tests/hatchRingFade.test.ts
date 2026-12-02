@@ -31,3 +31,15 @@ test("the fade depends only on the camera's z, and is half way in the middle", (
 test("a NaN z leaves the ring fully lit", () => {
   assert.equal(hatchRingFade(Number.NaN), 1);
 });
+
+test("a camera far from the hatch's axis keeps the ring fully lit at any z", () => {
+  assert.equal(hatchRingFade(0, 5), 1);
+  assert.equal(hatchRingFade(3.3, 3.5), 1);
+  assert.equal(hatchRingFade(-5, 10), 1);
+});
+
+test("a camera near the axis fades as before", () => {
+  assert.equal(hatchRingFade(3.3, 0.5), 0);
+  assert.equal(hatchRingFade(3.3, 3), 0);
+  assert.equal(hatchRingFade(3.3), 0);
+});

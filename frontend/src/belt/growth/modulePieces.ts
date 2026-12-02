@@ -4,8 +4,9 @@
 // Mission Control, toward -x for the Vault. See station.ts for what's already there.
 //
 // Keep clear of: the end solar wings (|x| 5 to 8.4), the dish Mission Control starts
-// with (x 0.4 to 2.6, up to y 3.7), the Vault's radiators (y ±3.3) and bar chart
-// (front, x -2.4 to 2), and the way in to the hatch.
+// with (x 0.4 to 2.6, up to y 3.7), the Vault's radiators (y ±3.3), its front door
+// frame, wheel and emblem, its hovering hologram bar chart (y 3.8 to 4.8, hidden
+// while the gold dome is on show), and the way in to the hatch.
 import * as THREE from "three";
 
 import { MODULE_X } from "../../interior/stationLayout.ts";
@@ -465,7 +466,7 @@ export function armourPlates(tint: string, kit: Kit): Piece {
         plate(x, 2.05, degrees);
       }
     }
-    // The front keeps its bar chart: plates only past its ends.
+    // The front keeps its door frame, wheel and emblem: plates only past their ends.
     for (const x of [-3.05, 3.05]) plate(x, 1.1, 0);
   });
 }
