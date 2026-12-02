@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as THREE from "three";
 
-import { DISH_HEIGHT } from "../src/belt/growth/jobsPieces.ts";
+import { DISH_HEIGHT, DISH_SPOT } from "../src/belt/growth/jobsPieces.ts";
 import { LADDERS } from "../src/belt/growth/ladders.ts";
 import { createPiece, JOBS_ANCHORED, pieceSizeOf } from "../src/belt/growth/pieces.ts";
 import { parkedShuttle } from "../src/belt/growth/sharedPieces.ts";
@@ -23,6 +23,55 @@ test("every Opportunity Office piece is at the upgrade size except the deck-anch
     assert.equal(pieceSizeOf(id, "jobs"), expected, id);
     assert.equal(pieceSizeOf(id, "career"), 1, `${id} is full size for other buildings`);
   }
+});
+
+const WRAPS = new Set(["minedSeams", "outrigger", "twoLevelDeck", "walkwayBridges"]);
+
+test("each built Opportunity Office piece is the upgrade size (built geometry, not just the table)", () => {
+  const { kit } = stubKit();
+  const ground = groundOf("jobs");
+  for (const id of new Set(LADDERS.jobs.flatMap((step) => step.pieces))) {
+    const full = boxOf(createPiece(id, "#ffffff", kit, ground).group);
+    const fitted = boxOf(createPiece(id, "#ffffff", kit, ground, "jobs").group);
+    const ratios = [fitted.x / full.x, fitted.y / full.y, fitted.z / full.z];
+    if (JOBS_ANCHORED.has(id)) {
+      assert.ok(
+        ratios.every((r) => Math.abs(r - 1) < 1e-6),
+        `${id} keeps its size`,
+      );
+    } else if (WRAPS.has(id)) {
+      // These wrap the rock, so their reach is set by the rock; their own model builds them smaller.
+      assert.ok(Math.min(...ratios) < 0.999 && Math.max(...ratios) <= 1, `${id} ${ratios}`);
+    } else {
+      assert.ok(
+        ratios.every((r) => Math.abs(r - SIZE) < 0.02),
+        `${id} is ${SIZE} of full: ${ratios}`,
+      );
+    }
+  }
+});
+
+test("the signal rings rise from just above the grown dish head, on the dish's axis, shrunk once", () => {
+  const { kit } = stubKit();
+  const rings = createPiece("signalRings", "#ffffff", kit, groundOf("jobs"), "jobs").group;
+  rings.updateMatrixWorld(true);
+  const spot = new THREE.Vector3();
+  let lowest = Infinity;
+  rings.traverse((o) => {
+    if (!(o as THREE.Mesh).isMesh) return;
+    o.getWorldPosition(spot);
+    lowest = Math.min(lowest, spot.y - DISH_SPOT.y);
+    assert.ok(Math.hypot(spot.x - DISH_SPOT.x, spot.z - DISH_SPOT.z) < 1e-6, "on the dish axis");
+  });
+  assert.ok(
+    lowest > DISH_HEIGHT[4],
+    `rings start ${lowest}, the tier-10 dish head is ${DISH_HEIGHT[4]}`,
+  );
+  assert.ok(lowest < DISH_HEIGHT[4] + 0.3, `rings start close above the head, not ${lowest}`);
+});
+
+test("the Post Office has no upgrade ladder, so none of its pieces is fitted", () => {
+  assert.equal(pieceSizeOf("litCrater", "mail"), 1);
 });
 
 test("a station module's berthed shuttle is not shrunk", () => {

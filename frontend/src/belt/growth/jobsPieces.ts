@@ -142,7 +142,8 @@ export function signalRings(tint: string, kit: Kit): Piece {
       rings.forEach(({ ring, material }, i) => {
         const k = (t * 0.28 + i / 3) % 1;
         // Rising and widening above the dishes.
-        ring.position.y = DISH_HEIGHT[3] + 0.4 + k * 3.2;
+        // DISH_HEIGHT is already at the upgrade size and the fit shrinks the rings again, so go back to full size here.
+        ring.position.y = DISH_HEIGHT[3] / K + 0.4 + k * 3.2;
         ring.scale.setScalar(0.5 + k * 1.9);
         material.opacity = 0.85 * (1 - k);
       });

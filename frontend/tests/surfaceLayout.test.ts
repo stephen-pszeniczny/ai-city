@@ -123,8 +123,12 @@ test("none is in the robot's desk view cone", () => {
   }
 });
 
-/** Worksite: centre and radius (deck units) covering createWorksite's parts (rig at -0.9, 0.4; scaffold 1.5 by 1.3 at 0.8, -0.3) at scale 0.7 placed at (-1.3, -2.4): the farthest corner is 1.23 from the centre. */
-const WORKSITE = { x: -1.25, z: -2.4, r: 1.25 };
+/**
+ * Worksite: centre and radius (deck units) covering createWorksite's parts (rig at -0.9, 0.4; scaffold 1.5 by 1.3 at 0.8, -0.3) at scale 0.7.
+ * Placed as asteroids.ts places it: the bearing of (-1.3, -2.4), 0.27 inside the deck's edge; the farthest corner is 1.23 from the centre.
+ */
+const WORKSITE_AT = new THREE.Vector2(-1.3, -2.4).setLength(DECK_R - 0.27);
+const WORKSITE = { x: WORKSITE_AT.x, z: WORKSITE_AT.y, r: 1.25 };
 
 /** The landmark's horizontal footprint: triangles of its parts that reach down near the ground. */
 type Tri = { t: THREE.Triangle; lo: number; hi: number };

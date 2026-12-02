@@ -106,15 +106,21 @@ const JOBS_FIT: Partial<Record<PieceId, Fit>> = {
   moonlet: { pivot: ORIGIN },
   moonletRelay: { pivot: ORIGIN },
 };
-/** The jobs pieces that keep their full size because the deck edge fixes them (and why). */
-export const JOBS_ANCHORED: ReadonlySet<PieceId> = new Set<PieceId>([
-  "deckEdgeLights",
-  "deckRing2",
-]);
+/** Each building's fit table, by building id. A building not listed here is drawn as its models are. */
+const FITS: Record<string, Partial<Record<PieceId, Fit>>> = { jobs: JOBS_FIT };
+/** The pieces of a building that keep their full size because the deck edge fixes them. */
+const anchoredOf = (building: string): ReadonlySet<PieceId> =>
+  new Set(
+    Object.entries(FITS[building] ?? {})
+      .filter(([, fit]) => fit?.anchored)
+      .map(([id]) => id as PieceId),
+  );
+export const JOBS_ANCHORED: ReadonlySet<PieceId> = anchoredOf("jobs");
+const ANCHORED: Record<string, ReadonlySet<PieceId>> = { jobs: JOBS_ANCHORED };
 
-/** The size a building's piece is drawn at: jobs upgrades at the upgrade size, but not the deck-anchored. */
+/** The size a building's piece is drawn at: upgrades at the upgrade size for a building with a fit table, but not the deck-anchored. */
 export function pieceSizeOf(id: PieceId, building?: string): number {
-  return building === "jobs" && !JOBS_ANCHORED.has(id) ? LOOK.growth.pieceSize : 1;
+  return building && building in FITS && !ANCHORED[building]?.has(id) ? LOOK.growth.pieceSize : 1;
 }
 
 export function createPiece(
@@ -129,7 +135,7 @@ export function createPiece(
   const size = pieceSizeOf(id, building);
   const piece = model(tint, kit, ground, size);
   piece.group.name = id;
-  const fit = building === "jobs" ? JOBS_FIT[id] : undefined;
+  const fit = building ? FITS[building]?.[id] : undefined;
   if (fit) {
     const inner = new THREE.Group();
     inner.name = `${id}Fit`;
