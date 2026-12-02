@@ -8,15 +8,7 @@
   font-display: swap;
 }
 
-/* Display face: the same family, kept as its own rule so it can be swapped later. */
-@font-face {
-  font-family: "Satoshi";
-  src: url("/fonts/Satoshi-Variable.woff2") format("woff2");
-  font-weight: 300 900;
-  font-style: normal;
-  font-display: swap;
-}
-
+/* A future display face needs its own family name, not a second "Satoshi" rule. */
 :root {
   --font-ui: "Satoshi", system-ui, sans-serif;
   --font-display: "Satoshi", system-ui, sans-serif;

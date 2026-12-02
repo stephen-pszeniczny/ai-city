@@ -38,3 +38,10 @@ test("styles.css sets tabular numbers and balanced headings", () => {
   assert.match(styles, /text-wrap:\s*balance/);
   assert.match(styles, /var\(--font-ui\)/);
 });
+
+test("home-screen stylesheets use the font variable, not -apple-system", () => {
+  for (const f of ["belt/belt.css", "notifications/notifications.css", "career/web/web.css"]) {
+    const css = readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
+    assert.ok(!css.includes("-apple-system"), `${f} still names -apple-system`);
+  }
+});

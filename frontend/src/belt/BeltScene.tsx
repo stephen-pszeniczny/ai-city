@@ -53,11 +53,11 @@ const MODULE_SPOTS: Record<StationModule, THREE.Vector3> = {
   planner: new THREE.Vector3(MODULE_X.planner, 0, 0),
   finance: new THREE.Vector3(MODULE_X.finance, 0, 0),
 };
-/** Development only (npm run dev): /?growthPreview=<0 to 10> shows the upgrades. Read
- * once, as moving between buildings drops it from the address. */
 const frameMeter = createFrameMeter();
 if (import.meta.env.DEV) window.__aicityPerf = () => frameMeter.stats();
 
+/** Development only (npm run dev): /?growthPreview=<0 to 10> shows the upgrades. Read
+ * once, as moving between buildings drops it from the address. */
 const GROWTH_PREVIEW = import.meta.env.DEV ? previewTier(window.location.search) : null;
 
 export function BeltScene({

@@ -7,7 +7,6 @@
   --glass-edge: rgba(255, 255, 255, 0.14);
   --glass-solid: rgba(22, 24, 34, 0.94); /* when the browser can't blur */
   --accent-text: #8aa4ff; /* royal blue lightened so small text stays readable on black */
-  --warn: #ffb340;
   --warn-fill: rgba(255, 179, 64, 0.12);
   --hairline: rgba(255, 255, 255, 0.1);
 }

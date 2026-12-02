@@ -22,7 +22,7 @@
   inset: 0;
   z-index: 1000;
   background: #03050a;
-  font-family: -apple-system, system-ui, "SF Pro Text", "Helvetica Neue", sans-serif;
+  font-family: var(--font-ui);
 }
 
 .web__expand {
