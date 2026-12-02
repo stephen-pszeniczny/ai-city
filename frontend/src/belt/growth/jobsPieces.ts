@@ -32,9 +32,11 @@ export const LANDMARK_SPOT = polar(137, 2.5);
 /**
  * Where Opportunity Office's radar dish stands, at every stage: on a platform of its
  * own, well out past the deck and a little below it, to the back left of the building
- * view. That keeps the turning dish clear of the robot, desk and screen.
+ * view. That keeps the turning dish clear of the robot, desk and screen. The radius keeps
+ * the platforms just outside the lower deck, which follows the rock's width.
  */
-export const DISH_SPOT = polar(82, 9.1, -0.9);
+export const DISH_RADIUS = 9.5;
+export const DISH_SPOT = polar(82, DISH_RADIUS, -0.9);
 /** The grown radar dish's head height over its platform at each landmark stage. */
 export const DISH_HEIGHT = { 2: 1.9, 3: 2.2, 4: 2.55 } as const;
 export const RING2_OUTER = 4.3;

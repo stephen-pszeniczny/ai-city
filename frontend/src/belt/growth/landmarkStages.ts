@@ -4,7 +4,7 @@
 import * as THREE from "three";
 
 import type { Kit } from "../materials.ts";
-import { DISH_HEIGHT, DISH_SPOT, LANDMARK_SPOT } from "./jobsPieces.ts";
+import { DISH_HEIGHT, DISH_RADIUS, DISH_SPOT, LANDMARK_SPOT } from "./jobsPieces.ts";
 import { builder, chaseLamps, palette, polar, type Builder, type Palette } from "./parts.ts";
 
 /** Where a dish boom's two chords start, out from the middle and down: inside the rock. */
@@ -132,8 +132,8 @@ type Footing = { at: THREE.Vector3; root: number };
 const MAIN_DISH: Footing = { at: DISH_SPOT, root: 68 };
 /** The side dishes at stages 3 and 4: one back to the right, one far round to the left. */
 const SIDE_DISHES: Footing[] = [
-  { at: polar(138, 9.1, DISH_SPOT.y), root: 150 },
-  { at: polar(60, 9.1, DISH_SPOT.y), root: 52 },
+  { at: polar(138, DISH_RADIUS, DISH_SPOT.y), root: 150 },
+  { at: polar(60, DISH_RADIUS, DISH_SPOT.y), root: 52 },
 ];
 
 function radar(stage: Stage, tint: string, kit: Kit): Model {
