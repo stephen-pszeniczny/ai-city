@@ -4,8 +4,14 @@ import * as THREE from "three";
 
 import { noiseTexture } from "./noise";
 import { pebbleGeometry } from "./rock";
-import { ORBIT_R } from "./orbit";
-import { GLOW_COLOURS, STONE_COLOURS, rockSpecs } from "./rockVariety";
+import { ASTEROIDS, ORBIT_R } from "./orbit";
+import {
+  GLOW_COLOURS,
+  STONE_COLOURS,
+  activeGlowColours,
+  rockPlacement,
+  rockSpecs,
+} from "./rockVariety";
 import { LOOK } from "../look";
 import { qualityPreset } from "../quality";
 
@@ -66,8 +72,13 @@ export function createBelt(
       emissiveIntensity: 1.8,
     });
     mat.onBeforeCompile = (shader) => {
+      const target = "vec3 totalEmissiveRadiance = emissive;";
+      if (!shader.fragmentShader.includes(target)) {
+        console.warn("belt: glow pulse patch target not found in the shader; rocks won't pulse");
+        return;
+      }
       shader.fragmentShader = shader.fragmentShader.replace(
-        "vec3 totalEmissiveRadiance = emissive;",
+        target,
         "vec3 totalEmissiveRadiance = emissive * vColor.rgb;",
       );
     };
@@ -87,21 +98,33 @@ export function createBelt(
     return m;
   };
   const meshes = rockGeos.map((geo, k) => makeMesh(geo, rockMat, shapeCount[k]!));
-  const glowMeshes = glowMats.map((mat, k) => makeMesh(rockGeos[1 % SHAPES]!, mat, glowCount[k]!));
+  // A glow mesh with no rocks never gets an instance colour, so its patched
+  // shader (which reads vColor) could not compile: only build the used ones.
+  const glowByColour = new Map<number, THREE.InstancedMesh>();
+  for (const k of activeGlowColours(glowCount)) {
+    glowByColour.set(k, makeMesh(rockGeos[1 % SHAPES]!, glowMats[k]!, glowCount[k]!));
+  }
+  const glowMeshes = [...glowByColour.values()];
   const palette = STONE_COLOURS.map((h) => new THREE.Color(h));
   const tmpC = new THREE.Color();
   const fill = new Array<number>(SHAPES).fill(0);
   const glowFill = new Array<number>(GLOW_COLOURS.length).fill(0);
-  const rocks: Rock[] = specs.map((sp) => {
+  const spots = rockPlacement(
+    specs,
+    ASTEROIDS.map((x) => x.angleDeg),
+    20261202,
+  );
+  const rocks: Rock[] = specs.map((sp, i) => {
+    const spot = spots[i]!;
     const glowing = sp.glow > 0;
-    const mesh = glowing ? glowMeshes[sp.glowColour]! : meshes[sp.shape]!;
+    const mesh = glowing ? glowByColour.get(sp.glowColour)! : meshes[sp.shape]!;
     const slot = glowing ? glowFill[sp.glowColour]!++ : fill[sp.shape]!++;
     if (glowing) tmpC.setScalar(sp.glow);
     else tmpC.copy(palette[sp.colour]!).multiplyScalar(0.8 + Math.random() * 0.45);
     mesh.setColorAt(slot, tmpC); // also makes the colour buffer exist before the first draw
-    const g = Math.random() + Math.random() + Math.random() - 1.5; // denser in the middle
+    const g = spot.spread;
     return {
-      a: Math.random() * Math.PI * 2,
+      a: spot.angle,
       r: ORBIT_R + g * 5,
       y: (Math.random() - 0.5) * 1.6 * (1 - Math.abs(g) / 1.5),
       s: sp.size * LOOK.belt.sizeSpread,

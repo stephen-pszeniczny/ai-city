@@ -6,13 +6,12 @@ import * as THREE from "three";
 import { LOOK } from "../look";
 import { qualityPreset } from "../quality";
 import { context2d, fbm, makeCanvas, smooth } from "./noise";
-import { skyBodies, type SkyBody } from "./skyLayout";
+import { PLANET_SEED, skyBodies, type SkyBody } from "./skyLayout";
 import { SUN_DIR } from "./skyDirections";
 
 /** Inside the stars (7000 to 9500), so the worlds hide the stars behind them. */
 const SKY_RADIUS = 6500;
 const NIGHT_BOOST = 0.35;
-const SEED = 184;
 
 type Rgb = [number, number, number];
 const mix = (a: Rgb, b: Rgb, t: number): Rgb => [
@@ -247,7 +246,7 @@ export function createPlanets(): Planets {
     planets.push({ pivot, mat, speed: body.kind === "ringed-gas" ? 0.004 : 0.0015 });
   };
 
-  for (const body of skyBodies(SEED)) {
+  for (const body of skyBodies(PLANET_SEED)) {
     if (body.kind === "desert") addPlanet(body, desertTexture(tex(256), tex(128)), 0.45, 0xd9803a);
     else if (body.kind === "ringed-gas")
       addPlanet(body, gasTexture(tex(256), tex(128)), 0.2, 0xf0d9a0);

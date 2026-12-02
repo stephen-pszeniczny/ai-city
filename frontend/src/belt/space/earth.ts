@@ -10,13 +10,15 @@ import {
   cityLight,
   cloudDensity,
   dayColor,
+  hash,
   HIGH_LAND,
+  point,
   SEA,
   SHALLOW_REACH,
   terrain,
   textureWidth,
 } from "./earthSurface";
-import { context2d, fbm, makeCanvas, perlin } from "./noise";
+import { context2d, fbm, lerp, makeCanvas, perlin, smooth } from "./noise";
 import { LOOK } from "../look";
 import { qualityPreset } from "../quality";
 import { SUN_DIR } from "./sky";
@@ -148,6 +150,10 @@ setVersions({
     cloudDensity,
     dayColor,
     textureWidth,
+    hash,
+    point,
+    smooth,
+    lerp,
     String(earthWidth()),
     String([HIGH_LAND, SEA, SHALLOW_REACH]),
   ),

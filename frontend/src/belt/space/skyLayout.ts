@@ -148,7 +148,7 @@ export type NebulaCloud = {
 };
 
 /** The planets' seed (planets.ts): clouds keep clear of the bodies that seed produces. */
-const PLANET_SEED = 184;
+export const PLANET_SEED = 184;
 const MIN_CLOUD_SUN = 26;
 const MIN_CLOUD_BODY = 9;
 const MIN_CLOUD_CLOUD = 16;

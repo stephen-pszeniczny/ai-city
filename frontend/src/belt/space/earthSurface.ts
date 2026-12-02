@@ -22,14 +22,14 @@ export const HIGH_LAND = 0.35;
 const DEG = Math.PI / 180;
 
 type P = { x: number; y: number; z: number; absLat: number };
-function point(lat: number, lon: number): P {
+export function point(lat: number, lon: number): P {
   const la = lat * DEG;
   const lo = lon * DEG;
   const cl = Math.cos(la);
   return { x: cl * Math.cos(lo), y: Math.sin(la), z: cl * Math.sin(lo), absLat: Math.abs(la) };
 }
 
-const hash = (a: number, b: number): number => {
+export const hash = (a: number, b: number): number => {
   const s = Math.sin(a * 12.9898 + b * 78.233) * 43758.5453;
   return s - Math.floor(s);
 };
