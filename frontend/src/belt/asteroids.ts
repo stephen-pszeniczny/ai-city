@@ -4,6 +4,7 @@
 import * as THREE from "three";
 
 import type { BuildingId } from "../api";
+import { createHaze } from "./asteroidHaze";
 import { BUILT } from "./built";
 import { createConstructionSign, createWorksite } from "./construction";
 import { createGrowth, type GrowthHandle } from "./growth/applyGrowth";
@@ -16,6 +17,7 @@ import { LOOK, motionScale } from "./look";
 import { PROJECTOR_LENS, workToDeck } from "../interior/workspace";
 import type { Kit } from "./materials";
 import { ASTEROIDS, orbitPosition, rockGeometry } from "./space";
+import { isWarmTint, rockPalette } from "./space/asteroidSurface";
 import { pebbleGeometry } from "./space/rock";
 import { mulberry32 } from "../interior/robotBrain";
 
@@ -66,9 +68,7 @@ export function createAsteroids(
 
     const rock = new THREE.Mesh(
       keep(rockGeometry(i * 3.7 + 1.3, def.tint)),
-      keep(
-        new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0.04 }),
-      ),
+      keep(rockMaterial(kit, def.tint, i * 1.9)),
     );
     rock.scale.setScalar(ROCK_SCALE);
     rock.add(createBoulders(kit, rock.geometry, i * 5.1 + 2, def.tint));
@@ -81,11 +81,14 @@ export function createAsteroids(
     deck.position.y = DECK_CENTRE_Y;
     const rim = new THREE.Mesh(
       keep(new THREE.TorusGeometry(DECK_R + 0.1, 0.045, 6, 96)),
-      glow(def.tint, 2.2),
+      glow(def.tint, 1.3),
     );
     rim.rotation.x = Math.PI / 2;
     rim.position.y = DECK_Y;
     body.add(rock, deck, rim);
+    // Hangs under the rock (so it never shows in the desk view) and grows with it.
+    const haze = createHaze(kit, def.tint, i * 2.3 + 0.7);
+    body.add(haze.group);
     const winGeo = keep(new THREE.BoxGeometry(0.22, 0.12, 0.04));
     for (let k = 0; k < 10; k++) {
       const a = (k / 10) * Math.PI * 2 + 0.3;
@@ -107,7 +110,7 @@ export function createAsteroids(
     deskMount.position.y = DECK_Y;
     spin.add(deskMount);
 
-    const updates: ((t: number) => void)[] = [];
+    const updates: ((t: number, motion: number) => void)[] = [haze.update];
     let signFace: THREE.Group | null = null;
     const lm = createLandmark(def.id as Parameters<typeof createLandmark>[0], def.tint, kit);
     holder.add(lm.group);
@@ -174,7 +177,7 @@ export function createAsteroids(
         const [x, y, z] = orbitPosition(def.angleDeg, t, speed);
         group.position.set(x, y, z);
         spin.rotation.y = t * spinRate;
-        updates.forEach((u) => u(t));
+        updates.forEach((u) => u(t, motionScale(reducedMotion)));
         if (BUILT.has(def.id)) {
           growth.update(t, { hold, motion: motionScale(reducedMotion) });
           camera.getWorldPosition(camPos);
@@ -198,6 +201,89 @@ export function createAsteroids(
   });
   performance.measure("asteroids", { start: t0 }); // see the browser's Performance panel
   return built;
+}
+
+let warned = false;
+
+/**
+ * The rock's material: vertex colours plus an emissive glow along the mineral
+ * veins (pulsing slowly, stronger at night) and a faint rim light at night so
+ * the rock stays readable in Earth's shadow. Every rock geometry carries a
+ * `vein` attribute (built or restored from storage), so the shader always has it.
+ */
+function rockMaterial(kit: Kit, tint: string, phase: number): THREE.MeshStandardMaterial {
+  const mat = new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 0.95,
+    metalness: 0.04,
+  });
+  const pal = rockPalette(tint);
+  const uniforms = {
+    uTime: kit.rockGlow.time,
+    uNight: kit.rockGlow.night,
+    uPhase: { value: phase },
+    uVeinColor: { value: new THREE.Color(pal.vein) },
+    uRimColor: { value: new THREE.Color(pal.rimLight) },
+    uGlow: LOOK.asteroids.veinGlow,
+    uPulse: LOOK.asteroids.veinPulse,
+    uRim: LOOK.asteroids.rimLight,
+    uFill: LOOK.asteroids.nightFill,
+    uLift: isWarmTint(tint) ? LOOK.asteroids.warmDayLift : 0,
+  };
+  mat.customProgramCacheKey = () => "asteroid-rock-veins";
+  mat.onBeforeCompile = (shader) => {
+    if (
+      !shader.vertexShader.includes("#include <begin_vertex>") ||
+      !shader.fragmentShader.includes("#include <emissivemap_fragment>")
+    ) {
+      if (!warned) {
+        warned = true;
+        console.warn("asteroid rock shader: patch target not found, veins will not glow");
+      }
+      return;
+    }
+    shader.uniforms.uTime = uniforms.uTime;
+    shader.uniforms.uNight = uniforms.uNight;
+    shader.uniforms.uPhase = uniforms.uPhase;
+    shader.uniforms.uVeinColor = uniforms.uVeinColor;
+    shader.uniforms.uRimColor = uniforms.uRimColor;
+    shader.uniforms.uGlow = { value: uniforms.uGlow };
+    shader.uniforms.uPulse = { value: uniforms.uPulse };
+    shader.uniforms.uRim = { value: uniforms.uRim };
+    shader.uniforms.uFill = { value: uniforms.uFill };
+    shader.uniforms.uLift = { value: uniforms.uLift };
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        "#include <common>",
+        "#include <common>\nattribute float vein;\nvarying float vVein;",
+      )
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvVein = vein;");
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        "#include <common>",
+        `#include <common>
+varying float vVein;
+uniform float uTime, uNight, uPhase, uGlow, uPulse, uRim, uFill, uLift;
+uniform vec3 uVeinColor, uRimColor;`,
+      )
+      .replace(
+        "#include <emissivemap_fragment>",
+        `#include <emissivemap_fragment>
+{
+  float pulse = 1.0 - uPulse * 0.35 * (0.5 + 0.5 * sin(uTime * 0.9 + uPhase));
+  float vein = smoothstep(0.35, 0.95, vVein);
+  totalEmissiveRadiance += uVeinColor * vein * pulse * uGlow * (0.35 + 0.5 * uNight);
+  // Night fill: the rock's own colour, so the top reads in Earth's shadow (the sky light there is almost black).
+  totalEmissiveRadiance += diffuseColor.rgb * uNight * 0.18 * uFill;
+  // Warm rocks by day: lift the shaded side so orange stays orange.
+  totalEmissiveRadiance += diffuseColor.rgb * uLift * (1.0 - uNight);
+  // Rim: a faint edge light that grows toward the silhouette as seen by the camera (scaled by night).
+  float edge = pow(1.0 - clamp(dot(normalize(normal), normalize(vViewPosition)), 0.0, 1.0), 1.4);
+  totalEmissiveRadiance += uRimColor * edge * uNight * uRim * 0.08;
+}`,
+      );
+  };
+  return mat;
 }
 
 /** A faint cone of light from the desk projector's lens up to the hologram's base. */
@@ -245,7 +331,7 @@ function createBoulders(
     kit.keep(pebbleGeometry(seed, 1)),
     kit.keep(
       new THREE.MeshStandardMaterial({
-        color: new THREE.Color(0x58524d).lerp(new THREE.Color(tint), 0.18),
+        color: new THREE.Color(rockPalette(tint).base).multiplyScalar(0.8),
         roughness: 0.95,
         metalness: 0.05,
         flatShading: true,

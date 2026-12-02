@@ -102,17 +102,23 @@ export function createKit() {
     blinkers.push({ mesh, halo, period, offset, double });
   };
 
+  // Shared by every asteroid's rock shader: seconds, and 0 day … 1 night.
+  const rockGlow = { time: { value: 0 }, night: { value: 0 } };
+
   return {
     mats,
+    rockGlow,
     glow,
     keep,
     addBlinker,
     /** 0 day … 1 night: the station's windows glow brighter in Earth's shadow. */
     setStationLights(amount: number) {
+      rockGlow.night.value = amount;
       mats.window.emissiveIntensity =
         WINDOW_GLOW * (1 + (LOOK.dayNight.stationLightGlow - 1) * amount);
     },
     updateBlinkers(t: number) {
+      rockGlow.time.value = t;
       for (const b of blinkers) {
         const ph = ((t + b.offset) % b.period) / b.period;
         const on = ph < 0.08 || (b.double && ph > 0.16 && ph < 0.22);

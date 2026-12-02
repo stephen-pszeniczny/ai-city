@@ -32,6 +32,7 @@ export type GeometryArrays = {
   position: Float32Array;
   normal: Float32Array;
   color: Float32Array;
+  vein: Float32Array;
   index: Uint32Array | null;
 };
 
@@ -41,6 +42,10 @@ export function geometryToArrays(geo: THREE.BufferGeometry): GeometryArrays {
     position: f32("position"),
     normal: f32("normal"),
     color: f32("color"),
+    // Geometry without veins (not a rock from rockGeometry) stores zeros.
+    vein: geo.hasAttribute("vein")
+      ? f32("vein")
+      : new Float32Array(geo.getAttribute("position").count),
     index: geo.index ? new Uint32Array(geo.index.array as ArrayLike<number>) : null,
   };
 }
@@ -50,6 +55,7 @@ export function arraysToGeometry(a: GeometryArrays): THREE.BufferGeometry {
   geo.setAttribute("position", new THREE.BufferAttribute(a.position, 3));
   geo.setAttribute("normal", new THREE.BufferAttribute(a.normal, 3));
   geo.setAttribute("color", new THREE.BufferAttribute(a.color, 3));
+  geo.setAttribute("vein", new THREE.BufferAttribute(a.vein, 1));
   if (a.index) geo.setIndex(new THREE.BufferAttribute(a.index, 1));
   geo.computeBoundingSphere();
   return geo;
