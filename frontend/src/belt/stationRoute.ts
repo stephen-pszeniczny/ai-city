@@ -637,9 +637,8 @@ function upTo(end: THREE.Vector3, points: THREE.Vector3[]): THREE.Vector3[] {
 
 /**
  * Out from the hatch, off to one side of its axis, so the camera crosses the
- * plane of the station's big outer ring (radius 6.6, round the hub in the x = 0
- * plane) inside the ring's hole, not through its tube, and reaches the hatch
- * axis only at the dock. The side is the one the camera starts on (or, straight
+ * plane of the station's big outer ring (RING in stationLayout.ts) inside the
+ * ring's hole, not through its tube, and reaches the hatch axis only at the dock. The side is the one the camera starts on (or, straight
  * in front or behind, the side away from the room).
  */
 const outsideHatch = (p: THREE.Vector3, room: StationRoom) => {

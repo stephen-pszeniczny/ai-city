@@ -23,6 +23,7 @@ import {
   HATCH_DOCK,
   HUB,
   MODULE_X,
+  ringTubeDistance,
   ROOM_SIZE,
   VAULT_DOOR,
   VAULT_GREETING as G,
@@ -274,8 +275,7 @@ test("a route can start mid-hallway", () => {
 });
 
 test("routes never pass through the station's outer ring", () => {
-  // The ring (station.ts): a torus of radius 6.6, tube 0.62, in the x = 0 plane round the hub.
-  const RING = { radius: 6.6, tube: 0.62 };
+  // The ring (station.ts): RING, tilted about y off the x = 0 plane round the hub.
   const behind: Pose = {
     position: new THREE.Vector3(0, 5, -40),
     target: new THREE.Vector3(0, 0, 0),
@@ -288,9 +288,7 @@ test("routes never pass through the station's outer ring", () => {
   for (const [name, r] of routes) {
     for (const t of times(r)) {
       const p = r.sample(t).position;
-      const fromAxis = Math.hypot(p.y, p.z);
-      const toTube = Math.hypot(p.x, fromAxis - RING.radius);
-      assert.ok(toTube > RING.tube + 0.3, `${name}: through the ring at ${t.toFixed(2)}`);
+      assert.ok(ringTubeDistance(p) > 0.3, `${name}: through the ring at ${t.toFixed(2)}`);
     }
   }
 });
@@ -476,14 +474,12 @@ test("after the dock the camera bends toward its room and keeps to the hub and h
 });
 
 test("backing out from the dock never flies through the ring or the hull", () => {
-  const RING = { radius: 6.6, tube: 0.62 };
   const atDock: Pose = { position: DOCK.clone(), target: HATCH_CENTRE.clone() };
   for (const room of ["planner", "finance"] as const) {
     const r = routeOut(room, atDock, BELT);
     for (const t of times(r)) {
       const p = r.sample(t).position;
-      const toTube = Math.hypot(p.x, Math.hypot(p.y, p.z) - RING.radius);
-      assert.ok(toTube > RING.tube + 0.3, `${room}: through the ring at ${t.toFixed(2)}`);
+      assert.ok(ringTubeDistance(p) > 0.3, `${room}: through the ring at ${t.toFixed(2)}`);
       assert.ok(HULL.distanceToPoint(p) > 0.5, `${room}: into the hull at ${t.toFixed(2)}`);
     }
   }

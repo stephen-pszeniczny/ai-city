@@ -29,6 +29,15 @@ export const LOOK = {
     /** Moving bars, gauges and waveforms on the wall panels. */
     wallPanelMotion: 1.0,
     blinkingLights: 1.0,
+    /** The station's outside. */
+    exterior: {
+      /** Glow of the holographic light strips, hub lines and halos (0 = off, 1 = full). */
+      holoGlow: 1,
+      /** Thin glowing strips with slow travelling highlights along the ring and hallways. */
+      lightStrips: true,
+      /** Brightness of the antennas' blinking tips (0 = off, 1 = full). */
+      antennaBlink: 1,
+    },
   },
 
   warmUp: {
