@@ -13,7 +13,7 @@
 ## Owner decisions
 
 - Vault direction: **B, an armoured vault** (decided 2026-12-02). It must read as an armoured vault, not a black capsule: thick riveted plates with gold edging, heavy reinforcing ribs, a deep door frame with large hinge blocks, a ring of massive locking bolts around a big wheel, status lights.
-- Vault logo: chosen from the three designs in `.superpowers/brainstorm/*/content/vault-armoured-logo.html` (local only): **1** hex badge with a V and a glowing coin; **2** shield with a glowing keyhole; **3** ring with rising bars and an orbiting satellite. `VAULT_LOGO = ____` is written here before Task 5 starts; nothing else depends on it.
+- Vault logo: chosen from the three designs in `.superpowers/brainstorm/*/content/vault-armoured-logo.html` (local only): **1** hex badge with a V and a glowing coin; **2** shield with a glowing keyhole; **3** ring with rising bars and an orbiting satellite. **Chosen by the owner on 2026-12-02: `VAULT_LOGO = 3`** (ring with rising bars and an orbiting satellite): a dark disc with a thin gold ring (dashed inner ring), three rising gold bars and a small glowing satellite on a tilted orbit ellipse. Nothing else depends on it.
 - Flights (owner, 2026-12-02): stop the camera from jogging around the ring (come in on a smooth angle with nothing to avoid); open the door earlier and pause only for the final half of its opening; speed the stretch from the pause to the hallway up slightly.
 - Nebulas: more distinct, slightly more colour, not overdone.
 
