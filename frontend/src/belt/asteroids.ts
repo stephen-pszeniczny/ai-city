@@ -12,6 +12,7 @@ import { DECK_CENTRE_Y, DECK_R, DECK_Y, ROCK_SCALE } from "./growth/deck";
 import { rockGround } from "./growth/ground";
 import { createHoloBanner, makeHologram } from "./hologram";
 import { createLandmark } from "./landmarks";
+import { createSurfaceFeatures } from "./surfaceFeatures";
 import { detailFor } from "./lod";
 import { LOOK, motionScale } from "./look";
 import { PROJECTOR_LENS, workToDeck } from "../interior/workspace";
@@ -110,7 +111,16 @@ export function createAsteroids(
     deskMount.position.y = DECK_Y;
     spin.add(deskMount);
 
-    const updates: ((t: number, motion: number) => void)[] = [haze.update];
+    // Surface features and the landing pad, standing on the rock (deck coordinates).
+    const features = createSurfaceFeatures(
+      def.id,
+      kit,
+      rockGround(rock.geometry, ROCK_SCALE, DECK_Y),
+    );
+    features.group.position.y = DECK_Y;
+    body.add(features.group);
+
+    const updates: ((t: number, motion: number) => void)[] = [haze.update, features.update];
     let signFace: THREE.Group | null = null;
     const lm = createLandmark(def.id as Parameters<typeof createLandmark>[0], def.tint, kit);
     holder.add(lm.group);
