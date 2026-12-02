@@ -38,6 +38,13 @@ export const LOOK = {
       /** Brightness of the antennas' blinking tips (0 = off, 1 = full). */
       antennaBlink: 1,
     },
+    /** The hub's inside (between the hatch and the two hallways). */
+    hub: {
+      /** Speed of the navigation column's turning star map and orbit rings (0 = held still). */
+      holoMotion: 1,
+      /** Recessed glowing strips along the hub's walls (false = none). */
+      lightStrips: true,
+    },
   },
 
   warmUp: {
