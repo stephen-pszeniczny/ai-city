@@ -132,6 +132,19 @@ test("hatch lead plus hold covers the opening", () => {
   assert.ok(d.openLeadSeconds + d.holdSeconds >= d.openSeconds);
 });
 
+test("the door is about half open when the camera stops and fully open when it moves on", () => {
+  const d = LOOK.flights.hatchDoor;
+  assert.equal(d.openLeadSeconds, 0.7);
+  assert.equal(d.holdSeconds, 0.7);
+  assert.equal(d.openLeadSeconds + d.holdSeconds, d.openSeconds);
+  const r = routeIn("planner", BELT, { stopAtDoor: false });
+  const hatch = r.stops.find((s) => s.kind === "hatch")!;
+  applyDoor(doorPlan(r, 1000, { direction: "in" }));
+  const atStop = hatchDoor.amount(1000 + hatch.at * 1000);
+  assert.ok(atStop >= 0.4 && atStop <= 0.6, `door ${atStop.toFixed(2)} open at the stop`);
+  assert.equal(hatchDoor.amount(1000 + (hatch.at + hatch.hold) * 1000), 1);
+});
+
 test("doorPlan: the door starts opening a lead before the stop, never before the flight", () => {
   const r = routeIn("planner", BELT, { stopAtDoor: false });
   const hatch = r.stops[0]!;

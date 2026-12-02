@@ -3,6 +3,7 @@
 import * as THREE from "three";
 
 import { LOOK } from "./look";
+import { qualityPreset } from "./quality";
 import { context2d, makeCanvas, noiseTexture, softGlow } from "./space/noise";
 
 type Blinker = {
@@ -44,8 +45,8 @@ export function createKit() {
     steel: std({ color: 0x9aa3b2, roughness: 0.35, metalness: 0.9 }),
     solar: std({
       map: solarTex,
-      roughness: 0.22,
-      metalness: 0.65,
+      roughness: 0.28,
+      metalness: 0.7,
       emissive: 0x0a1a55,
       emissiveIntensity: 0.3,
     }),
@@ -67,23 +68,28 @@ export function createKit() {
 
   const blinkers: Blinker[] = [];
   const blinkGeo = keep(new THREE.SphereGeometry(1, 12, 8));
-  /** A navigation light that flashes (optionally twice) every `period` seconds. */
+  /**
+   * A navigation light that flashes (optionally twice) every `period` seconds.
+   * `strength` scales its brightness (antenna tips use LOOK.station.exterior.antennaBlink);
+   * at 0 no light is added.
+   */
   const addBlinker = (
     parent: THREE.Object3D,
     pos: THREE.Vector3,
     hex: THREE.ColorRepresentation,
     period: number,
     offset: number,
-    { double = false, size = 0.18 } = {},
+    { double = false, size = 0.18, strength = 1 } = {},
   ) => {
-    const mesh = new THREE.Mesh(blinkGeo, glow(hex, 6));
+    if (strength <= 0) return;
+    const mesh = new THREE.Mesh(blinkGeo, glow(hex, 6 * strength));
     mesh.scale.setScalar(size);
     mesh.position.copy(pos);
     const halo = new THREE.Sprite(
       keep(
         new THREE.SpriteMaterial({
           map: softGlow(),
-          color: new THREE.Color(hex).multiplyScalar(3),
+          color: new THREE.Color(hex).multiplyScalar(3 * strength),
           blending: THREE.AdditiveBlending,
           transparent: true,
           depthWrite: false,
@@ -160,21 +166,45 @@ function hullPanelTexture(): THREE.CanvasTexture {
   return t;
 }
 
-/** Blue solar cells in a light frame. */
+/**
+ * Solar array: deep blue cells in a fine grid, grouped into sub-panels by light
+ * frame bars, with a soft diagonal sheen. Smaller on Balanced.
+ */
 function solarTexture(): THREE.CanvasTexture {
-  const c = makeCanvas(256, 512);
+  const k = qualityPreset(LOOK.quality.level).particleScale < 1 ? 1 : 2;
+  const [w, h] = [192 * k, 576 * k];
+  const c = makeCanvas(w, h);
   const g = context2d(c);
-  g.fillStyle = "#c7ccd6";
-  g.fillRect(0, 0, 256, 512);
-  for (let x = 0; x < 8; x++) {
-    for (let y = 0; y < 16; y++) {
-      const v = 30 + Math.random() * 18;
-      g.fillStyle = `rgb(${v * 0.5},${v * 0.9},${v * 2.6 + 30})`;
-      g.fillRect(x * 32 + 2, y * 32 + 2, 28, 28);
-      g.fillStyle = "rgba(160,190,255,0.12)";
-      g.fillRect(x * 32 + 2, y * 32 + 2, 28, 10);
+  g.fillStyle = "#b9c0cc"; // the frame
+  g.fillRect(0, 0, w, h);
+  const cols = 12;
+  const rows = 36;
+  const cw = w / cols;
+  const ch = h / rows;
+  const bar = 2 * k; // frame bar between sub-panels (every 6 rows and 4 columns)
+  for (let x = 0; x < cols; x++) {
+    for (let y = 0; y < rows; y++) {
+      const v = 22 + Math.random() * 10;
+      const x0 = x * cw + (x % 4 === 0 ? bar : 0.5 * k);
+      const y0 = y * ch + (y % 6 === 0 ? bar : 0.5 * k);
+      const x1 = (x + 1) * cw - (x % 4 === 3 ? bar : 0.5 * k);
+      const y1 = (y + 1) * ch - (y % 6 === 5 ? bar : 0.5 * k);
+      g.fillStyle = `rgb(${v * 0.45},${v * 0.8},${v * 2.6 + 26})`;
+      g.fillRect(x0, y0, x1 - x0, y1 - y0);
+      // Two thin silver bus lines across each cell.
+      g.fillStyle = "rgba(170,190,230,0.22)";
+      g.fillRect(x0, y0 + (y1 - y0) * 0.33, x1 - x0, k * 0.5);
+      g.fillRect(x0, y0 + (y1 - y0) * 0.66, x1 - x0, k * 0.5);
     }
   }
+  // A faint sheen across the whole array.
+  const sheen = g.createLinearGradient(0, 0, w, h);
+  sheen.addColorStop(0, "rgba(140,170,255,0)");
+  sheen.addColorStop(0.45, "rgba(140,170,255,0.10)");
+  sheen.addColorStop(0.55, "rgba(190,210,255,0.16)");
+  sheen.addColorStop(1, "rgba(140,170,255,0)");
+  g.fillStyle = sheen;
+  g.fillRect(0, 0, w, h);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 8;

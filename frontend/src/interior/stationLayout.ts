@@ -62,10 +62,31 @@ export const HALL_SEAT = new THREE.Vector3(HALL.endX - 1.0, FLOOR_Y, HALL.z - 0.
 export const HATCH = { z: HUB.radius, centreY: FLOOR_Y + 1.2 } as const;
 
 /**
+ * The station's big outer ring (outside model, belt/station.ts): a torus of this
+ * radius and tube round the hub, its plane turned `tilt` radians about y from the
+ * x = 0 plane. The hatch axis (+z) then meets the ring's plane only at the hub's
+ * centre: the tube's centre circle comes no nearer the axis than radius × sin(tilt)
+ * (about 2.8), so the camera can fly straight in along the axis.
+ */
+export const RING = { radius: 6.6, tube: 0.62, tilt: 0.44 } as const;
+
+/** The ring's own axis (the normal of its plane), in station coordinates. */
+export const RING_AXIS = new THREE.Vector3(Math.cos(RING.tilt), 0, -Math.sin(RING.tilt));
+
+/** Distance from a point (station coordinates) to the ring tube's centre circle. */
+export function ringCentreDistance(p: THREE.Vector3): number {
+  const along = p.dot(RING_AXIS);
+  const across = Math.sqrt(Math.max(0, p.lengthSq() - along * along));
+  return Math.hypot(across - RING.radius, along);
+}
+
+/** Distance from a point to the ring tube's surface (negative inside the tube). */
+export const ringTubeDistance = (p: THREE.Vector3): number => ringCentreDistance(p) - RING.tube;
+
+/**
  * Where the camera stops outside the hatch while its door opens: on the hatch's
  * axis (x = 0), at the camera's inside height plus a little, and inside the
- * station's outer ring (inner edge 5.98 from the hub), so the axis can be reached
- * by crossing the ring's plane through its hole.
+ * station's outer ring (RING, the tube's inner edge about 6 from the hub).
  */
 export const HATCH_DOCK = { x: 0, y: HATCH.centreY + 0.5, z: 5.2 } as const;
 

@@ -29,6 +29,31 @@ export const LOOK = {
     /** Moving bars, gauges and waveforms on the wall panels. */
     wallPanelMotion: 1.0,
     blinkingLights: 1.0,
+    /** The station's outside. */
+    exterior: {
+      /** Glow of the holographic light strips, hub lines and halos (0 = off, 1 = full). */
+      holoGlow: 1,
+      /** Thin glowing strips with slow travelling highlights along the ring and hallways. */
+      lightStrips: true,
+      /** Brightness of the antennas' blinking tips (0 = off, 1 = full). */
+      antennaBlink: 1,
+    },
+    /** The Vault's armoured outside. */
+    vault: {
+      /** Glow of the emblem, wheel gleam, status lights and hologram (0 = all off, 1 = full). */
+      glow: 1,
+      /** Speed of the wheel's slow turn (0 = held still). */
+      wheelSpin: 1,
+      /** Speed of the hovering bar chart and tilting ring (0 = held still). */
+      hologramMotion: 1,
+    },
+    /** The hub's inside (between the hatch and the two hallways). */
+    hub: {
+      /** Speed of the navigation column's turning star map and orbit rings (0 = held still). */
+      holoMotion: 1,
+      /** Recessed glowing strips along the hub's walls (false = none). */
+      lightStrips: true,
+    },
   },
 
   warmUp: {
@@ -43,7 +68,7 @@ export const LOOK = {
      * within the smoothness limits below; a view far from the hatch side gets a
      * little more (and any flight gets what it needs to stay within them).
      */
-    toStationSeconds: 9.6,
+    toStationSeconds: 8.5,
     /** Mission Control or the Vault → belt (no stop: the hatch door is already open). */
     fromStationSeconds: 9.2,
     /** Mission Control ↔ the Vault, through the hallways and hub (long enough for the limits below). */
@@ -52,14 +77,14 @@ export const LOOK = {
     lookAhead: 3.5,
     /** The hatch door on the way in: the camera waits at the dock while it opens. */
     hatchDoor: {
-      /** Seconds the camera holds still at the dock. */
-      holdSeconds: 1.2,
+      /** Seconds the camera holds still at the dock: the final half of the door's opening. */
+      holdSeconds: 0.7,
       /** Seconds the door takes to slide open. */
       openSeconds: 1.4,
       /** Seconds before the hold starts that the door starts opening, so the camera
-       * arrives with it already part open. lead + hold must be at least openSeconds,
+       * arrives with it about half open. lead + hold must be at least openSeconds,
        * so the door is fully open before the camera moves on. */
-      openLeadSeconds: 0.6,
+      openLeadSeconds: 0.7,
       /** Seconds the door takes to slide shut after a flight out passes it. */
       closeSeconds: 1.0,
       /** How open (0 to 1) the door must be before the inside shows through it. */
@@ -70,6 +95,12 @@ export const LOOK = {
       /** How far out from the hatch (along its axis) that close near plane starts. */
       nearPlaneFrom: 4.5,
     },
+    /**
+     * Inside the hull (after the hatch hold going in) a flight may use the limits
+     * below times this, so the stretch from the dock to the hallway is a little
+     * quicker (owner's choice). Outside the hull the limits hold as they are.
+     */
+    insideBoost: 1.15,
     /** Smoothness limits every station flight stays under (routes are planned to them; tests check them). */
     limits: {
       /** Hardest push or brake, units per second squared: stops the camera lurching. */

@@ -1,7 +1,7 @@
 // Flies the camera between the levels, slowly and deliberately:
 //   belt → Mission Control / Vault: a wide arc that lines up with the hatch, a
-//     short stop at the dock while the hatch door slides open (it starts a moment
-//     before), then in through the hatch, bending down the hallway to the robot
+//     short stop at the dock while the hatch door slides open (it starts 0.7 s
+//     before the stop, is half open on arrival, and the stop holds 0.7 s), then in through the hatch, bending down the hallway to the robot
 //     (stopping at the vault door the first time, while the robot opens it). Back
 //     mirrors it: out through the hatch, the door shutting behind, and away.
 //   Mission Control ↔ Vault: through the hallways and the hub, without leaving.

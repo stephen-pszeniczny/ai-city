@@ -66,6 +66,8 @@ const MOUNTS = [
  */
 function isHull(unit: string, mesh: THREE.Mesh): boolean {
   const module = unit.split(".")[0] as Module;
+  // The Vault's armour plates are its hull's surface: the dome's feet sink a hair into them.
+  if (unit === "finance.goldDome" && mesh.name === "vault-plate") return true;
   if (mesh.parent?.name !== `module-${module}`) return false;
   const size = new THREE.Box3().setFromObject(mesh).getSize(new THREE.Vector3());
   // Round about the module's axis: the body, its caps, rings and bands.

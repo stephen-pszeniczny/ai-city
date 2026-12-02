@@ -21,7 +21,7 @@ import { Shuttle } from "../notifications/Shuttle";
 import { BUILT } from "./built";
 import { flightState } from "./flightState";
 import { hatchDoor } from "./hatchDoor";
-import { createDoorwayView, DOOR } from "./hatchDoorMesh";
+import { createDoorwayView, DOOR, hatchRingFade } from "./hatchDoorMesh";
 import { createInteriorGrowth, createModuleGrowth } from "./growth/applyGrowth";
 import { sceneTier } from "./growth/tiers";
 import { previewTier } from "./growth/preview";
@@ -45,7 +45,7 @@ import { createSpace, type Space } from "./space";
 import { createStation, type StationModule } from "./station";
 import type { DayNight } from "./useDayNight";
 import { useXp } from "./useXp";
-import { MODULE_X } from "../interior/stationLayout";
+import { HATCH, MODULE_X } from "../interior/stationLayout";
 
 /** Pointer movement (px) below which a press counts as a click, not a drag. */
 const CLICK_SLOP = 5;
@@ -308,6 +308,14 @@ export function BeltScene({
       // The hatch door slides as the camera rig scheduled it (hatchDoor.ts).
       const doorOpen = hatchDoor.amount(performance.now());
       world.station.door.update(doorOpen);
+      // The glow ring fades out before the camera reaches its plane (and back in on the way out).
+      const ringFade = hatchRingFade(
+        cam.position.z,
+        Math.hypot(cam.position.x, cam.position.y - HATCH.centreY),
+      );
+      const ring = world.station.hatchRing;
+      (ring.material as THREE.MeshBasicMaterial).opacity = ringFade;
+      ring.visible = ringFade > 0;
       const showsThrough = doorOpen > LOOK.flights.hatchDoor.viewFrom;
       // Inside the station's box (hatch, hub, hallways, rooms): show the inside.
       const c = cam.position;

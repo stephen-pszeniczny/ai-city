@@ -1,5 +1,7 @@
-// Every station flight stays inside the smoothness limits in LOOK.flights.limits,
-// and its only still moments are the stops it declares. Run: npm test.
+// Every station flight stays inside the smoothness limits in LOOK.flights.limits;
+// flights in get them times LOOK.flights.insideBoost after the hatch hold (flights
+// out and room to room plan at 1x, so the plain limits hold for all of them);
+// its only still moments are the stops it declares. Run: npm test.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as THREE from "three";
@@ -18,6 +20,11 @@ const STARTS: [string, Pose][] = [
   ["home", view(0, 22, 78)],
   ["behind", view(0, 5, -40)],
   ["beside", view(60, 10, 0)],
+  // 24 units out, 35 degrees up, straight behind the station.
+  [
+    "close behind, high",
+    view(0, 24 * Math.sin((35 * Math.PI) / 180), -24 * Math.cos((35 * Math.PI) / 180)),
+  ],
 ];
 
 const routes = (): [string, Route][] => {
@@ -44,17 +51,42 @@ const routes = (): [string, Route][] => {
   return out;
 };
 
-test("every station flight stays within the smoothness limits", () => {
+/**
+ * The stretch of a route where the boosted limits apply: only flights IN, after the
+ * hatch hold. Flights out and room to room plan at 1x (inside: false), so they get
+ * no window and the plain limits hold for their whole length.
+ */
+function boostedWindow(r: Route): { from: number; to: number } | null {
+  const hatch = r.stops.find((s) => s.kind === "hatch");
+  return hatch ? { from: hatch.at + hatch.hold, to: r.duration } : null;
+}
+
+test("every flight stays within the plain limits, except flights in, which get the boost after the hatch hold", () => {
   const L = LOOK.flights.limits;
+  const boost = LOOK.flights.insideBoost;
+  assert.equal(boost, 1.15);
+  const f = (x: number) => x.toFixed(2);
   for (const [name, r] of routes()) {
-    const m = pathMetrics((t) => r.sample(t), r.duration);
-    const f = (x: number) => x.toFixed(2);
-    assert.ok(m.maxSpeedChange <= L.maxSpeedChange, `${name}: speed change ${f(m.maxSpeedChange)}`);
-    assert.ok(m.maxTurnRate <= L.maxTurnRate, `${name}: turn rate ${f(m.maxTurnRate)}`);
-    assert.ok(
-      m.maxTurnRateChange <= L.maxTurnRateChange,
-      `${name}: turn rate change ${f(m.maxTurnRateChange)}`,
-    );
+    const boosted = boostedWindow(r);
+    const parts: [string, { from: number; to: number }, number][] = boosted
+      ? [
+          ["inside", boosted, boost],
+          ["outside", { from: 0, to: boosted.from }, 1],
+        ]
+      : [["whole flight", { from: 0, to: r.duration }, 1]];
+    for (const [where, window, k] of parts) {
+      const m = pathMetrics((t) => r.sample(t), r.duration, 60, window);
+      const what = `${name}, ${where}`;
+      assert.ok(
+        m.maxSpeedChange <= k * L.maxSpeedChange,
+        `${what}: speed change ${f(m.maxSpeedChange)}`,
+      );
+      assert.ok(m.maxTurnRate <= k * L.maxTurnRate, `${what}: turn rate ${f(m.maxTurnRate)}`);
+      assert.ok(
+        m.maxTurnRateChange <= k * L.maxTurnRateChange,
+        `${what}: turn rate change ${f(m.maxTurnRateChange)}`,
+      );
+    }
   }
 });
 
