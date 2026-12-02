@@ -1,6 +1,7 @@
 // Level 1, the belt: space, the station and the seven asteroid buildings.
 // Clicking a building calls onOpen(id). Each frame it also moves the glass
 // labels (plain page elements, see Labels.tsx) to follow their buildings.
+import { cullingOff } from "./warmUpCull";
 import { useQuery } from "@tanstack/react-query";
 import { createPortal, useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
 
@@ -212,13 +213,8 @@ export function BeltScene({
         return; // a warm-up only: the first flight still works without it
       }
       if (cancelled || interior.current?.visible) return;
-      const culled: THREE.Object3D[] = [];
-      inside.traverse((obj) => {
-        if (obj.frustumCulled) {
-          obj.frustumCulled = false;
-          culled.push(obj);
-        }
-      });
+      // The whole scene (space, planets, clouds, both station models), not just the inside.
+      const restoreCulling = cullingOff(scene);
       const target = new THREE.WebGLRenderTarget(1, 1);
       const before = gl.getRenderTarget();
       asInside(true);
@@ -226,7 +222,7 @@ export function BeltScene({
       gl.render(scene, camera);
       gl.setRenderTarget(before);
       asInside(false);
-      for (const obj of culled) obj.frustumCulled = true;
+      restoreCulling();
       target.dispose();
     }, LOOK.warmUp.interiorAfterMs);
     return () => {
