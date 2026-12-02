@@ -3,9 +3,9 @@ import * as THREE from "three";
 
 import { LOOK } from "../look";
 import { context2d, fbm, makeCanvas, softGlow } from "./noise";
+import { SUN_DIR } from "./skyDirections";
 
-/** Direction of the sun (also used for lighting and Earth's day side). */
-export const SUN_DIR = new THREE.Vector3(-0.36, 0.16, -0.92).normalize();
+export { SUN_DIR };
 
 export type Sky = {
   /** Stars, Milky Way and nebulae: turns slowly as the station spins. */

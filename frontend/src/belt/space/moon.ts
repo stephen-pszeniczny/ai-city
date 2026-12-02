@@ -6,9 +6,10 @@ import * as THREE from "three";
 import { LOOK } from "../look";
 import { softGlow } from "./noise";
 import { moonSurface } from "./moonSurface";
+import { MOON_DIR } from "./skyDirections";
 
 /** Direction of the moon from the station (scene units, normalised). */
-export const MOON_DIR = new THREE.Vector3(0.22, -0.01, -0.975).normalize();
+export { MOON_DIR };
 const DISTANCE = 5200;
 const RADIUS = 70; // about 1.5° across: a little bigger than the real moon, so it reads
 

@@ -13,6 +13,7 @@ import { LOOK } from "../look";
 import { createBelt } from "./belt";
 import { createEarth, EARTH_POS, type Earth } from "./earth";
 import { createMoon } from "./moon";
+import { createPlanets } from "./planets";
 import { ORBIT_SPEED, ORBIT_SPEED_REDUCED } from "./orbit";
 import { DAY_LIGHTING, lightingAt } from "./lighting";
 import { createShootingStars } from "./shootingStars";
@@ -87,6 +88,8 @@ export function createSpace(
 
   const sky = createSky(renderer.getPixelRatio());
   const belt = createBelt();
+  const planets = createPlanets();
+  sky.far.add(planets.group);
   root.add(sky.far, sky.sun, belt.group);
   const meteors = createShootingStars(root, { reducedMotion });
   const moon = createMoon();
@@ -110,6 +113,7 @@ export function createSpace(
     earthshine.intensity = light.earthshineIntensity;
     earth?.setSunDir(sunDir);
     sky.setNight(a);
+    planets.setNight(a);
     moon.setVisible(a);
     const env = a < 0.5 ? envTarget.texture : envNight.texture;
     if (scene.environment !== env) scene.environment = env;
@@ -137,6 +141,7 @@ export function createSpace(
         apply(amount);
       }
       sky.update(t);
+      planets.update(t);
       meteors.update(t, camera);
       sky.far.rotation.y = t * skyTurn; // the station turning
       belt.update(t, orbitSpeed);
@@ -165,6 +170,7 @@ export function createSpace(
       if (scene.environment === envTarget.texture || scene.environment === envNight.texture)
         scene.environment = null;
       sky.dispose();
+      planets.dispose();
       belt.dispose();
       meteors.dispose();
       earth?.dispose();

@@ -125,6 +125,17 @@ export const LOOK = {
 
   earth: { cityLights: 1.0, cloudSpeed: 1.0 },
 
+  space: {
+    /** Small distant planets and a second galaxy in the far sky. */
+    planets: {
+      enabled: true,
+      /** Brightness of the planets and the galaxy (1 = as designed, 0 = invisible). */
+      brightness: 1,
+      /** How open the gas giant's ring looks, radians from edge-on. */
+      ringTilt: 0.35,
+    },
+  },
+
   dayNight: {
     /** Seconds the sunset/sunrise fade takes when it switches while you watch. */
     fadeSeconds: 20,

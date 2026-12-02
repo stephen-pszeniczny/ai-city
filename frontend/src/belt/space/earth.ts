@@ -9,11 +9,11 @@ import * as THREE from "three";
 import { context2d, fbm, lerp, makeCanvas, perlin, smooth } from "./noise";
 import { LOOK } from "../look";
 import { SUN_DIR } from "./sky";
+import { EARTH_POS } from "./skyDirections";
 import { fingerprint, rememberEarthMaps, setVersions, storedEarthMaps } from "./stored";
 
 export const EARTH_R = 1091;
-/** Where Earth sits, far below the station (scene units). */
-export const EARTH_POS = new THREE.Vector3(248, -1466, -450);
+export { EARTH_POS };
 
 type EarthTextures = {
   day: THREE.Texture;
