@@ -20,6 +20,8 @@ import { getBuildings, getMode, listTasks, type BuildingId } from "../api";
 import { Shuttle } from "../notifications/Shuttle";
 import { BUILT } from "./built";
 import { flightState } from "./flightState";
+import { hatchDoor } from "./hatchDoor";
+import { createDoorwayView, DOOR } from "./hatchDoorMesh";
 import { createInteriorGrowth, createModuleGrowth } from "./growth/applyGrowth";
 import { sceneTier } from "./growth/tiers";
 import { previewTier } from "./growth/preview";
@@ -97,6 +99,8 @@ export function BeltScene({
         finance: createModuleGrowth("finance", station, kit),
       },
       rooms: { planner: room("planner"), finance: room("finance") },
+      /** Lets the inside draw only through the open hatch door, while the camera is outside. */
+      doorway: createDoorwayView(),
     };
   }, [reducedMotion]);
   useEffect(
@@ -186,12 +190,14 @@ export function BeltScene({
   // hidden target with nothing culled, so nothing is left to do at the hatch.
   useEffect(() => {
     let cancelled = false;
-    // Same lights and objects as "inside the station" (the frame loop puts the
-    // real state back before the next frame is drawn).
+    // Same lights as "inside the station", with the outside shown too (as while
+    // the inside shows through the open hatch door), so both are prepared. The
+    // real state is put back just before the next frame is drawn.
     const asInside = (on: boolean) => {
       const inside = interior.current;
       if (!inside) return false;
-      world.station.group.visible = !on;
+      world.station.group.visible = true;
+      world.station.door.doorway.visible = on;
       inside.visible = on;
       return true;
     };
@@ -285,6 +291,56 @@ export function BeltScene({
     () => ({ hold: false, motion: motionScale(reducedMotion) }),
     [reducedMotion],
   );
+  /** The camera's usual near plane (it's brought closer while lining up with the hatch). */
+  const baseNear = useRef(camera.near);
+  // Which model of the station shows (outside, inside, or the inside through the open
+  // hatch door), decided just before each draw, once the camera rig has moved the
+  // camera this frame: right at the hatch a frame's lag would show a gap.
+  useEffect(() => {
+    const before = scene.onBeforeRender;
+    scene.onBeforeRender = function (...args) {
+      before.apply(this, args);
+      // A Scene is passed (renderer, scene, camera, render target): only the screen counts.
+      const [, , cam, target] = args as unknown as [unknown, unknown, THREE.Camera, unknown];
+      if (!target) showStation(cam as THREE.PerspectiveCamera);
+    };
+    const showStation = (cam: THREE.PerspectiveCamera) => {
+      // The hatch door slides as the camera rig scheduled it (hatchDoor.ts).
+      const doorOpen = hatchDoor.amount(performance.now());
+      world.station.door.update(doorOpen);
+      const showsThrough = doorOpen > LOOK.flights.hatchDoor.viewFrom;
+      // Inside the station's box (hatch, hub, hallways, rooms): show the inside.
+      const c = cam.position;
+      const inBox = Math.abs(c.x) < 12.9 && c.y > -1.3 && c.y < 2.2 && Math.abs(c.z) < 2.55;
+      // Lining up with the open hatch: a close near plane, so it doesn't cut through the
+      // door's rim or the doorway mask (the inside would vanish) before the camera is in.
+      const onAxis = showsThrough && c.z > 0 && Math.hypot(c.x, c.y) < DOOR.radius;
+      const near =
+        onAxis && c.z < LOOK.flights.hatchDoor.nearPlaneFrom
+          ? LOOK.flights.hatchDoor.nearPlane
+          : baseNear.current;
+      if (cam.near !== near) {
+        cam.near = near;
+        cam.updateProjectionMatrix();
+      }
+      // In the hatch's mouth the doorway fills the whole view: show the inside from
+      // here in, just before the near plane would cut the doorway mask.
+      const inDoorway = onAxis && c.z < DOOR.maskZ + near + 0.02;
+      const inStation = inBox || inDoorway;
+      // Outside with the door open: the inside shows through the doorway only.
+      const throughDoor = showsThrough && !inStation;
+      world.station.group.visible = !inStation;
+      world.station.door.doorway.visible = throughDoor;
+      if (interior.current) {
+        interior.current.visible = inStation || throughDoor;
+        world.doorway.set(interior.current, throughDoor);
+      }
+    };
+    return () => {
+      scene.onBeforeRender = before;
+      if (interior.current) world.doorway.set(interior.current, false);
+    };
+  }, [scene, world]);
   useFrame((state, delta) => {
     if (import.meta.env.DEV) frameMeter.push(delta * 1000);
     const t = state.clock.elapsedTime;
@@ -308,11 +364,6 @@ export function BeltScene({
       world.rooms[id].update(t, timing);
     }
     levelUpScene.afterUpdates(state, delta);
-    // Inside the station's box (hatch, hub, hallways, rooms): show the inside.
-    const c = state.camera.position;
-    const inStation = Math.abs(c.x) < 12.9 && c.y > -1.3 && c.y < 2.2 && Math.abs(c.z) < 2.55;
-    world.station.group.visible = !inStation;
-    if (interior.current) interior.current.visible = inStation;
     // Labels follow their buildings; hidden when behind the camera or far off screen.
     const { width, height } = state.size;
     for (const { id, obj, local } of anchors) {

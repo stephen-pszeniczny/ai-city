@@ -58,6 +58,13 @@ export const LOOK = {
       openSeconds: 1.4,
       /** Seconds the door takes to slide shut after a flight out passes it. */
       closeSeconds: 1.0,
+      /** How open (0 to 1) the door must be before the inside shows through it. */
+      viewFrom: 0.05,
+      /** The camera's near plane while it lines up with the open hatch: close, so it
+       * doesn't cut through the door's rim (or the view inside) before the camera is in. */
+      nearPlane: 0.05,
+      /** How far out from the hatch (along its axis) that close near plane starts. */
+      nearPlaneFrom: 4.5,
     },
     /** Smoothness limits every station flight stays under (routes are planned to them; tests check them). */
     limits: {
