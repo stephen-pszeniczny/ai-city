@@ -132,3 +132,111 @@ export function skyBodies(seed: number): SkyBody[] {
   }
   return placed;
 }
+
+export type NebulaCloud = {
+  dir: THREE.Vector3;
+  /** Apparent width in radians of the cloud's long side. */
+  size: number;
+  /** Hue in degrees, 0 to 360. */
+  hue: number;
+  /** 0.35 to 0.6: more colour than a plain wash, never garish. */
+  saturation: number;
+  /** Aspect ratio: 1 is round, higher is a longer, thinner cloud. */
+  elongation: number;
+  /** Sprite layers stacked to build the cloud's depth. */
+  layers: number;
+};
+
+/** The planets' seed (planets.ts): clouds keep clear of the bodies that seed produces. */
+const PLANET_SEED = 184;
+const MIN_CLOUD_SUN = 26;
+const MIN_CLOUD_BODY = 9;
+const MIN_CLOUD_CLOUD = 16;
+
+/** Blue, violet, magenta, coral and teal: a rich, space-like palette, 55 degrees or more apart. */
+const NEBULA_HUES = [215, 275, 330, 25, 160];
+
+/** Peak additive alpha of one cloud (its layers stacked at their brightest). */
+export const nebulaPeakAlpha = (c: Pick<NebulaCloud, "layers">): number => 0.25 + 0.06 * c.layers;
+/** The most all clouds together may add, so stars and planets are never washed out. */
+export const NEBULA_ALPHA_CAP = 3.4;
+
+/**
+ * Four to six nebula clouds. Hues are spread round the colour wheel, and sizes and shapes
+ * are spread so each cloud looks different. Pure: the same seed gives the same clouds.
+ */
+export function nebulaClouds(seed: number): NebulaCloud[] {
+  const rng = mulberry32(seed);
+  const count = 4 + Math.floor(rng() * 2);
+  const shuffled = (n: number): number[] => {
+    const a = Array.from({ length: n }, (_, i) => i);
+    for (let i = n - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1));
+      [a[i], a[j]] = [a[j]!, a[i]!];
+    }
+    return a;
+  };
+  const hueOrder = shuffled(NEBULA_HUES.length);
+  const sizeOrder = shuffled(count);
+  const shapeOrder = shuffled(count);
+  const bodies = skyBodies(PLANET_SEED);
+
+  const placed: THREE.Vector3[] = [];
+  const ok = (d: THREE.Vector3, gap: number): boolean =>
+    d.angleTo(SUN_DIR) > rad(MIN_CLOUD_SUN) &&
+    bodies.every((b) => b.dir.angleTo(d) >= rad(MIN_CLOUD_BODY)) &&
+    placed.every((p) => p.angleTo(d) > rad(gap));
+
+  const clouds: NebulaCloud[] = [];
+  for (let k = 0; k < count; k++) {
+    let dir: THREE.Vector3 | null = null;
+    // The first two try the home view's sky (so they are seen without orbiting), then the
+    // whole sky above Earth; the last resort is the point farthest from everything placed.
+    for (const homeView of [k < 2, false]) {
+      for (let i = 0; i < TRIES && !dir; i++) {
+        let c: THREE.Vector3;
+        if (homeView) {
+          c = HOME_FORWARD.clone()
+            .addScaledVector(HOME_RIGHT, Math.tan(rad(-30 + rng() * 60)))
+            .addScaledVector(HOME_UP, Math.tan(rad(3 + rng() * 15)))
+            .normalize();
+        } else {
+          const y = -0.25 + rng() * 1.2;
+          const a = rng() * Math.PI * 2;
+          const r = Math.sqrt(Math.max(0, 1 - y * y));
+          c = new THREE.Vector3(r * Math.cos(a), y, r * Math.sin(a));
+        }
+        if (ok(c, MIN_CLOUD_CLOUD)) dir = c;
+      }
+    }
+    if (!dir) {
+      let best = -1;
+      for (let i = 0; i < 1000; i++) {
+        const y = 1 - (2 * (i + 0.5)) / 1000;
+        const r = Math.sqrt(1 - y * y);
+        const c = new THREE.Vector3(r * Math.cos(i * 2.39996), y, r * Math.sin(i * 2.39996));
+        const margin = Math.min(
+          c.angleTo(SUN_DIR) - rad(MIN_CLOUD_SUN),
+          ...bodies.map((o) => o.dir.angleTo(c) - rad(MIN_CLOUD_BODY)),
+          ...placed.map((o) => o.angleTo(c)),
+        );
+        if (margin > best) {
+          best = margin;
+          dir = c;
+        }
+      }
+    }
+    if (!dir) dir = new THREE.Vector3(0, 1, 0);
+    placed.push(dir);
+    clouds.push({
+      dir,
+      // Each size is 1.3 times the one below it, so any two differ by over 25 percent.
+      size: 0.13 * Math.pow(1.3, sizeOrder[k]!) * (0.99 + rng() * 0.02),
+      hue: (NEBULA_HUES[hueOrder[k]!]! + (rng() - 0.5) * 4 + 360) % 360,
+      saturation: 0.4 + rng() * 0.15,
+      elongation: 1 + shapeOrder[k]! * 0.4 + rng() * 0.08,
+      layers: 2 + Math.floor(rng() * 4),
+    });
+  }
+  return clouds;
+}

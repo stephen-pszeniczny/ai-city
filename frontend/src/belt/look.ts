@@ -134,6 +134,15 @@ export const LOOK = {
       /** How open the gas giant's ring looks, radians from edge-on. */
       ringTilt: 0.35,
     },
+    /** The distinct nebula clouds in the far sky. */
+    nebula: {
+      /** Cloud brightness (1 = as designed, 0 = invisible). */
+      brightness: 1,
+      /** How fast the clouds drift (1 = as designed, 0 = still). */
+      drift: 1,
+      /** Colour strength (1 = as designed, 0 = grey). */
+      colour: 1,
+    },
   },
 
   dayNight: {
