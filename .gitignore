@@ -66,6 +66,9 @@ logs/
 # Playwright MCP screenshots and page snapshots (could show app data)
 .playwright-mcp/
 
+# Font files (licence: never commit Fontshare fonts)
+frontend/public/fonts/
+
 # ── Exceptions (must stay last) ─────────────────────────────
 # Test fixtures: generated FAKE statement CSVs only. Never real data.
 !tests/fixtures/**/*.csv

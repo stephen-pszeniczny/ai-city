@@ -8,6 +8,7 @@ import "./startAtBelt"; // must stay first among the app's own imports
 import { router } from "./App";
 import { watchMode } from "./modeWatch";
 import "./ui/tokens.css";
+import "./ui/fonts.css";
 import "./styles.css";
 
 const queryClient = new QueryClient();
