@@ -38,6 +38,15 @@ export const LOOK = {
       /** Brightness of the antennas' blinking tips (0 = off, 1 = full). */
       antennaBlink: 1,
     },
+    /** The Vault's armoured outside. */
+    vault: {
+      /** Glow of the emblem, wheel gleam, status lights and hologram (0 = all off, 1 = full). */
+      glow: 1,
+      /** Speed of the wheel's slow turn (0 = held still). */
+      wheelSpin: 1,
+      /** Speed of the hovering bar chart and tilting ring (0 = held still). */
+      hologramMotion: 1,
+    },
     /** The hub's inside (between the hatch and the two hallways). */
     hub: {
       /** Speed of the navigation column's turning star map and orbit rings (0 = held still). */

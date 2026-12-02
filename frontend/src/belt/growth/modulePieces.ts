@@ -418,7 +418,8 @@ export function goldTrimLights(tint: string, kit: Kit): Piece {
     b.rod(onHull(from, degrees, radius), onHull(to, degrees, radius), 0.055, c.lit);
   for (const degrees of EDGES) {
     // The edge above the front would cross the bar chart, so it stops either side of it.
-    if (degrees !== 22.5) strip(degrees, -3.78, 3.78);
+    // Likewise the lower front edge, where the Vault's door frame stands.
+    if (degrees !== 22.5 && degrees !== 337.5) strip(degrees, -3.78, 3.78);
     else {
       strip(degrees, -3.78, -2.6);
       strip(degrees, 2.3, 3.78);
@@ -429,7 +430,10 @@ export function goldTrimLights(tint: string, kit: Kit): Piece {
   }
   b.into(group);
   const spots = [67.5, 337.5, 157.5].flatMap((degrees) =>
-    Array.from({ length: 12 }, (_, i) => onHull(-3.4 + i * 0.62, degrees, radius + 0.09)),
+    Array.from({ length: 12 }, (_, i) => onHull(-3.4 + i * 0.62, degrees, radius + 0.09)).filter(
+      // The lower front edge's lamps skip the door frame, like its strip.
+      (p) => degrees !== 337.5 || p.x < -2.6 || p.x > 2.3,
+    ),
   );
   return { group, update: chaseLamps(kit, group, spots, 0.085, c.lamp) };
 }
@@ -454,7 +458,11 @@ export function armourPlates(tint: string, kit: Kit): Piece {
       }
     };
     for (const degrees of [45, 135, 180, 225, 315, 270]) {
-      for (const x of [-2.42, 0, 2.42]) plate(x, 2.05, degrees);
+      for (const x of [-2.42, 0, 2.42]) {
+        // The Vault's door frame stands where the middle plates of the front-top and front-bottom faces would be.
+        if (x === 0 && (degrees === 45 || degrees === 315)) continue;
+        plate(x, 2.05, degrees);
+      }
     }
     // The front keeps its bar chart: plates only past its ends.
     for (const x of [-3.05, 3.05]) plate(x, 1.1, 0);

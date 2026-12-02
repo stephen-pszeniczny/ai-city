@@ -2,7 +2,7 @@
 // habitat ring hung on two pylons (antennas above and below), hallways with
 // travelling light strips, solar wings, and the two building modules: Mission
 // Control (white, a soft glass window band, dish) on the left and the Vault
-// (gold foil, glowing bar chart) on the right.
+// (an armoured vault with a glowing emblem) on the right.
 import * as THREE from "three";
 
 import { RING } from "../interior/stationLayout.ts";
@@ -10,6 +10,7 @@ import { createHatchDoor, type HatchDoor } from "./hatchDoorMesh.ts";
 import { LOOK } from "./look.ts";
 import type { Kit } from "./materials";
 import { qualityPreset } from "./quality.ts";
+import { createVaultExterior } from "./vaultExterior.ts";
 
 export type StationModule = "planner" | "finance";
 
@@ -470,34 +471,15 @@ export function createStation(kit: Kit): Station {
     addBlinker(group, new THREE.Vector3(-15.4, 0, 0), 0xff2d2d, 2.2, 0.3);
   }
 
-  // The Vault module: gold foil and a glowing bar chart.
-  const finance = new THREE.Group();
+  // The Vault module: an armoured vault with a glowing emblem (vaultExterior.ts).
+  const vault = createVaultExterior(kit);
+  const finance = vault.group;
   {
-    finance.position.x = 10.5;
-    const body = cylX(2.25, 7.6, mats.gold, 8);
-    body.rotation.x = Math.PI / 8;
-    finance.add(body);
-    for (const s of [-1, 1]) {
-      const r = new THREE.Mesh(new THREE.CylinderGeometry(2.0, 2.3, 0.5, 8), mats.darkMetal);
-      r.rotation.z = Math.PI / 2;
-      r.rotation.x = Math.PI / 8;
-      r.position.x = s * 4;
-      finance.add(r);
-    }
-    [0.5, 0.8, 0.7, 1.15, 1.4, 1.9].forEach((h, i) => {
-      const bar = new THREE.Mesh(new THREE.BoxGeometry(0.42, h, 0.12), glow(0xffc24a, 2.4));
-      bar.position.set(-2.2 + i * 0.75, -0.6 + h / 2, 2.12);
-      finance.add(bar);
+    shadowed(finance);
+    finance.traverse((o) => {
+      if (o.userData.noShadow) o.castShadow = o.receiveShadow = false;
     });
-    for (const s of [-1, 1]) {
-      const rad = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.05, 2.2), mats.radiator);
-      rad.position.set(0, s * 3.3, 0);
-      rad.rotation.x = s * 0.25;
-      const strut = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 1.1, 6), mats.steel);
-      strut.position.set(0, s * 2.7, 0);
-      finance.add(rad, strut);
-    }
-    group.add(tag(shadowed(finance), "finance"));
+    group.add(tag(finance, "finance"));
     addBlinker(group, new THREE.Vector3(15.4, 0, 0), 0x30ff6a, 2.2, 0.3);
   }
 
@@ -547,6 +529,7 @@ export function createStation(kit: Kit): Station {
         h.mat.emissiveIntensity =
           h.base * LOOK.station.exterior.holoGlow * (h.pulse ? h.pulse(t) : 1);
       }
+      vault.update(t);
       wings.forEach((w) => (w.rotation.x = Math.sin(t * 0.05) * 0.25 + 0.2));
     },
   };
