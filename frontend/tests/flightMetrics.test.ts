@@ -80,3 +80,30 @@ test("a duration that is not a whole number of frames reads no false spike at th
   close(yaw.maxTurnRate, 1, 1e-3);
   close(yaw.maxTurnRateChange, 0, 1e-2);
 });
+
+test("a window measures only that stretch: a spike outside it is ignored", () => {
+  // Still for 1 s, then 4 units/s: the jump at t = 1 is the only speed change.
+  const path = (t: number) => pose(t < 1 ? 0 : (t - 1) * 4);
+  const after = pathMetrics(path, 3, 60, { from: 1.5, to: 3 });
+  close(after.maxSpeed, 4, 1e-6);
+  close(after.maxSpeedChange, 0, 1e-6);
+  close(after.stopSeconds, 0, 1e-9);
+  const before = pathMetrics(path, 3, 60, { from: 0, to: 0.9 });
+  close(before.maxSpeed, 0, 1e-9);
+  close(before.stopSeconds, 0.9, 0.02);
+  const across = pathMetrics(path, 3, 60, { from: 0.5, to: 1.5 });
+  close(across.maxSpeedChange, 240, 1);
+});
+
+test("an empty or inverted window returns zeros", () => {
+  const path = (t: number) => pose(t < 1 ? 0 : (t - 1) * 4);
+  for (const w of [
+    { from: 2, to: 2 },
+    { from: 2, to: 1 },
+    { from: 5, to: 6 },
+    { from: Number.NaN, to: 2 },
+  ]) {
+    const m = pathMetrics(path, 3, 60, w);
+    for (const [k, v] of Object.entries(m)) assert.equal(v, 0, `${k} for ${JSON.stringify(w)}`);
+  }
+});

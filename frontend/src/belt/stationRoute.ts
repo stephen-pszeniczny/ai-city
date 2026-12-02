@@ -1,11 +1,13 @@
 // Camera routes through the space station: belt → control room, control room →
 // belt, and Mission Control ↔ the Vault. A flight in from the belt swings round
-// to line up with the hatch, comes to rest at the dock outside it while the door
-// opens, then flies in through the hatch and bends toward its room. A flight out
-// is the same path in reverse, slowing through the dock without stopping. The
-// first visit of a session also stops before the vault door while the robot
-// opens it. Each leg's speed and turning are planned so the flight stays inside
-// LOOK.flights.limits, then stretched to the leg's time. Pure maths, so it's tested.
+// onto the hatch's axis well out, runs straight in to the dock, rests there for
+// the second half of the door's opening, then flies in through the hatch and
+// bends toward its room. A flight out is the same path in reverse, slowing
+// through the dock without stopping. The first visit of a session also stops
+// before the vault door while the robot opens it. Each leg's speed and turning
+// are planned so the flight stays inside LOOK.flights.limits (times
+// LOOK.flights.insideBoost after the hatch hold), then stretched to the leg's
+// time. Pure maths, so it's tested.
 import * as THREE from "three";
 
 import { pathMetrics } from "./flightMetrics.ts";
@@ -74,6 +76,10 @@ const DOCK = v(HATCH_DOCK.x, HATCH_DOCK.y, HATCH_DOCK.z);
 const LINED_UP_AT = 22;
 /** The approach's last straight run in toward the hatch starts this much further out. */
 const RAY_RUN = 8;
+/** The approach's arc keeps at least this far from the hub (flat distance). */
+const ARC_MIN_RADIUS = 17;
+/** A view within this angle (radians) of straight out from the hatch counts as in front. */
+const IN_FRONT = 0.3;
 /** Extra seconds for an approach that has to swing all the way round (half that for 90°). */
 const EXTRA_FOR_FULL_SWING = 0.75;
 /** Share of each smoothness limit the planner aims for; the rest is headroom. */
@@ -201,11 +207,19 @@ type PlanOptions = {
    * STRAIGHT_UNTIL_Z, the camera looks straight along the hatch's axis.
    */
   throughHatch?: boolean;
-  /** Turn from the start view to the end view evenly over the leg (for a short leg that is mostly a turn). */
+  /** Turn from the start view to the end view evenly over the leg (a short leg that is mostly a turn). */
   turnEvenly?: boolean;
   /** Slow to this speed (units per second) when passing this point, without stopping. */
   slowAt?: { point: THREE.Vector3; speed: number };
+  /**
+   * The leg is all inside the hull, after the hatch hold: it may use the limits
+   * times LOOK.flights.insideBoost.
+   */
+  inside?: boolean;
 };
+
+/** How far a leg may go past LOOK.flights.limits: the inside boost, or 1. */
+const limitScale = (opts: PlanOptions) => (opts.inside ? LOOK.flights.insideBoost : 1);
 
 /** Box-average a list of numbers over ±reach (a running sum), the given number of times. */
 function boxAverage(xs: Float64Array, reach: number, passes: number): Float64Array {
@@ -403,7 +417,7 @@ function planRaw(points: THREE.Vector3[], start: Pose, end: Pose, opts: PlanOpti
   if (opts.turnEvenly) {
     // A short leg that is mostly a turn: turn from the start view to the end view
     // evenly over the leg's time (timed by a plain push-then-brake run along it).
-    const aMax = MARGIN * LOOK.flights.limits.maxSpeedChange;
+    const aMax = MARGIN * limitScale(opts) * LOOK.flights.limits.maxSpeedChange;
     const tAt = P.map((_, i) => {
       const s = i * ds;
       return s <= total / 2
@@ -433,9 +447,10 @@ function planRaw(points: THREE.Vector3[], start: Pose, end: Pose, opts: PlanOpti
   // as allowed, a backward pass braking as hard as allowed). With speed v and
   // push a, the camera turns at κ·v and its turn rate changes by κ'·v² + κ·a.
   const L = LOOK.flights.limits;
-  const aMax = MARGIN * L.maxSpeedChange;
-  const wMax = MARGIN * L.maxTurnRate;
-  const alMax = MARGIN * L.maxTurnRateChange;
+  const scale = MARGIN * limitScale(opts);
+  const aMax = scale * L.maxSpeedChange;
+  const wMax = scale * L.maxTurnRate;
+  const alMax = scale * L.maxTurnRateChange;
   const vCap = new Float64Array(N + 1);
   for (let i = 0; i <= N; i++) {
     const k = kappa[i]!;
@@ -511,6 +526,7 @@ function planRaw(points: THREE.Vector3[], start: Pose, end: Pose, opts: PlanOpti
 function planLeg(points: THREE.Vector3[], start: Pose, end: Pose, opts: PlanOptions = {}): Plan {
   const plan = planRaw(points, start, end, opts);
   const L = LOOK.flights.limits;
+  const share = CHECK_SHARE * limitScale(opts);
   const quickest = plan.leg(plan.minSeconds);
   // Stretching time by k divides speed change and turn-rate change by k², turn rate by k.
   let stretch = 1;
@@ -518,9 +534,9 @@ function planLeg(points: THREE.Vector3[], start: Pose, end: Pose, opts: PlanOpti
     const m = pathMetrics((t) => quickest.sample(t), plan.minSeconds, fps);
     stretch = Math.max(
       stretch,
-      Math.sqrt(m.maxSpeedChange / (CHECK_SHARE * L.maxSpeedChange)),
-      m.maxTurnRate / (CHECK_SHARE * L.maxTurnRate),
-      Math.sqrt(m.maxTurnRateChange / (CHECK_SHARE * L.maxTurnRateChange)),
+      Math.sqrt(m.maxSpeedChange / (share * L.maxSpeedChange)),
+      m.maxTurnRate / (share * L.maxTurnRate),
+      Math.sqrt(m.maxTurnRateChange / (share * L.maxTurnRateChange)),
     );
   }
   return { minSeconds: plan.minSeconds * stretch, leg: plan.leg };
@@ -630,49 +646,35 @@ function aheadOf(start: THREE.Vector3, points: THREE.Vector3[]): THREE.Vector3[]
   return points.slice(closestSegment(start, points) + 1);
 }
 
-/** The route points already past a point that's partway along them are dropped (the reverse of fromPartway). */
+/** The route points up to a point partway along them; those past it are dropped (fromPartway reversed). */
 function upTo(end: THREE.Vector3, points: THREE.Vector3[]): THREE.Vector3[] {
   return fromPartway(end, [...points].reverse()).reverse();
 }
 
 /**
- * Out from the hatch, off to one side of its axis, so the camera crosses the
- * plane of the station's big outer ring (RING in stationLayout.ts) inside the
- * ring's hole, not through its tube, and reaches the hatch axis only at the dock. The side is the one the camera starts on (or, straight
- * in front or behind, the side away from the room).
- */
-const outsideHatch = (p: THREE.Vector3, room: StationRoom) => {
-  const off = Math.abs(p.x) > 1 ? Math.sign(p.x) : towards(room);
-  return [v(off * 3.0, EYE + 0.9, 8.6), v(off * 1.6, EYE + 0.55, 6.4)] as const;
-};
-
-/**
  * The approach from a belt view at `p` toward the dock: one wide, gradual arc
- * that lines up with the hatch side while closing in (finished by LINED_UP_AT),
- * so the camera never circles the station once it's there. Ends with the point
- * just outside the ring; the dock comes next. Flying out uses the same points in reverse.
+ * round the station that ends on the hatch's axis (x = 0) RAY_RUN beyond
+ * LINED_UP_AT, then a straight run in along the axis to the dock. The tilted
+ * outer ring (RING) never comes near the axis, so there is nothing to steer
+ * round: no sideways jog, and the camera never circles the station once it's
+ * close. A view already close and in front just heads in. Flying out uses the
+ * same points in reverse. The dock itself comes next.
  */
-function approachFrom(p: THREE.Vector3, room: StationRoom): THREE.Vector3[] {
-  const [far, near] = outsideHatch(p, room);
+function approachFrom(p: THREE.Vector3): THREE.Vector3[] {
   if (p.distanceTo(DOCK) < AT_DOCK) return [];
   const r0 = Math.hypot(p.x, p.z);
-  if (r0 <= LINED_UP_AT)
-    return [far, near].filter((q) => p.distanceTo(DOCK) > q.distanceTo(DOCK) + 0.5);
   const yaw0 = Math.atan2(p.x, p.z); // 0 = straight out from the hatch
-  // The arc ends on the line from the hatch out through `far`, and the last
-  // stretch in runs along it, so the hatch holds a steady bearing there and the
-  // camera's turn never reverses.
-  const ray = far.clone().sub(HATCH_POINT).setY(0).normalize();
-  /** The point on that line `r` from the station's centre (flat). */
-  const onRay = (r: number, y: number) => {
-    const b = ray.z * HATCH.z;
-    const d = -b + Math.sqrt(b * b - HATCH.z * HATCH.z + r * r);
-    return v(ray.x * d, y, HATCH.z + ray.z * d);
-  };
-  const arcEnd = Math.min(r0, LINED_UP_AT + RAY_RUN);
-  const end = onRay(arcEnd, EYE + 4); // stays above the asteroid ring until close
-  let turn = Math.atan2(end.x, end.z) - yaw0;
+  // Close and already in front: straight in.
+  if (r0 <= ARC_MIN_RADIUS && Math.abs(yaw0) < IN_FRONT) return [];
+  /** On the hatch's axis, `z` out, at height `y`. */
+  const onAxis = (z: number, y: number) => v(0, y, z);
+  // The arc keeps at least ARC_MIN_RADIUS from the hub, so a close view behind
+  // swings round the station rather than past it.
+  const arcEnd = Math.min(Math.max(r0, ARC_MIN_RADIUS), LINED_UP_AT + RAY_RUN);
+  const end = onAxis(arcEnd, EYE + 4); // stays above the asteroid ring until close
+  let turn = -yaw0; // round to the axis (yaw 0), the short way; straight behind goes by the Vault
   turn = Math.atan2(Math.sin(turn), Math.cos(turn));
+  if (Math.abs(Math.abs(turn) - Math.PI) < 1e-6) turn = -Math.PI;
   const steps = Math.max(1, Math.ceil(Math.abs(turn) / 0.45)); // a point every ~25°
   const arc: THREE.Vector3[] = [];
   for (let i = 1; i < steps; i++) {
@@ -682,8 +684,12 @@ function approachFrom(p: THREE.Vector3, room: StationRoom): THREE.Vector3[] {
     const y = THREE.MathUtils.lerp(p.y, end.y, f);
     arc.push(v(Math.sin(yaw) * r, y, Math.cos(yaw) * r));
   }
-  const run = arcEnd > LINED_UP_AT + 1 ? [onRay(LINED_UP_AT, EYE + 3)] : [];
-  return [...arc, end, ...run, far, near];
+  // The straight run in: points on the axis, easing down to the dock's height.
+  const run = [0.75, 0.45]
+    .map((f) => DOCK.z + (arcEnd - DOCK.z) * f)
+    .filter((z) => z < arcEnd - 1)
+    .map((z) => onAxis(z, THREE.MathUtils.lerp(DOCK.y, end.y, (z - DOCK.z) / (arcEnd - DOCK.z))));
+  return [...arc, end, ...run];
 }
 
 /**
@@ -691,7 +697,13 @@ function approachFrom(p: THREE.Vector3, room: StationRoom): THREE.Vector3[] {
  * spot inside the station): one leg into the room, or, the first Vault visit,
  * a leg to the vault door and the glide in after it opens.
  */
-function legsToRoom(room: StationRoom, start: THREE.Vector3[], startPose: Pose, door: boolean) {
+function legsToRoom(
+  room: StationRoom,
+  start: THREE.Vector3[],
+  startPose: Pose,
+  door: boolean,
+  inside: boolean,
+) {
   const path = hatchToRoom(room);
   const end = roomPose(room);
   if (!door) {
@@ -699,6 +711,7 @@ function legsToRoom(room: StationRoom, start: THREE.Vector3[], startPose: Pose, 
     const plan = planLeg(pts, startPose, end, {
       endBlendFrom: path.toRoom[0]!,
       throughHatch: true,
+      inside,
     });
     return { plan, glide: null };
   }
@@ -709,6 +722,7 @@ function legsToRoom(room: StationRoom, start: THREE.Vector3[], startPose: Pose, 
   const plan = planLeg([...start, path.stop], startPose, atDoor, {
     throughHatch: true,
     endBlendFrom: path.toHallway.at(-1)!,
+    inside,
   });
   // After the door opens, glide in with the robot, arriving as it sits down.
   const glide = flown(
@@ -752,7 +766,7 @@ function legsFromDock(room: StationRoom, door: boolean) {
   const key = `${room}:${door ? "vault door" : "straight in"}`;
   let legs = fromDockPlans.get(key);
   if (!legs) {
-    legs = legsToRoom(room, [DOCK.clone(), ...hatchToRoom(room).toHallway], dockPose(), door);
+    legs = legsToRoom(room, [DOCK.clone(), ...hatchToRoom(room).toHallway], dockPose(), door, true);
     fromDockPlans.set(key, legs);
   }
   return legs;
@@ -804,7 +818,7 @@ export function routeIn(room: StationRoom, from: Pose, opts: { stopAtDoor: boole
     const lead = inside(from.position) ? [] : [DOCK.clone()];
     if (door) {
       const rest = aheadOf(from.position, [...lead, ...path.toHallway, path.stop]).slice(0, -1);
-      const { plan, glide } = legsToRoom(room, [from.position.clone(), ...rest], from, true);
+      const { plan, glide } = legsToRoom(room, [from.position.clone(), ...rest], from, true, true);
       return route([flown(plan, seconds), glide!], [VAULT_HOLD]);
     }
     const rest = aheadOf(from.position, [...lead, ...path.toHallway, ...path.toRoom]).slice(0, -1);
@@ -812,11 +826,12 @@ export function routeIn(room: StationRoom, from: Pose, opts: { stopAtDoor: boole
     const plan = planLeg(pts, from, roomPose(room), {
       endBlendFrom: path.toRoom[0]!,
       throughHatch: true,
+      inside: true,
     });
     return route([flown(plan, seconds)], []);
   }
   const approach = planLeg(
-    [from.position.clone(), ...approachFrom(from.position, room), DOCK.clone()],
+    [from.position.clone(), ...approachFrom(from.position), DOCK.clone()],
     from,
     dockPose(),
     { faceHatchUntil: DOCK },
@@ -837,7 +852,7 @@ export function routeIn(room: StationRoom, from: Pose, opts: { stopAtDoor: boole
  */
 export function routeOut(room: StationRoom, from: Pose, to: Pose): Route {
   const seconds = withSwing(LOOK.flights.fromStationSeconds, to.position);
-  const approach = inside(to.position) ? [] : approachFrom(to.position, room);
+  const approach = inside(to.position) ? [] : approachFrom(to.position);
   if (!inside(from.position)) {
     // Still outside (Back pressed before the hatch): retrace the approach out to the belt view.
     const way = [to.position.clone(), ...approach, DOCK.clone()];
@@ -879,7 +894,7 @@ export function routeBetween(
   const hub = [v(a * 0.9, EYE + 0.1, 0.35), v(0, EYE + 0.15, 0.55), v(-a * 0.9, EYE + 0.1, 0.35)];
   const inHall = hatchToRoom(toRoom).toHallway.at(-1)!;
   const first = fromPartway(from.position, [roomPose(fromRoom).position, ...out, ...hub, inHall]);
-  const { plan, glide } = legsToRoom(toRoom, [from.position.clone(), ...first], from, door);
+  const { plan, glide } = legsToRoom(toRoom, [from.position.clone(), ...first], from, door, false);
   const leg = flown(plan, LOOK.flights.roomToRoomSeconds);
   return glide ? route([leg, glide], [VAULT_HOLD]) : route([leg], []);
 }

@@ -31,13 +31,25 @@ const zeros = (duration: number): PathMetrics => ({
 
 const finite = (v: THREE.Vector3) => Number.isFinite(v.x + v.y + v.z);
 
-/** Samples `sample(t)` at `fps` per second over `duration` seconds. Non-finite samples are skipped. */
-export function pathMetrics(sample: (t: number) => Pose, duration: number, fps = 60): PathMetrics {
+/**
+ * Samples `sample(t)` at `fps` per second over `duration` seconds, or only over
+ * the `window` of route time from `from` to `to` (clipped to the route; an empty
+ * or inverted window gives zeros). Non-finite samples are skipped.
+ */
+export function pathMetrics(
+  sample: (t: number) => Pose,
+  duration: number,
+  fps = 60,
+  window?: { from: number; to: number },
+): PathMetrics {
   if (!Number.isFinite(duration) || duration <= 0) return zeros(0);
   if (!Number.isFinite(fps) || fps <= 0) return zeros(duration);
-  const out = zeros(duration);
-  const steps = Math.round(duration * fps);
-  let prevT = 0;
+  const from = window ? Math.max(0, window.from) : 0;
+  const to = window ? Math.min(duration, window.to) : duration;
+  if (!(to > from)) return zeros(0); // also catches NaN
+  const out = zeros(to - from);
+  const steps = Math.round((to - from) * fps);
+  let prevT = from;
   let prevPos: THREE.Vector3 | null = null;
   let prevDir: THREE.Vector3 | null = null;
   // Each rate is measured over one step and belongs to that step's middle, so a
@@ -46,7 +58,7 @@ export function pathMetrics(sample: (t: number) => Pose, duration: number, fps =
   let prevTurn: { value: number; dt: number } | null = null;
   for (let i = 0; i <= steps; i++) {
     // The last step can be shorter than a frame when the duration isn't a whole number of frames.
-    const t = Math.min(i / fps, duration);
+    const t = Math.min(from + i / fps, to);
     const dt = t - prevT;
     if (i > 0 && dt <= 1e-9) continue;
     const p = sample(t);

@@ -276,21 +276,94 @@ test("a route can start mid-hallway", () => {
 
 test("routes never pass through the station's outer ring", () => {
   // The ring (station.ts): RING, tilted about y off the x = 0 plane round the hub.
-  const behind: Pose = {
-    position: new THREE.Vector3(0, 5, -40),
+  // Clearance is the tube's radius plus 0.6 (ringTubeDistance already takes off the radius).
+  const view = (x: number, y: number, z: number): Pose => ({
+    position: new THREE.Vector3(x, y, z),
     target: new THREE.Vector3(0, 0, 0),
-  };
-  const routes: [string, Route][] = [
-    ...allRoutes(),
-    ["in from behind", routeIn("planner", behind, { stopAtDoor: false })],
-    ["out to behind", routeOut("finance", roomPose("finance"), behind)],
+  });
+  const up = (35 * Math.PI) / 180;
+  const views: [string, Pose][] = [
+    ["home", BELT],
+    ["behind", view(0, 5, -40)],
+    ["beside", view(60, 10, 0)],
+    // 24 units out, 35 degrees up, straight behind (it grazed the tilted ring on the old approach).
+    ["close behind, high", view(0, 24 * Math.sin(up), -24 * Math.cos(up))],
   ];
+  const routes: [string, Route][] = [...allRoutes()];
+  for (const [name, start] of views)
+    for (const room of ["planner", "finance"] as const) {
+      routes.push([`in ${room} from ${name}`, routeIn(room, start, { stopAtDoor: false })]);
+      routes.push([`out ${room} to ${name}`, routeOut(room, roomPose(room), start)]);
+    }
   for (const [name, r] of routes) {
     for (const t of times(r)) {
       const p = r.sample(t).position;
-      assert.ok(ringTubeDistance(p) > 0.3, `${name}: through the ring at ${t.toFixed(2)}`);
+      assert.ok(
+        ringTubeDistance(p) > 0.6,
+        `${name}: ${ringTubeDistance(p).toFixed(2)} from the ring at ${t.toFixed(2)}`,
+      );
     }
   }
+});
+
+test("no jog round the ring: once within 25 units, the approach runs smoothly to the dock", () => {
+  const view = (x: number, y: number, z: number): Pose => ({
+    position: new THREE.Vector3(x, y, z),
+    target: new THREE.Vector3(0, 0, 0),
+  });
+  const views: [string, Pose][] = [
+    ["home", BELT],
+    ["behind", view(0, 5, -40)],
+    ["beside", view(60, 10, 0)],
+  ];
+  /**
+   * Sideways offset (flat, signed) of each camera position from the straight line
+   * between where it first comes within 25 units of the hub and the dock, over
+   * the given stretch of route times (in the order flown toward the dock).
+   */
+  const offsets = (r: Route, ts: number[]) => {
+    const at = (t: number) => r.sample(t).position;
+    const startT = ts.find((t) => at(t).length() <= 25);
+    assert.ok(startT !== undefined, "comes within 25 units");
+    const a = at(startT!);
+    const dir = new THREE.Vector3(DOCK.x - a.x, 0, DOCK.z - a.z).normalize();
+    return ts
+      .filter((t) => ts.indexOf(t) >= ts.indexOf(startT!))
+      .map((t) => {
+        const d = at(t).sub(a);
+        return dir.x * d.z - dir.z * d.x;
+      });
+  };
+  const check = (name: string, lat: number[]) => {
+    let flips = 0;
+    let sign = 0;
+    for (const x of lat) {
+      assert.ok(Math.abs(x) <= 0.6, `${name}: ${x.toFixed(2)} sideways off the line to the dock`);
+      if (Math.abs(x) < 0.02) continue; // on the line
+      if (sign !== 0 && Math.sign(x) !== sign) flips++;
+      sign = Math.sign(x);
+    }
+    assert.ok(flips <= 1, `${name}: swings from side to side (${flips} changes)`);
+  };
+  for (const [name, start] of views)
+    for (const room of ["planner", "finance"] as const) {
+      const into = routeIn(room, start, { stopAtDoor: false });
+      const hatch = into.stops[0]!;
+      check(
+        `in ${room} from ${name}`,
+        offsets(
+          into,
+          times(into).filter((t) => t <= hatch.at),
+        ),
+      );
+      // Out mirrors it: flown backward from the belt view to the dock.
+      const out = routeOut(room, roomPose(room), start);
+      const pass = out.dockPass!;
+      const back = times(out)
+        .filter((t) => t >= pass)
+        .reverse();
+      check(`out ${room} to ${name}`, offsets(out, back));
+    }
 });
 
 test("leaving or switching rooms while still outside never flies through the hull", () => {
