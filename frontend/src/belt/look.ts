@@ -53,9 +53,13 @@ export const LOOK = {
     /** The hatch door on the way in: the camera waits at the dock while it opens. */
     hatchDoor: {
       /** Seconds the camera holds still at the dock. */
-      holdSeconds: 1.8,
-      /** Seconds the door takes to slide open (starts as the hold starts). */
+      holdSeconds: 1.2,
+      /** Seconds the door takes to slide open. */
       openSeconds: 1.4,
+      /** Seconds before the hold starts that the door starts opening, so the camera
+       * arrives with it already part open. lead + hold must be at least openSeconds,
+       * so the door is fully open before the camera moves on. */
+      openLeadSeconds: 0.6,
       /** Seconds the door takes to slide shut after a flight out passes it. */
       closeSeconds: 1.0,
       /** How open (0 to 1) the door must be before the inside shows through it. */

@@ -97,8 +97,17 @@ export function doorPlan(route: Route, startMs: number, ctx: DoorContext): DoorC
   }
   const hatch = route.stops.filter((s) => s.kind === "hatch");
   if (hatch.length === 0)
-    return [ctx.direction === "between" ? { kind: "snapOpen" } : { kind: "openAt", atMs: startMs }];
-  return hatch.map((s): DoorCommand => ({ kind: "openAt", atMs: startMs + s.at * 1000 }));
+    return [
+      ctx.direction === "between" && ctx.startsInside
+        ? { kind: "snapOpen" }
+        : { kind: "openAt", atMs: startMs },
+    ];
+  // The door starts opening a little before the camera reaches the dock (never before the flight).
+  const lead = LOOK.flights.hatchDoor.openLeadSeconds;
+  return hatch.map((s): DoorCommand => ({
+    kind: "openAt",
+    atMs: startMs + Math.max(0, s.at - lead) * 1000,
+  }));
 }
 
 /** A flight that finished (or was skipped, or jumped): open if it ended in a room, else shut. */

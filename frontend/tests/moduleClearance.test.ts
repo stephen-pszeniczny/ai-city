@@ -301,7 +301,7 @@ test("no flight from the belt to an asteroid comes near a new part", () => {
   assert.deepEqual([...found], []);
 });
 
-test("everything outside hides with the station, so inside and outside never show at once", () => {
+test("everything outside hides with the station, so inside and outside do not overlap except through the doorway", () => {
   const { station, growth } = makeStation();
   for (const id of MODULES) {
     growth[id].setTier(10);

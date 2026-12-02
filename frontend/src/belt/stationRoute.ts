@@ -764,14 +764,28 @@ function legsFromDock(room: StationRoom, door: boolean) {
  * (below), so the first click into the station doesn't pay for planning them,
  * nor for the browser's first run through this maths.
  */
+const WARM_PLANS: [StationRoom, boolean][] = [
+  ["planner", false],
+  ["finance", false],
+  ["finance", true],
+];
 export function warmStationRoutes() {
-  legsFromDock("planner", false);
-  legsFromDock("finance", false);
-  legsFromDock("finance", true);
+  for (const [room, door] of WARM_PLANS) legsFromDock(room, door);
 }
-const whenIdle = (globalThis as { requestIdleCallback?: (run: () => void) => number })
+type Idle = { timeRemaining(): number };
+const whenIdle = (globalThis as { requestIdleCallback?: (run: (d: Idle) => void) => number })
   .requestIdleCallback;
-if (whenIdle) whenIdle(warmStationRoutes);
+/** One plan per idle period, the next after it, so no single callback holds the page up. */
+function warmNext(i: number) {
+  if (!whenIdle || i >= WARM_PLANS.length) return;
+  whenIdle((deadline) => {
+    // Little time left in this idle period: wait for the next one.
+    if (deadline.timeRemaining() < 5) return warmNext(i);
+    legsFromDock(...WARM_PLANS[i]!);
+    warmNext(i + 1);
+  });
+}
+warmNext(0);
 
 /** True for a camera at the dock or past it on the way in (between the dock and the hatch). */
 const atOrPastDock = (p: THREE.Vector3) =>

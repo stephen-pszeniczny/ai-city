@@ -108,7 +108,7 @@ test("doorPlan: inbound opens the door at each hatch stop", () => {
   const r = routeIn("planner", BELT, { stopAtDoor: false });
   const hatch = r.stops.find((s) => s.kind === "hatch")!;
   assert.deepEqual(doorPlan(r, 5000, { direction: "in" }), [
-    { kind: "openAt", atMs: 5000 + hatch.at * 1000 },
+    { kind: "openAt", atMs: 5000 + (hatch.at - LOOK.flights.hatchDoor.openLeadSeconds) * 1000 },
   ]);
 });
 
@@ -116,7 +116,7 @@ test("doorPlan: inbound with the vault door still opens only at the hatch stop",
   const r = routeIn("finance", BELT, { stopAtDoor: true });
   const hatch = r.stops.find((s) => s.kind === "hatch")!;
   assert.deepEqual(doorPlan(r, 0, { direction: "in" }), [
-    { kind: "openAt", atMs: hatch.at * 1000 },
+    { kind: "openAt", atMs: (hatch.at - LOOK.flights.hatchDoor.openLeadSeconds) * 1000 },
   ]);
 });
 
@@ -127,16 +127,43 @@ test("doorPlan: inbound carrying on from the dock opens from where the door is",
   assert.deepEqual(doorPlan(r, 0, { direction: "in" }), [{ kind: "openAt", atMs: 0 }]);
 });
 
+test("hatch lead plus hold covers the opening", () => {
+  const d = LOOK.flights.hatchDoor;
+  assert.ok(d.openLeadSeconds + d.holdSeconds >= d.openSeconds);
+});
+
+test("doorPlan: the door starts opening a lead before the stop, never before the flight", () => {
+  const r = routeIn("planner", BELT, { stopAtDoor: false });
+  const hatch = r.stops[0]!;
+  const [c] = doorPlan(r, 5000, { direction: "in" }) as { atMs: number }[];
+  assert.ok(
+    Math.abs(c!.atMs - (5000 + (hatch.at - LOOK.flights.hatchDoor.openLeadSeconds) * 1000)) < 1e-6,
+  );
+  const early = { ...r, stops: [{ ...hatch, at: 0.1 }] };
+  assert.equal((doorPlan(early, 5000, { direction: "in" })[0] as { atMs: number }).atMs, 5000);
+});
+
+test("doorPlan: between from outside with the door part open does not snap", () => {
+  const from: Pose = { position: DOCK.clone(), target: BELT.target.clone() };
+  const r = routeBetween("planner", "finance", from, { stopAtDoor: false });
+  assert.equal(r.stops.length, 0);
+  assert.deepEqual(doorPlan(r, 7, { direction: "between", startsInside: false }), [
+    { kind: "openAt", atMs: 7 },
+  ]);
+});
+
 test("doorPlan: between rooms snaps the door open", () => {
   const r = routeBetween("planner", "finance", roomPose("planner"), { stopAtDoor: false });
-  assert.deepEqual(doorPlan(r, 0, { direction: "between" }), [{ kind: "snapOpen" }]);
+  assert.deepEqual(doorPlan(r, 0, { direction: "between", startsInside: true }), [
+    { kind: "snapOpen" },
+  ]);
 });
 
 test("doorPlan: between rooms from outside follows the hatch stop", () => {
   const r = routeBetween("planner", "finance", BELT, { stopAtDoor: false });
   const hatch = r.stops.find((s) => s.kind === "hatch")!;
   assert.deepEqual(doorPlan(r, 0, { direction: "between" }), [
-    { kind: "openAt", atMs: hatch.at * 1000 },
+    { kind: "openAt", atMs: (hatch.at - LOOK.flights.hatchDoor.openLeadSeconds) * 1000 },
   ]);
 });
 

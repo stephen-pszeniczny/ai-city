@@ -312,6 +312,11 @@
   text-shadow: 0 2px 16px rgba(0, 0, 0, 0.8);
 }
 
+.belt__use:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
 .belt__use {
   pointer-events: auto;
   min-height: 44px;

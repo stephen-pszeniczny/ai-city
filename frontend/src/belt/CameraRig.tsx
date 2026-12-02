@@ -1,7 +1,9 @@
 // Flies the camera between the levels, slowly and deliberately:
-//   belt → Mission Control / Vault: one smooth swoop in through the hub's hatch,
-//     round the hub and down the hallway to the robot (stopping at the vault door
-//     the first time, while the robot opens it); Back swoops out the same way.
+//   belt → Mission Control / Vault: a wide arc that lines up with the hatch, a
+//     short stop at the dock while the hatch door slides open (it starts a moment
+//     before), then in through the hatch, bending down the hallway to the robot
+//     (stopping at the vault door the first time, while the robot opens it). Back
+//     mirrors it: out through the hatch, the door shutting behind, and away.
 //   Mission Control ↔ Vault: through the hallways and the hub, without leaving.
 //   belt ↔ asteroid: a curved swing in (about 3 s) that lines up behind the desk
 //     and finishes straight along its view, following the moving asteroid; Back
@@ -20,7 +22,7 @@ import { ROOM_OFFSET, roomView } from "../interior/stationLayout";
 import { greetingClock } from "../interior/vaultGreeting";
 import { VAULT_GREETING } from "../interior/stationLayout";
 import { asteroidApproach, asteroidArc, type Pose, type Turn } from "./flightPath";
-import { flightState } from "./flightState";
+import { blocksScreenOpen, flightState } from "./flightState";
 import { applyDoor, doorEnd, doorPlan } from "./hatchDoor";
 import type { View } from "./levels";
 import { LOOK } from "./look";
@@ -155,6 +157,9 @@ export function CameraRig({
   useLayoutEffect(() => {
     if (last.current.key === viewKey) return;
     const prev = last.current.view;
+    // The computer screen opened mid-flight through the station: ignore it (a straight
+    // line would cut through the hull). The page doesn't let this happen; this is the backstop.
+    if (blocksScreenOpen({ flying: flight.current?.kind === "route", to: view })) return;
     last.current = { key: viewKey, view };
     const now = performance.now();
     const current: Pose = {
@@ -169,6 +174,7 @@ export function CameraRig({
     const toRoom = view.level === "building" && isStation(view.id) ? view.id : null;
     const fromRoom = prev.level === "building" && isStation(prev.id) ? prev.id : null;
     const toRoomView = view.level !== "belt" && isStation(view.id);
+    const prevInStation = prev.level !== "belt" && isStation(prev.id);
 
     if (reducedMotion) {
       flight.current = null;
@@ -194,7 +200,12 @@ export function CameraRig({
         ? routeBetween(fromRoom, toRoom, current, { stopAtDoor })
         : routeIn(toRoom, current, { stopAtDoor });
       for (const stop of route.stops) if (stop.kind === "vault") claimVault(now + stop.at * 1000);
-      applyDoor(doorPlan(route, now, { direction: fromRoom ? "between" : "in" }));
+      applyDoor(
+        doorPlan(route, now, {
+          direction: fromRoom ? "between" : "in",
+          startsInside: insideStation(current.position),
+        }),
+      );
       flight.current = { kind: "route", route, start: now, fovFrom, fovTo: FOV.inside };
     } else if (prev.level === "building" && isStation(prev.id) && view.level === "belt") {
       const route = routeOut(prev.id, current, beltPose.current);
@@ -228,6 +239,10 @@ export function CameraRig({
     } else {
       flight.current = { kind: "lean", from: current, start: now, fovFrom };
     }
+    // A station room was involved but no station flight played (a jump through browser
+    // history, or a screen lean): leave the door as the view ends up.
+    if ((fromRoom || toRoomView || prevInStation) && flight.current?.kind !== "route")
+      applyDoor(doorEnd(toRoomView));
     flightState.start();
   }, [viewKey, view, camera, controls, reducedMotion]);
 
