@@ -21,9 +21,16 @@ import { greetingClock } from "../interior/vaultGreeting";
 import { VAULT_GREETING } from "../interior/stationLayout";
 import { asteroidApproach, asteroidArc, type Pose, type Turn } from "./flightPath";
 import { flightState } from "./flightState";
+import { applyDoor, doorEnd, doorPlan } from "./hatchDoor";
 import type { View } from "./levels";
 import { LOOK } from "./look";
-import { routeBetween, routeIn, routeOut, type Route } from "./stationRoute";
+import {
+  inside as insideStation,
+  routeBetween,
+  routeIn,
+  routeOut,
+  type Route,
+} from "./stationRoute";
 import { vaultDoor } from "./vaultDoor";
 
 /** Building ↔ screen lean, seconds. */
@@ -137,6 +144,8 @@ export function CameraRig({
   useLayoutEffect(() => {
     if (view.level !== "belt" && view.id === "finance")
       claimVault(vaultDoor.openingTimeFor(performance.now(), reducedMotion));
+    // Opened straight into a control room: the camera is inside, so the hatch is open.
+    if (view.level !== "belt" && isStation(view.id)) applyDoor(doorEnd(true));
     // Only on first mount.
   }, []);
 
@@ -157,9 +166,14 @@ export function CameraRig({
     // Leaving mid-greeting (or before the camera reached the door): don't leave it half done.
     finishGreeting(now);
 
+    const toRoom = view.level === "building" && isStation(view.id) ? view.id : null;
+    const fromRoom = prev.level === "building" && isStation(prev.id) ? prev.id : null;
+    const toRoomView = view.level !== "belt" && isStation(view.id);
+
     if (reducedMotion) {
       flight.current = null;
       flightState.end();
+      if (fromRoom || toRoomView) applyDoor(doorEnd(view.level !== "belt"));
       if (view.level !== "belt" && view.id === "finance")
         claimVault(vaultDoor.openingTimeFor(now, true)); // already open: no swinging door
       if (view.level === "belt") {
@@ -174,17 +188,19 @@ export function CameraRig({
     }
 
     const fovFrom = camera.fov;
-    const toRoom = view.level === "building" && isStation(view.id) ? view.id : null;
-    const fromRoom = prev.level === "building" && isStation(prev.id) ? prev.id : null;
     if (toRoom && (prev.level === "belt" || fromRoom)) {
       const stopAtDoor = toRoom === "finance" && !vaultDoor.isOpen();
       const route = fromRoom
         ? routeBetween(fromRoom, toRoom, current, { stopAtDoor })
         : routeIn(toRoom, current, { stopAtDoor });
       for (const stop of route.stops) if (stop.kind === "vault") claimVault(now + stop.at * 1000);
+      applyDoor(doorPlan(route, now, { direction: fromRoom ? "between" : "in" }));
       flight.current = { kind: "route", route, start: now, fovFrom, fovTo: FOV.inside };
     } else if (prev.level === "building" && isStation(prev.id) && view.level === "belt") {
       const route = routeOut(prev.id, current, beltPose.current);
+      applyDoor(
+        doorPlan(route, now, { direction: "out", startsInside: insideStation(current.position) }),
+      );
       flight.current = { kind: "route", route, start: now, fovFrom, fovTo: FOV.belt };
     } else if (prev.level === "belt" && view.level === "building") {
       flight.current = {
@@ -261,6 +277,8 @@ export function CameraRig({
     setFov(THREE.MathUtils.lerp(f.fovFrom, fovTo, easeInOut(Math.min(1, k * 1.6))));
     place(pose);
     if (k >= 1) {
+      // A skipped or finished flight through the station leaves the door where the flight ends.
+      if (f.kind === "route") applyDoor(doorEnd(view.level !== "belt"));
       flight.current = null;
       flightState.end();
     }

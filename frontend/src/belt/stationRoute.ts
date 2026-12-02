@@ -36,6 +36,11 @@ export type Route = {
   sample(t: number): Pose;
   /** The holds along the route, in order (`at` is the route time the hold starts). */
   stops: RouteStop[];
+  /**
+   * The route time at which the camera passes the hatch dock (for the door to
+   * open or shut by), or null for a route that never passes it.
+   */
+  dockPass: number | null;
 };
 
 const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
@@ -83,6 +88,8 @@ const DOCK_ROUNDING = 0.3;
 const MAX_STRETCH = 1.6;
 /** A camera this close to the dock (or past it toward the hatch) counts as at the dock. */
 const DOCK_TOLERANCE = 0.05;
+/** A flight out counts as passing the dock if it comes this close to it. */
+const DOCK_PASS_RADIUS = 1;
 /** How far off the hatch axis a camera past the dock may be and still carry straight on in. */
 const PAST_DOCK_RADIUS = 1.0;
 
@@ -505,6 +512,7 @@ export function route(legs: Leg[], holds: { seconds: number; kind: RouteStop["ki
   return {
     duration: at,
     stops,
+    dockPass: stops.find((s) => s.kind === "hatch")?.at ?? null,
     sample(t) {
       for (let i = 0; i < legs.length; i++) {
         const end = starts[i]! + legs[i]!.duration;
@@ -517,8 +525,28 @@ export function route(legs: Leg[], holds: { seconds: number; kind: RouteStop["ki
   };
 }
 
+/**
+ * The time a route's camera is closest to the dock, or null if it never comes
+ * within DOCK_PASS_RADIUS of it. Only samples the route: nothing about it changes.
+ */
+function dockPassOf(r: Route): number | null {
+  const step = 1 / 30;
+  let best = Infinity;
+  let bestT = 0;
+  for (let t = 0; t <= r.duration + 1e-9; t += step) {
+    const d = r.sample(Math.min(t, r.duration)).position.distanceTo(DOCK);
+    if (d < best) {
+      best = d;
+      bestT = Math.min(t, r.duration);
+    }
+  }
+  return best < DOCK_PASS_RADIUS ? bestT : null;
+}
+
+const withDockPass = (r: Route): Route => ({ ...r, dockPass: dockPassOf(r) });
+
 /** True when a point is inside (or right by) the station. */
-const inside = (p: THREE.Vector3) => HULL.distanceToPoint(p) < 0.5;
+export const inside = (p: THREE.Vector3) => HULL.distanceToPoint(p) < 0.5;
 
 /** Index of the segment of `points` closest to `p`. */
 function closestSegment(p: THREE.Vector3, points: THREE.Vector3[]) {
@@ -741,7 +769,7 @@ export function routeOut(room: StationRoom, from: Pose, to: Pose): Route {
     const way = [to.position.clone(), ...approach, DOCK.clone()];
     const pts = [...way.slice(0, closestSegment(from.position, way) + 1), from.position.clone()];
     const plan = planLeg(pts, to, from, { faceHatchUntil: from.position });
-    return route([reversed(flown(plan, seconds))], []);
+    return withDockPass(route([reversed(flown(plan, seconds))], []));
   }
   const path = hatchToRoom(room);
   const station = [...path.toHallway, ...path.toRoom.slice(0, -1)];
@@ -756,7 +784,7 @@ export function routeOut(room: StationRoom, from: Pose, to: Pose): Route {
     endBlendFrom: atRoom ? path.toRoom[0]! : 0.9,
     slowAt: { point: DOCK, speed: DOCK_PASS_SPEED },
   });
-  return route([reversed(flown(plan, seconds))], []);
+  return withDockPass(route([reversed(flown(plan, seconds))], []));
 }
 
 /** From one control room to the other, through the hallways and the hub. */
