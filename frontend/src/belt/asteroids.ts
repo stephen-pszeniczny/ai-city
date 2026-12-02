@@ -4,6 +4,7 @@
 import * as THREE from "three";
 
 import type { BuildingId } from "../api";
+import { createHaze } from "./asteroidHaze";
 import { BUILT } from "./built";
 import { createConstructionSign, createWorksite } from "./construction";
 import { createGrowth, type GrowthHandle } from "./growth/applyGrowth";
@@ -85,6 +86,9 @@ export function createAsteroids(
     rim.rotation.x = Math.PI / 2;
     rim.position.y = DECK_Y;
     body.add(rock, deck, rim);
+    // Hangs under the rock (so it never shows in the desk view) and grows with it.
+    const haze = createHaze(kit, def.tint, i * 2.3 + 0.7);
+    body.add(haze.group);
     const winGeo = keep(new THREE.BoxGeometry(0.22, 0.12, 0.04));
     for (let k = 0; k < 10; k++) {
       const a = (k / 10) * Math.PI * 2 + 0.3;
@@ -106,7 +110,7 @@ export function createAsteroids(
     deskMount.position.y = DECK_Y;
     spin.add(deskMount);
 
-    const updates: ((t: number) => void)[] = [];
+    const updates: ((t: number) => void)[] = [haze.update];
     let signFace: THREE.Group | null = null;
     const lm = createLandmark(def.id as Parameters<typeof createLandmark>[0], def.tint, kit);
     holder.add(lm.group);

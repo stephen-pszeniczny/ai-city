@@ -203,6 +203,15 @@ export const LOOK = {
     rimLight: 1,
     /** How much of the rock's own colour glows at night so its top is not black (0 = off). */
     nightFill: 1,
+    /** The holographic haze hanging under each asteroid. */
+    haze: {
+      /** false = no haze at all. */
+      enabled: true,
+      /** Brightness of the haze (0 = invisible, 1 = as designed). */
+      strength: 1,
+      /** How much the layers drift (0 = still). */
+      motion: 1,
+    },
   },
 
   /** Upgrades: the pieces each building gains every 10 levels. */
