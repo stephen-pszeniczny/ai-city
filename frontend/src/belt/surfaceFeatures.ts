@@ -27,7 +27,7 @@ type Ctx = {
   root: THREE.Group;
   /** Balanced: fewer small parts. */
   lite: boolean;
-  /** A model hanging on the flank: its footing digs deeper into the rock. */
+  /** A model hanging on the flank: its footing digs deeper into the rock (0.32 against 0.2). */
   side: boolean;
   anim: Anim[];
   /** Lamp size multiplier (LOOK.asteroids.features.lampSize). */
@@ -110,7 +110,7 @@ function rad(d: number) {
 
 /** A footing that hides small gaps between a model and the uneven rock: sunk into it. */
 function foot(c: Ctx, r: number) {
-  const depth = c.side ? 0.26 : 0.2;
+  const depth = c.side ? 0.32 : 0.2;
   c.b.cylinder(r, r * 1.02, depth, c.P.dark, [0, 0.02 - depth / 2, 0], { sides: 20 });
 }
 
@@ -212,7 +212,7 @@ function dishOnPost(c: Ctx, rim: number, post: number, speed: number, sweep: num
   });
 }
 
-/** A small six-wheeled rover; `variant` picks its gear. Front is local +z. */
+/** A small six-wheeled rover; `kind` picks its gear (survey mast, pennant, hauled ore, crew dome, relay whip). Front is local +z. */
 type RoverKind = "survey" | "pennant" | "haul" | "crew" | "relay";
 function rover(c: Ctx, kind: RoverKind) {
   const { b, P } = c;
@@ -298,6 +298,8 @@ const MODELS: Record<string, (c: Ctx) => void> = {
     dishOnPost(c, 0.17, 0.22, 0.8, 1.1);
   },
   rover: (c) => rover(c, "survey"),
+  crewRover: (c) => rover(c, "crew"),
+  relayRover: (c) => rover(c, "relay"),
 
   // mail
   sortingHall(c) {

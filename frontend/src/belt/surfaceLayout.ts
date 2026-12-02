@@ -9,14 +9,17 @@
 //   x = radialOffset * cos(angle), z = radialOffset * sin(angle) (the azimuth `rockGround` takes).
 // - radialOffset: distance of the spot's centre from the deck's axis, in those units.
 //   Top spots (onSide false) stand on the rock at y = ground.top(x, z). Side spots (onSide true)
-//   hang on the flank at y = SIDE_Y, with radialOffset the centre's distance from the axis
-//   (within a few tenths of ground.radius(azimuth, SIDE_Y), the rock's reach at that height).
+//   hang on the flank: the builder (seatOnFlank) centres them on the rock's reach at SIDE_Y along
+//   their azimuth and ignores radialOffset and yaw, so radialOffset there only has to stay within
+//   a few tenths of ground.radius(azimuth, SIDE_Y), which the tests check.
 // - yaw: radians, applied as the model's rotation.y (its front is local +z); the layout
 //   faces most things away from the deck, with turns where a model should lie along the rim.
+//   Top spots only: a side spot is turned to lie flat on the flank.
 // - size: footprint radius, in the same units; nothing of the model reaches past it.
 // - height: the cap on how tall the model may stand above its base (the rock under it for top
-//   spots, SIDE_Y for side spots). The tests keep the desk flight and the level-up pieces
-//   clear of a model up to this height, so the builders must stay inside it.
+//   spots; for side spots, measured along the tilted flank normal from the seated base plane,
+//   which the tests approximate as an upright cylinder rising from SIDE_Y). The tests keep the desk flight and the
+//   level-up pieces clear of a model up to this height, so the builders must stay inside it.
 import type { BuildingId } from "../api";
 
 export type FeatureSpot = {
@@ -88,7 +91,7 @@ const LAYOUTS: Record<AsteroidId, Layout> = {
   // Shipyard: an excavation site with a drill pit, a crane and a hauler, a cross pad.
   projects: {
     features: [
-      spot("drillPit", 300, 5.1, 0.8, 0.5),
+      spot("drillPit", 300, 4.9, 0.8, 0.5),
       spot("crane", 335, 4.9, 0.5, 2.2, 0.5),
       spot("haulRover", 280, 4.8, 0.3, 0.45, 1.0),
     ],
@@ -101,7 +104,7 @@ const LAYOUTS: Record<AsteroidId, Layout> = {
       spot("cabin", 294, 5.2, 0.45, 0.7, 0.3),
       spot("cabin", 318, 5.0, 0.45, 0.7, -0.3),
       spot("gardenBubble", 341, 5.0, 0.6, 0.9),
-      spot("rover", 215, 5.0, 0.3, 0.35, 0.8),
+      spot("crewRover", 215, 5.0, 0.3, 0.35, 0.8),
     ],
     pad: spot("ringPad", 0, 5.0, 0.55, 0.12),
   },
@@ -115,7 +118,7 @@ const LAYOUTS: Record<AsteroidId, Layout> = {
     features: [
       spot("crystalSpires", 300, 5.0, 0.7, 2.5),
       spot("dish", 340, 4.9, 0.4, 1.0, 0.3),
-      spot("rover", 215, 5.0, 0.3, 0.35, 0.8),
+      spot("relayRover", 215, 5.0, 0.3, 0.35, 0.8),
     ],
     pad: spot("dishPad", 278, 5.0, 0.5, 0.12),
   },

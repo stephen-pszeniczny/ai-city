@@ -229,6 +229,7 @@ function beltSpots(): Pose[] {
 function closestApproach(id: Id, k: number): { spot: string; gap: number } {
   const goal: Pose = { position: DESK_SPOT.camera.clone(), target: DESK_SPOT.screen.clone() };
   // Each feature is a cylinder: its footprint, from a little under its base to its height cap.
+  // (A side spot is modelled upright from SIDE_Y; the builder really tilts it along the flank normal.)
   const shapes = all(id).map((s) => {
     const p = at(s);
     const base = heightOf(id, s);
