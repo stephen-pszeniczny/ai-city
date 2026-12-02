@@ -39,15 +39,49 @@ test("open: no panel reaches inside the doorway", () => {
   }
 });
 
-test("open panels end up hidden inside the frame round the hatch", () => {
-  const { frame } = DOOR;
-  for (const p of panelLayout(1)) {
-    assert.ok(p.side * p.edge + DOOR.radius < frame.halfWidth, "panel pokes out sideways");
+/** Each panel's geometry vertices in the door's plane (x, y), placed at `amount` open. */
+function placedVertices(amount: number): { side: number; pts: [number, number][] }[] {
+  const door = createHatchDoor(stubKit().kit);
+  door.update(amount);
+  return door.panels.map((mesh, k) => {
+    const pos = mesh.geometry.getAttribute("position");
+    const pts: [number, number][] = [];
+    for (let i = 0; i < pos.count; i++) pts.push([pos.getX(i) + mesh.position.x, pos.getY(i)]);
+    return { side: panelLayout(amount)[k]!.side, pts };
+  });
+}
+
+test("closed: the real panel shapes span the doorway, meeting in the middle", () => {
+  const [left, right] = placedVertices(0).map(({ pts }) => {
+    const xs = pts.map((p) => p[0]);
+    const ys = pts.map((p) => p[1]);
+    return {
+      minX: Math.min(...xs),
+      maxX: Math.max(...xs),
+      minY: Math.min(...ys),
+      maxY: Math.max(...ys),
+    };
+  });
+  assert.ok(left!.minX <= -R + 1e-6 && right!.maxX >= R - 1e-6, "panels don't reach the sides");
+  for (const b of [left!, right!]) assert.ok(b.minY <= -R + 1e-6 && b.maxY >= R - 1e-6);
+  assert.ok(right!.minX - left!.maxX < 0.01, "gap in the middle");
+  assert.ok(right!.minX - left!.maxX >= 0, "panels overlap");
+  // Each panel's curved edge is a circle of the doorway's radius about the middle of the seam.
+  for (const [k, { pts }] of placedVertices(0).entries()) {
+    const cx = k === 0 ? left!.maxX : right!.minX;
+    const far = Math.max(...pts.map(([x, y]) => Math.hypot(x - cx, y)));
+    assert.ok(Math.abs(far - R) < 1e-6, `panel ${k} radius ${far}`);
   }
-  assert.ok(DOOR.radius < frame.halfHeight, "panel pokes out above or below");
-  const back = DOOR.z - DOOR.thickness / 2;
-  const front = DOOR.z + DOOR.thickness / 2;
-  assert.ok(back > frame.back && front < frame.back + frame.depth, "panel sticks out of the frame");
+});
+
+test("open: no panel vertex is inside the doorway", () => {
+  for (const { pts } of placedVertices(1)) {
+    for (const [x, y] of pts) assert.ok(Math.hypot(x, y) >= R, `vertex at (${x}, ${y})`);
+  }
+});
+
+test("the hatch's wall (where open panels are hidden) is just outside the doorway", () => {
+  assert.ok(DOOR.wall >= R && DOOR.wall - R < 0.02);
 });
 
 test("in between, each panel only moves outward as the door opens", () => {

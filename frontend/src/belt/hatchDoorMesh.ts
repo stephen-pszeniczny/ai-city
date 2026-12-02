@@ -1,6 +1,6 @@
 // The station's hatch door, as seen from outside: two half-disc panels in the
-// hatch's mouth that slide sideways into a frame round it (never along the hatch's
-// axis, where the camera flies), and the doorway mask that lets the station's
+// hatch's mouth that slide sideways into the hatch's wall, behind its rim (never
+// along the hatch's axis, where the camera flies), and the doorway mask that lets the station's
 // inside show through the opening while the camera is still outside. Station
 // coordinates (the hatch faces +z, centred on the hub's axis at y 0).
 import * as THREE from "three";
@@ -20,20 +20,28 @@ export const DOOR = {
   travel: 0.76,
   /** The doorway mask's plane: just behind the panels, so closed panels hide it. */
   maskZ: 2.865,
-  /** The frame the panels slide into: half width and height, depth, corner radius. */
-  frame: { halfWidth: 1.56, halfHeight: 0.8, back: 2.86, depth: 0.14, corner: 0.3, hole: 0.75 },
+  /** The hatch's wall: any part of a panel further out than this is inside the wall (not drawn). */
+  wall: 0.75,
 } as const;
 
-/** Draw order: the outside first (0), then the mask, the depth reset, and the inside. */
-export const DOORWAY_ORDER = { mask: 1, depthReset: 2, inside: 3 } as const;
+/**
+ * Draw order: the outside first (0), then the mask, the depth reset, and the inside
+ * (each inside object's own order plus `inside`, so they keep their order among themselves).
+ */
+export const DOORWAY_ORDER = { mask: 1, depthReset: 2, inside: 10 } as const;
+
+/** How far the right panel's flat edge is from the middle when the door is `amount` open (the left one mirrors it). */
+export function panelEdge(amount: number): number {
+  const a = Number.isNaN(amount) ? 0 : Math.min(1, Math.max(0, amount));
+  return DOOR.seam + a * DOOR.travel;
+}
 
 /** One panel: `edge` is the x of its flat edge, `side` the way it slides open (-1 left, +1 right). */
 export type PanelPlace = { side: -1 | 1; edge: number };
 
 /** Where the two panels sit when the door is `amount` open (0 closed to 1 open). */
 export function panelLayout(amount: number): PanelPlace[] {
-  const a = Number.isNaN(amount) ? 0 : Math.min(1, Math.max(0, amount));
-  const out = DOOR.seam + a * DOOR.travel;
+  const out = panelEdge(amount);
   return [
     { side: -1, edge: -out },
     { side: 1, edge: out },
@@ -51,7 +59,7 @@ export type HatchDoor = {
 };
 
 /** Half a disc with its flat edge on x = 0, bulging toward `side`, `thickness` deep. */
-function halfDisc(side: -1 | 1): THREE.ExtrudeGeometry {
+export function halfDisc(side: -1 | 1): THREE.ExtrudeGeometry {
   const r = DOOR.radius;
   const shape = new THREE.Shape();
   shape.moveTo(0, -r);
@@ -65,25 +73,6 @@ function halfDisc(side: -1 | 1): THREE.ExtrudeGeometry {
   });
   g.translate(0, 0, -DOOR.thickness / 2);
   return g;
-}
-
-/** The frame round the hatch's mouth: a rounded slab with a round hole, hollow enough to hide the open panels. */
-function frameGeometry(): THREE.ExtrudeGeometry {
-  const { halfWidth: w, halfHeight: h, corner: c, depth, hole } = DOOR.frame;
-  const s = new THREE.Shape();
-  s.moveTo(-w + c, -h);
-  s.lineTo(w - c, -h);
-  s.quadraticCurveTo(w, -h, w, -h + c);
-  s.lineTo(w, h - c);
-  s.quadraticCurveTo(w, h, w - c, h);
-  s.lineTo(-w + c, h);
-  s.quadraticCurveTo(-w, h, -w, h - c);
-  s.lineTo(-w, -h + c);
-  s.quadraticCurveTo(-w, -h, -w + c, -h);
-  const opening = new THREE.Path();
-  opening.absarc(0, 0, hole, 0, Math.PI * 2, true);
-  s.holes.push(opening);
-  return new THREE.ExtrudeGeometry(s, { depth, bevelEnabled: false, curveSegments: 40 });
 }
 
 /**
@@ -107,23 +96,40 @@ export function createHatchDoor(kit: Kit): HatchDoor {
   const group = new THREE.Group();
   group.name = "hatch door";
 
-  const panelMat = kit.keep(
-    new THREE.MeshStandardMaterial({ color: 0x9aa7c4, roughness: 0.45, metalness: 0.55 }),
-  );
+  // Each panel's material hides whatever part of it has slid into the hatch's wall,
+  // so an opening panel disappears behind the rim (its own offset, kept in a uniform).
+  const offsets: { value: number }[] = [];
   const panels = panelLayout(0).map(({ side }) => {
-    const m = new THREE.Mesh(kit.keep(halfDisc(side)), panelMat);
+    const offset = { value: 0 };
+    offsets.push(offset);
+    const mat = kit.keep(
+      new THREE.MeshStandardMaterial({ color: 0x9aa7c4, roughness: 0.45, metalness: 0.55 }),
+    );
+    mat.onBeforeCompile = (shader) => {
+      shader.uniforms.uDoorOffset = offset;
+      shader.vertexShader = shader.vertexShader
+        .replace(
+          "#include <common>",
+          "#include <common>\nuniform float uDoorOffset;\nvarying vec2 vDoorXY;",
+        )
+        .replace(
+          "#include <begin_vertex>",
+          "#include <begin_vertex>\nvDoorXY = position.xy + vec2(uDoorOffset, 0.0);",
+        );
+      shader.fragmentShader = shader.fragmentShader
+        .replace("#include <common>", "#include <common>\nvarying vec2 vDoorXY;")
+        .replace(
+          "void main() {",
+          `void main() {\n  if (dot(vDoorXY, vDoorXY) > ${(DOOR.wall * DOOR.wall).toFixed(4)}) discard;`,
+        );
+    };
+    const m = new THREE.Mesh(kit.keep(halfDisc(side)), mat);
     m.position.z = DOOR.z;
-    m.castShadow = true;
+    // No shadow: the shadow pass would draw the hidden part too.
     m.receiveShadow = true;
     group.add(m);
     return m;
   });
-
-  const frame = new THREE.Mesh(kit.keep(frameGeometry()), kit.mats.hull);
-  frame.position.z = DOOR.frame.back;
-  frame.castShadow = true;
-  frame.receiveShadow = true;
-  group.add(frame);
 
   // The doorway mask: marks the visible opening in the stencil (no colour, no depth),
   // so the inside draws there only. Panels, rim and glow ring in front of it hide it.
@@ -170,7 +176,9 @@ export function createHatchDoor(kit: Kit): HatchDoor {
     panels,
     doorway,
     update(amount) {
-      panelLayout(amount).forEach((p, i) => (panels[i]!.position.x = p.edge));
+      const out = panelEdge(amount);
+      panels[0]!.position.x = offsets[0]!.value = -out;
+      panels[1]!.position.x = offsets[1]!.value = out;
     },
   };
 }
@@ -190,13 +198,14 @@ type Hook = THREE.Object3D["onBeforeRender"];
 
 /**
  * Lets everything under a root draw only inside the doorway mask (and after it),
- * while `set(root, true)` is called each frame; `set(root, false)` puts every
- * object back as it was. Done per object, just around its own draw, because the
+ * from `set(root, true)` until `set(root, false)` puts every object back as it was
+ * (both may be called every frame: only a change does any work). Done per object, just around its own draw, because the
  * inside shares some materials with the outside, which must keep drawing normally.
  */
 export function createDoorwayView() {
   const touched = new Map<THREE.Object3D, { order: number; before: Hook; after: Hook }>();
   let held: { material: THREE.Material; was: Stencil } | null = null;
+  let active = false;
 
   const restrict = (material: THREE.Material) => {
     const was = {} as Stencil;
@@ -218,6 +227,8 @@ export function createDoorwayView() {
 
   return {
     set(root: THREE.Object3D, on: boolean) {
+      if (on === active) return;
+      active = on;
       if (!on) {
         for (const [o, s] of touched) {
           o.renderOrder = s.order;
@@ -231,7 +242,7 @@ export function createDoorwayView() {
         if (touched.has(o) || !("material" in o)) return;
         const saved = { order: o.renderOrder, before: o.onBeforeRender, after: o.onAfterRender };
         touched.set(o, saved);
-        o.renderOrder = DOORWAY_ORDER.inside;
+        o.renderOrder = saved.order + DOORWAY_ORDER.inside;
         o.onBeforeRender = function (renderer, scene, camera, geometry, material, group) {
           saved.before.call(this, renderer, scene, camera, geometry, material, group);
           restrict(material);
