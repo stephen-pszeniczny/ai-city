@@ -35,6 +35,8 @@ export type GrowthHandle = {
   /** The tier on show: 0 (nothing added) to 10. */
   tier: number;
   setTier(tier: number): void;
+  /** The asteroid's size changed (for instance mid level-up): keep the deck-anchored pieces on the deck. */
+  setScale(scale: number): void;
   /** What arrived with `tier`, if it's on show: its pieces, then a grown landmark. */
   newPiecesFor(tier: number): THREE.Group[];
   /**
@@ -83,6 +85,8 @@ function createRack({
   const mounted = new Set<THREE.Group>();
   let shown: Piece[] = [];
   let detail: Detail = "near";
+  /** The asteroid's growth scale, for the anchored pieces. */
+  let current = 1;
   /** The moment the pieces are at: it stops advancing while they're held. */
   let time = 0;
 
@@ -107,6 +111,7 @@ function createRack({
           place?.(pieceId, piece.group);
           tag(piece.group, id);
           made.set(pieceId, piece);
+          piece.anchor?.scale.setScalar(1 / current);
         }
         const mount = mountFor(pieceId);
         mounted.add(mount);
@@ -114,6 +119,11 @@ function createRack({
         showDetail(piece.group);
         return piece;
       });
+    },
+    /** Divide the asteroid's growth scale out of the pieces anchored to the fixed deck. */
+    anchor(scale: number) {
+      current = scale;
+      for (const piece of made.values()) piece.anchor?.scale.setScalar(1 / scale);
     },
     /** Bring what's on show to the current moment, even during a hold. */
     settle() {
@@ -224,6 +234,7 @@ export function createGrowth({
     pieces,
     landmark: () => landmark.group,
     labelHeight: () => labelHeight,
+    setScale: (scale) => rack.anchor(scale),
     setTier(wanted) {
       if (!ladder) return;
       const tier = clampTier(wanted);
@@ -240,6 +251,7 @@ export function createGrowth({
 
       const scale = asteroidScaleAt(tier, ladder);
       onScale(scale);
+      rack.anchor(scale);
       handle.tier = tier;
       // Anything just shown starts where the others are, even while they're held.
       if (landmark !== first) landmark.update(rack.time());
@@ -309,6 +321,7 @@ export function createModuleGrowth(id: StationModule, station: Station, kit: Kit
     landmark: () => none,
     /** Where the label's anchor goes, in the station's coordinates. */
     labelHeight: () => labelHeight,
+    setScale() {},
     setTier(wanted) {
       const tier = clampTier(wanted);
       rack.show(modulePiecesUpTo(id, tier, "outside"));

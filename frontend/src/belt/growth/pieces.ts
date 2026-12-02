@@ -5,13 +5,15 @@
 // coordinates; station pieces in their module's or control room's coordinates (see
 // modulePieces.ts and roomPieces.ts). A building that wants a shared piece
 // elsewhere moves its group.
+import * as THREE from "three";
+
 import type { Kit } from "../materials.ts";
 import * as career from "./careerPieces.ts";
 import type { Ground } from "./ground.ts";
 import * as jobs from "./jobsPieces.ts";
 import type { PieceId } from "./ladders.ts";
 import * as modules from "./modulePieces.ts";
-import type { Piece } from "./parts.ts";
+import { polar, type Piece } from "./parts.ts";
 import * as rooms from "./roomPieces.ts";
 import * as shared from "./sharedPieces.ts";
 
@@ -77,11 +79,42 @@ const NO_ROCK: Ground = { top: () => 0, radius: () => 6, maxRadius: () => 6 };
 
 export const hasPiece = (id: PieceId): boolean => id in MODELS;
 
+/**
+ * How a piece fits its asteroid. `anchored`: it hugs the deck, which keeps its size while the
+ * rock grows, so the growth scale is divided out and it stays on the fixed deck's edge.
+ * `size` and `pivot`: it is drawn at this fraction of its full size about the pivot (a point
+ * in the piece's own coordinates), so it keeps its place but leaves more rock around it.
+ */
+type Fit = { anchored?: boolean; size?: number; pivot?: THREE.Vector3 };
+/** The Opportunity Office's upgrades are drawn at 0.9 of their full size (owner, 2026-12-02). */
+const FIT: Partial<Record<PieceId, Fit>> = {
+  deckEdgeLights: { anchored: true },
+  deckRing2: { anchored: true },
+  litCrater: { size: 0.9, pivot: polar(205, 4.8) },
+  habitatDome: { size: 0.9, pivot: polar(163, 5.5) },
+  miningRig: { size: 0.9, pivot: polar(325, 4.9) },
+  deepSpaceArray: { size: 0.9, pivot: polar(238, 5.2) },
+  parkedShuttle: { size: 0.9, pivot: new THREE.Vector3() },
+};
+
 export function createPiece(id: PieceId, tint: string, kit: Kit, ground: Ground = NO_ROCK): Piece {
   const model = MODELS[id];
   if (!model) throw new Error(`There's no model for the piece "${id}" yet.`);
   const piece = model(tint, kit, ground);
   piece.group.name = id;
+  const fit = FIT[id];
+  if (fit && (fit.anchored || fit.size)) {
+    const inner = new THREE.Group();
+    inner.name = `${id}Fit`;
+    inner.add(...piece.group.children);
+    piece.group.add(inner);
+    if (fit.size) {
+      const at = fit.pivot ?? new THREE.Vector3();
+      inner.scale.setScalar(fit.size);
+      inner.position.copy(at).multiplyScalar(1 - fit.size);
+    }
+    if (fit.anchored) piece.anchor = inner;
+  }
   piece.update(0); // moving parts start where their motion does
   return piece;
 }

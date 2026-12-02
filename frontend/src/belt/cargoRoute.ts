@@ -99,11 +99,11 @@ const SPOTS: Partial<Record<BuildingId, Spot>> = { career: { x: 0.5, y: 0.22, de
  * An asteroid's dock, in deck coordinates (the deck's centre, y = 0 on its top),
  * over open space just past the deck's edge.
  */
-export function asteroidDock(id: BuildingId, fov: number, aspect: number, scale: number): Dock {
+export function asteroidDock(id: BuildingId, fov: number, aspect: number): Dock {
   const view = viewFrom(DESK_SPOT.camera, DESK_SPOT.screen, fov);
   const { x, y, depth } = SPOTS[id] ?? LEFT;
   return dockAt(view, x, y, depth, aspect, (at) =>
-    new THREE.Vector3(at.x, 0, at.z).setLength(DECK_R * scale),
+    new THREE.Vector3(at.x, 0, at.z).setLength(DECK_R),
   );
 }
 

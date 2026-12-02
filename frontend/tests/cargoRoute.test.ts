@@ -49,15 +49,15 @@ test("on an asteroid the shuttle docks in view, just off the deck, clear of the 
     for (const aspect of ASPECTS) {
       for (const tier of [0, 10]) {
         const scale = asteroidScaleAt(tier, id);
-        const dock = asteroidDock(id, FOV, aspect, scale);
+        const dock = asteroidDock(id, FOV, aspect);
         const camera = view(DESK_SPOT.camera, DESK_SPOT.screen, aspect);
         checkFlight(camera, dock);
         const radius = Math.hypot(dock.at.x, dock.at.z);
-        assert.ok(radius > DECK_R * scale + 0.4, `${id}: over the deck: ${radius}`);
-        assert.ok(radius < DECK_R * scale + 3, `${id}: far from the deck: ${radius}`);
+        assert.ok(radius > DECK_R + 0.4, `${id}: over the deck: ${radius}`);
+        assert.ok(radius < DECK_R + 3, `${id}: far from the deck: ${radius}`);
         assert.ok(dock.at.y > 0.4, "above the deck");
         // Its tether ends on the deck's edge.
-        assert.ok(Math.abs(Math.hypot(dock.edge.x, dock.edge.z) - DECK_R * scale) < 0.05);
+        assert.ok(Math.abs(Math.hypot(dock.edge.x, dock.edge.z) - DECK_R) < 0.05);
         assert.ok(Math.abs(dock.edge.y) < 0.1);
         // Beside the robot, desk and monitor on screen, not over them.
         const p = onScreen(dock.at);
@@ -102,7 +102,7 @@ test("on its way in, docked and on its way out, the shuttle flies through nothin
     for (const tier of [0, 2, 3, 6, 9, 10]) {
       const points = grownPoints(id, tier);
       // The dock is set from the size the asteroid had when the moment began.
-      const dock = asteroidDock(id, FOV, 16 / 10, asteroidScaleAt(Math.max(0, tier - 1), id));
+      const dock = asteroidDock(id, FOV, 16 / 10);
       const way: THREE.Vector3[] = [];
       for (let k = 0; k <= 1.001; k += 0.05) {
         way.push(pointOnPath(dock.inbound, k), pointOnPath(dock.outbound, k));

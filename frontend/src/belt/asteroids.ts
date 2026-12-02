@@ -86,7 +86,11 @@ export function createAsteroids(
     );
     rim.rotation.x = Math.PI / 2;
     rim.position.y = DECK_Y;
-    body.add(rock, deck, rim);
+    body.add(rock);
+    // The deck keeps its size at every level: it, its rim and its windows stay outside what grows.
+    const fixed = new THREE.Group();
+    spin.add(fixed);
+    fixed.add(deck, rim);
     // Hangs under the rock (so it never shows in the desk view) and grows with it.
     const haze = createHaze(kit, def.tint, i * 2.3 + 0.7);
     body.add(haze.group);
@@ -97,7 +101,7 @@ export function createAsteroids(
       const r = DECK_R + 0.12;
       w.position.set(Math.cos(a) * r, DECK_CENTRE_Y - 0.03, Math.sin(a) * r);
       w.lookAt(Math.cos(a) * 9, DECK_CENTRE_Y - 0.03, Math.sin(a) * 9);
-      body.add(w);
+      fixed.add(w);
     }
     addBlinker(body, new THREE.Vector3(3.5, 0.8, 0.9), def.tint, 2.4 + i * 0.13, i * 0.37, {
       size: 0.1,
@@ -124,7 +128,11 @@ export function createAsteroids(
     let signFace: THREE.Group | null = null;
     const lm = createLandmark(def.id as Parameters<typeof createLandmark>[0], def.tint, kit);
     holder.add(lm.group);
-    const setScale = (scale: number) => grown.scale.setScalar(scale);
+    const setScale = (scale: number) => {
+      grown.scale.setScalar(scale);
+      growthRef?.setScale(scale);
+    };
+    let growthRef: ReturnType<typeof createGrowth> | undefined;
     const growth = createGrowth({
       id: def.id,
       tint: def.tint,
@@ -134,8 +142,9 @@ export function createAsteroids(
       desk: deskMount,
       landmark: lm,
       ground: rockGround(rock.geometry, ROCK_SCALE, DECK_Y),
-      onScale: setScale,
+      onScale: (scale) => grown.scale.setScalar(scale),
     });
+    growthRef = growth;
     // A built asteroid's landmark animates through its growth (it can change stage).
     if (!BUILT.has(def.id)) {
       updates.push(lm.update);

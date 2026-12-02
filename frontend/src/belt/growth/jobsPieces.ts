@@ -39,7 +39,7 @@ export const DISH_RADIUS = 9.5;
 export const DISH_SPOT = polar(82, DISH_RADIUS, -0.9);
 /** The grown radar dish's head height over its platform at each landmark stage. */
 export const DISH_HEIGHT = { 2: 1.9, 3: 2.2, 4: 2.55 } as const;
-export const RING2_OUTER = 4.3;
+export const RING2_OUTER = 4.1;
 
 /** The rock's top at a spot, never so low that a building would hang off the side. */
 const footing = (ground: Ground, at: THREE.Vector3) => Math.max(-0.9, ground.top(at.x, at.z));
