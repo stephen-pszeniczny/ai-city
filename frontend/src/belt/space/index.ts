@@ -14,6 +14,7 @@ import { createBelt } from "./belt";
 import { createEarth, EARTH_POS, type Earth } from "./earth";
 import { createMoon } from "./moon";
 import { ORBIT_SPEED, ORBIT_SPEED_REDUCED } from "./orbit";
+import { DAY_LIGHTING, lightingAt } from "./lighting";
 import { createShootingStars } from "./shootingStars";
 import { createSky, SUN_DIR } from "./sky";
 
@@ -35,10 +36,6 @@ export type Space = {
 
 /** At night the sun is straight behind Earth as seen from the station. */
 const NIGHT_SUN_DIR = EARTH_POS.clone().normalize();
-const SUN_DAY = 3.4;
-const FILL_DAY = 0.55;
-const SUN_DAY_COLOUR = new THREE.Color(0xfff1dc);
-const SUN_NIGHT_COLOUR = new THREE.Color(0x9fb6ff);
 
 export function createSpace(
   scene: THREE.Scene,
@@ -53,10 +50,14 @@ export function createSpace(
   scene.background = new THREE.Color(0x000000);
 
   // Light: the sun, a blue glow from Earth below, and a soft fill.
-  const sun = new THREE.DirectionalLight(SUN_DAY_COLOUR, SUN_DAY);
+  const sun = new THREE.DirectionalLight(DAY_LIGHTING.sunColour, DAY_LIGHTING.sunIntensity);
   sun.position.copy(SUN_DIR).multiplyScalar(60);
-  const earthshine = new THREE.HemisphereLight(0x0b1124, 0x2a4fa8, 0.75);
-  const fill = new THREE.DirectionalLight(0x9fb6ff, FILL_DAY);
+  const earthshine = new THREE.HemisphereLight(
+    0x0b1124,
+    0x2a4fa8,
+    DAY_LIGHTING.earthshineIntensity,
+  );
+  const fill = new THREE.DirectionalLight(0x9fb6ff, DAY_LIGHTING.fillIntensity);
   fill.position.set(40, 25, 60);
   root.add(sun, earthshine, fill);
 
@@ -102,9 +103,11 @@ export function createSpace(
   const apply = (a: number) => {
     sunDir.copy(SUN_DIR).lerp(NIGHT_SUN_DIR, a).normalize();
     sun.position.copy(sunDir).multiplyScalar(60);
-    sun.intensity = SUN_DAY + (LOOK.dayNight.nightSunStrength - SUN_DAY) * a;
-    sun.color.copy(SUN_DAY_COLOUR).lerp(SUN_NIGHT_COLOUR, a);
-    fill.intensity = FILL_DAY + (LOOK.dayNight.nightFillStrength - FILL_DAY) * a;
+    const light = lightingAt(a, LOOK.dayNight);
+    sun.intensity = light.sunIntensity;
+    sun.color.setHex(light.sunColour);
+    fill.intensity = light.fillIntensity;
+    earthshine.intensity = light.earthshineIntensity;
     earth?.setSunDir(sunDir);
     sky.setNight(a);
     moon.setVisible(a);

@@ -22,6 +22,7 @@ import { useDayNight } from "./useDayNight";
 import { bannerText, shortTitle, type ShuttleTrip } from "../notifications/rules";
 import type { Notifications } from "../notifications/useNotifications";
 import { LOOK } from "./look";
+import { qualityPreset } from "./quality";
 import "./belt.css";
 import "../notifications/notifications.css";
 
@@ -78,7 +79,7 @@ export function BeltCanvas({
           <Canvas
             className="belt__canvas"
             frameloop={hidden ? "never" : "always"}
-            dpr={[1, 2]}
+            dpr={[1, qualityPreset(LOOK.quality.level).dprMax]}
             gl={{ antialias: false, powerPreference: "high-performance" }}
             camera={{ fov: 38, near: 0.5, far: 20000, position: [...BELT_HOME.position] }}
           >

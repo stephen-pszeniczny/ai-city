@@ -1,0 +1,27 @@
+/* Design tokens. Colours are OKLCH; surfaces rise lighter as they stack. */
+:root {
+  --ink: oklch(0.97 0.003 250);
+  --ink-muted: oklch(0.67 0.012 250);
+  --surface-0: oklch(0 0 0);
+  --surface-1: oklch(0.18 0.015 260);
+  --surface-2: oklch(0.25 0.02 260);
+  --accent: oklch(0.58 0.19 264); /* royal blue */
+  --accent-soft: oklch(0.58 0.19 264 / 0.25);
+  --good: oklch(0.78 0.2 150);
+  --warn: oklch(0.8 0.16 80);
+  --bad: oklch(0.68 0.21 25);
+  --line: oklch(1 0 0 / 0.12);
+
+  --radius-s: 8px;
+  --radius-m: 12px;
+  --radius-l: 20px;
+  --pad-s: 4px;
+  --pad-m: 8px;
+  --pad-l: 16px;
+
+  /* Legacy names used across the app, now aliases of the tokens above. */
+  --text: var(--ink);
+  --muted: var(--ink-muted);
+  --ok: var(--good);
+  --bg: var(--surface-0);
+}

@@ -1,14 +1,6 @@
 /* Base theme: black background, royal blue accent (SPEC section 7). */
 :root {
-  --bg: #000;
-  --text: #f5f5f7;
-  --muted: #8e8e93;
-  --accent: #4169e1; /* royal blue */
-  --ok: #30d158;
-  --bad: #ff453a;
   color-scheme: dark;
-  font-family:
-    -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Helvetica, Arial, sans-serif;
 }
 
 * {
@@ -17,6 +9,8 @@
 
 body {
   margin: 0;
+  font-family: var(--font-ui);
+  font-variant-numeric: tabular-nums;
   min-height: 100vh;
   background: var(--bg);
   color: var(--text);
@@ -26,6 +20,12 @@ body {
   max-width: 40rem;
   margin: 0 auto;
   padding: 4rem 1rem;
+}
+
+h1,
+h2,
+h3 {
+  text-wrap: balance;
 }
 
 h1 {

@@ -1,0 +1,15 @@
+/* Font system. Font files live in the gitignored frontend/public/fonts/ folder
+   (see docs/fonts.md). While a file is missing, text uses the system fallback. */
+@font-face {
+  font-family: "Satoshi";
+  src: url("/fonts/Satoshi-Variable.woff2") format("woff2");
+  font-weight: 300 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* A future display face needs its own family name, not a second "Satoshi" rule. */
+:root {
+  --font-ui: "Satoshi", system-ui, sans-serif;
+  --font-display: "Satoshi", system-ui, sans-serif;
+}

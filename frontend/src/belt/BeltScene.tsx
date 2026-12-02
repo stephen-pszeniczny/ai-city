@@ -38,6 +38,7 @@ import { DESK_LIGHT_COUNT, deskLights } from "./deskLights";
 import { detailFor } from "./lod";
 import { LOOK, motionScale } from "./look";
 import { createKit } from "./materials";
+import { createFrameMeter } from "./perf";
 import { createSpace, type Space } from "./space";
 import { createStation, type StationModule } from "./station";
 import type { DayNight } from "./useDayNight";
@@ -52,6 +53,9 @@ const MODULE_SPOTS: Record<StationModule, THREE.Vector3> = {
   planner: new THREE.Vector3(MODULE_X.planner, 0, 0),
   finance: new THREE.Vector3(MODULE_X.finance, 0, 0),
 };
+const frameMeter = createFrameMeter();
+if (import.meta.env.DEV) window.__aicityPerf = () => frameMeter.stats();
+
 /** Development only (npm run dev): /?growthPreview=<0 to 10> shows the upgrades. Read
  * once, as moving between buildings drops it from the address. */
 const GROWTH_PREVIEW = import.meta.env.DEV ? previewTier(window.location.search) : null;
@@ -282,6 +286,7 @@ export function BeltScene({
     [reducedMotion],
   );
   useFrame((state, delta) => {
+    if (import.meta.env.DEV) frameMeter.push(delta * 1000);
     const t = state.clock.elapsedTime;
     levelUpScene.beforeUpdates();
     if (space) {
