@@ -7,7 +7,14 @@ import * as THREE from "three";
 
 import { LOOK } from "../src/belt/look.ts";
 import type { Pose } from "../src/belt/flightPath.ts";
-import { roomPose, routeBetween, routeIn, routeOut, type Route } from "../src/belt/stationRoute.ts";
+import {
+  roomPose,
+  route,
+  routeBetween,
+  routeIn,
+  routeOut,
+  type Route,
+} from "../src/belt/stationRoute.ts";
 import {
   HALL,
   HATCH,
@@ -27,7 +34,7 @@ const times = (r: Route) => {
 };
 const facing = (p: Pose) => p.target.clone().sub(p.position).normalize();
 const held = (r: Route, t: number) =>
-  r.doorStop !== null && t > r.doorStop.at - 1e-9 && t < r.doorStop.at + r.doorStop.hold + 1e-9;
+  r.stops.some((s) => t > s.at - 1e-9 && t < s.at + s.hold + 1e-9);
 
 const allRoutes = (): [string, Route][] => [
   ["in planner", routeIn("planner", BELT, { stopAtDoor: false })],
@@ -96,16 +103,18 @@ test("durations match LOOK", () => {
     ),
   );
   const door = routeIn("finance", BELT, { stopAtDoor: true });
-  assert.ok(door.doorStop !== null);
-  assert.ok(door.doorStop.hold >= G.swing, "waits until the door is open");
-  assert.ok(door.doorStop.at < LOOK.flights.toStationSeconds);
+  assert.equal(door.stops.length, 1);
+  const stop = door.stops[0]!;
+  assert.equal(stop.kind, "vault");
+  assert.ok(stop.hold >= G.swing, "waits until the door is open");
+  assert.ok(stop.at < LOOK.flights.toStationSeconds);
   // After the stop the camera glides in with the robot, arriving as it sits down.
-  assert.ok(eq(door.duration, door.doorStop.at + door.doorStop.hold + (G.seated - G.swing)));
+  assert.ok(eq(door.duration, stop.at + stop.hold + (G.seated - G.swing)));
 });
 
 test("no stop-and-go", () => {
   for (const [name, r] of allRoutes()) {
-    if (r.doorStop) continue;
+    if (r.stops.length > 0) continue;
     let prev = r.sample(0).position;
     let prevSpeed: number | null = null;
     for (const t of times(r).slice(1)) {
@@ -163,14 +172,40 @@ test("first vault visit stops before the door", () => {
     routeIn("finance", BELT, { stopAtDoor: true }),
     routeBetween("planner", "finance", roomPose("planner"), { stopAtDoor: true }),
   ]) {
-    assert.ok(r.doorStop !== null);
-    const a = r.sample(r.doorStop.at);
-    const b = r.sample(r.doorStop.at + r.doorStop.hold);
+    assert.equal(r.stops.length, 1);
+    const stop = r.stops[0]!;
+    assert.equal(stop.kind, "vault");
+    const a = r.sample(stop.at);
+    const b = r.sample(stop.at + stop.hold);
     assert.ok(near(a.position, b.position) && near(a.target, b.target), "still during the hold");
     assert.ok(a.position.x < VAULT_DOOR.x - 1.2, "short of the door");
     assert.ok(facing(a).x > 0.9, "looking at the door");
   }
-  assert.equal(routeIn("finance", BELT, { stopAtDoor: false }).doorStop, null);
+  assert.deepEqual(routeIn("finance", BELT, { stopAtDoor: false }).stops, []);
+});
+
+test("a route's duration is its legs plus its holds", () => {
+  const eq = (a: number, b: number) => Math.abs(a - b) < 1e-9;
+  const r = routeIn("finance", BELT, { stopAtDoor: true });
+  const stop = r.stops[0]!;
+  assert.ok(eq(r.duration, stop.at + stop.hold + (G.seated - G.swing)));
+});
+
+test("route() rejects a hold count that does not match its legs", () => {
+  const eq = (a: number, b: number) => Math.abs(a - b) < 1e-9;
+  const leg = { duration: 1, weighted: 1, sample: () => roomPose("planner") };
+  assert.throws(() => route([leg], [1]), RangeError);
+  assert.throws(() => route([leg, leg], []), RangeError);
+  assert.throws(() => route([leg, leg], [1, 2]), RangeError);
+  const r = route([leg, leg, leg], [0.5, 0.25]);
+  assert.ok(eq(r.duration, 3.75));
+  assert.deepEqual(
+    r.stops.map((s) => [s.at, s.hold]),
+    [
+      [1, 0.5],
+      [2.5, 0.25],
+    ],
+  );
 });
 
 test("flight in from behind the station stays outside the hull", () => {

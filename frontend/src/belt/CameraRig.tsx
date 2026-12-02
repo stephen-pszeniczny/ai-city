@@ -181,7 +181,7 @@ export function CameraRig({
       const route = fromRoom
         ? routeBetween(fromRoom, toRoom, current, { stopAtDoor })
         : routeIn(toRoom, current, { stopAtDoor });
-      if (route.doorStop) claimVault(now + route.doorStop.at * 1000);
+      for (const stop of route.stops) if (stop.kind === "vault") claimVault(now + stop.at * 1000);
       flight.current = { kind: "route", route, start: now, fovFrom, fovTo: FOV.inside };
     } else if (prev.level === "building" && isStation(prev.id) && view.level === "belt") {
       const route = routeOut(prev.id, current, beltPose.current);

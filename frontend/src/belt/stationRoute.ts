@@ -23,13 +23,16 @@ import {
 
 export type StationRoom = "planner" | "finance";
 
+/** A still hold partway along a route: when it starts and how long it lasts. */
+export type RouteStop = { kind: "hatch" | "vault"; at: number; hold: number };
+
 export type Route = {
-  /** Seconds from start to finish, including any hold at the door. */
+  /** Seconds from start to finish, including any holds. */
   duration: number;
   /** Where the camera is `t` seconds in (clamped to the route's ends). */
   sample(t: number): Pose;
-  /** The first-visit stop at the vault door: when the camera gets there and how long it waits. */
-  doorStop: { at: number; hold: number } | null;
+  /** The holds along the route, in order (`at` is the route time the hold starts). */
+  stops: RouteStop[];
 };
 
 const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
@@ -129,7 +132,7 @@ function blendDir(a: THREE.Vector3, b: THREE.Vector3, k: number, sign: number) {
 }
 const dirOf = (p: Pose) => p.target.clone().sub(p.position).normalize();
 
-type Leg = { duration: number; weighted: number; sample(t: number): Pose };
+export type Leg = { duration: number; weighted: number; sample(t: number): Pose };
 
 /**
  * One smooth leg through `points` (the first is the start pose's position, the
@@ -271,17 +274,35 @@ function makeLeg(
   };
 }
 
-/** A route of one leg, or two legs with a still hold between them. */
-function route(legs: [Leg] | [Leg, Leg], hold: number): Route {
-  const [a, b] = legs;
-  if (!b) return { duration: a.duration, sample: (t) => a.sample(t), doorStop: null };
+/**
+ * A route of N legs flown in order, with a still hold between each pair
+ * (`holds[i]` follows leg i). The only stops so far are the vault door's.
+ */
+export function route(legs: Leg[], holds: number[]): Route {
+  if (holds.length !== legs.length - 1)
+    throw new RangeError(`route needs ${legs.length - 1} holds for ${legs.length} legs`);
+  const stops: RouteStop[] = [];
+  const starts: number[] = []; // route time each leg starts
+  let at = 0;
+  legs.forEach((leg, i) => {
+    starts.push(at);
+    at += leg.duration;
+    if (i < holds.length) {
+      stops.push({ kind: "vault", at, hold: holds[i]! });
+      at += holds[i]!;
+    }
+  });
   return {
-    duration: a.duration + hold + b.duration,
-    doorStop: { at: a.duration, hold },
+    duration: at,
+    stops,
     sample(t) {
-      if (t < a.duration) return a.sample(t);
-      if (t < a.duration + hold) return a.sample(a.duration);
-      return b.sample(t - a.duration - hold);
+      for (let i = 0; i < legs.length; i++) {
+        const end = starts[i]! + legs[i]!.duration;
+        if (t < end || i === legs.length - 1) return legs[i]!.sample(t - starts[i]!);
+        const next = i < holds.length ? end + holds[i]! : end;
+        if (t < next) return legs[i]!.sample(legs[i]!.duration);
+      }
+      throw new RangeError("route has no legs");
     },
   };
 }
@@ -357,7 +378,7 @@ export function routeIn(room: StationRoom, from: Pose, opts: { stopAtDoor: boole
   if (!path.stop) {
     const pts = [from.position.clone(), ...first, ...path.toRoom];
     const seconds = withSwing(LOOK.flights.toStationSeconds, from.position);
-    return route([makeLeg(pts, from, end, seconds, path.toRoom[0]!)], 0);
+    return route([makeLeg(pts, from, end, seconds, path.toRoom[0]!)], []);
   }
   return doorRoute(
     from,
@@ -395,7 +416,7 @@ function doorRoute(
     VAULT_GREETING.seated - VAULT_GREETING.swing,
     0.85, // a short leg: turn from the door to the desk almost all the way
   );
-  return route([leg1, leg2], VAULT_GREETING.swing);
+  return route([leg1, leg2], [VAULT_GREETING.swing]);
 }
 
 /** The route points already past a point that's partway along them are dropped (the reverse of fromPartway). */
@@ -415,7 +436,7 @@ export function routeOut(room: StationRoom, from: Pose, to: Pose): Route {
   if (!inside(from.position)) {
     // Still outside (Back pressed early in the flight in): just pull back to the belt view.
     const back = makeLeg([to.position.clone(), from.position.clone()], to, from, seconds, 0.3);
-    return { duration: seconds, doorStop: null, sample: (t) => back.sample(seconds - t) };
+    return { duration: seconds, stops: [], sample: (t) => back.sample(seconds - t) };
   }
   const path = hatchToRoom(room, { stopAtDoor: false });
   const approach = inside(to.position) ? [] : approachFrom(to.position, room);
@@ -428,7 +449,7 @@ export function routeOut(room: StationRoom, from: Pose, to: Pose): Route {
   ];
   const atRoom = from.position.distanceTo(roomPose(room).position) < 0.05;
   const inward = makeLeg(pts, to, from, seconds, atRoom ? path.toRoom[0]! : 0.3);
-  return { duration: seconds, doorStop: null, sample: (t) => inward.sample(seconds - t) };
+  return { duration: seconds, stops: [], sample: (t) => inward.sample(seconds - t) };
 }
 
 /** From one control room to the other, through the hallways and the hub. */
@@ -449,7 +470,7 @@ export function routeBetween(
   const end = roomPose(toRoom);
   if (!path.stop) {
     const pts = [from.position.clone(), ...first, ...path.toRoom];
-    return route([makeLeg(pts, from, end, LOOK.flights.roomToRoomSeconds, path.toRoom[0]!)], 0);
+    return route([makeLeg(pts, from, end, LOOK.flights.roomToRoomSeconds, path.toRoom[0]!)], []);
   }
   return doorRoute(
     from,
