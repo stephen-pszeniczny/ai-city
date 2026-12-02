@@ -107,7 +107,7 @@ function createRack({
       shown = ids.map((pieceId) => {
         let piece = made.get(pieceId);
         if (!piece) {
-          piece = createPiece(pieceId, tint, kit, ground);
+          piece = createPiece(pieceId, tint, kit, ground, id);
           place?.(pieceId, piece.group);
           tag(piece.group, id);
           made.set(pieceId, piece);

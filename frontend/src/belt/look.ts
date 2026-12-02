@@ -241,6 +241,8 @@ export const LOOK = {
     maxAsteroidScale: 1.3,
     /** A lower limit for one asteroid, such as { jobs: 1.1 }, if it looks fine smaller. */
     scaleByBuilding: { jobs: 1.18, career: 1.18 } as Partial<Record<BuildingId, number>>,
+    /** How big an upgrade piece is drawn, as a fraction of its full size (the owner wants them a little smaller). */
+    pieceSize: 0.9,
     /** Glow of the growth pieces' lights (0 = off, 1 = full). */
     pieceGlow: 1.0,
     /** How much the growth pieces move: drones, satellites, moonlets (0 = still). */

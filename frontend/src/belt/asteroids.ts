@@ -56,9 +56,10 @@ export function createAsteroids(
     const group = new THREE.Group(); // follows the orbit
     const spin = new THREE.Group(); // turns with the asteroid
     group.add(spin);
-    // What an upgrade makes bigger: the rock, the deck and what stands on it. It
-    // scales about the deck's top (`grown` holds it there), so the deck stays at
-    // the same height and the desk, camera and flights don't move.
+    // What an upgrade makes bigger: the rock, its haze, its surface features and the
+    // upgrade pieces. The deck (with its rim and windows), the robot and the desk keep
+    // their size. It scales about the deck's top (`grown` holds it there), so the deck
+    // stays at the same height and the desk, camera and flights don't move.
     const grown = new THREE.Group();
     grown.position.y = DECK_Y;
     const body = new THREE.Group();
@@ -90,7 +91,14 @@ export function createAsteroids(
     // The deck keeps its size at every level: it, its rim and its windows stay outside what grows.
     const fixed = new THREE.Group();
     spin.add(fixed);
-    fixed.add(deck, rim);
+    // The rock's flat top scales about the deck's top, so at the level-up limit it sits a little
+    // under the deck's underside; this skirt under the deck hides that thin gap.
+    const skirt = new THREE.Mesh(
+      keep(new THREE.CylinderGeometry(DECK_R + 0.2, DECK_R + 0.2, 0.16, 56)),
+      mats.darkMetal,
+    );
+    skirt.position.y = DECK_CENTRE_Y - 0.16 - 0.08;
+    fixed.add(deck, rim, skirt);
     // Hangs under the rock (so it never shows in the desk view) and grows with it.
     const haze = createHaze(kit, def.tint, i * 2.3 + 0.7);
     body.add(haze.group);
@@ -159,7 +167,10 @@ export function createAsteroids(
       updates.push(beam.update);
       const site = createWorksite(kit, def.tint);
       site.group.scale.setScalar(0.7);
-      site.group.position.set(-1.3, 0, -2.4); // out of the building view, seen from the belt
+      // Out of the building view, seen from the belt, and the same distance in from the deck's edge
+      // as it was on the old deck (its centre was 0.27 inside it).
+      const at = new THREE.Vector2(-1.3, -2.4).setLength(DECK_R - 0.27);
+      site.group.position.set(at.x, 0, at.y);
       holder.add(site.group);
       updates.push(site.update);
       // ...and "UNDER CONSTRUCTION" floating over it. Hangs from the holder (so it

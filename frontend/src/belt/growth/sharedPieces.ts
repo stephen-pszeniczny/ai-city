@@ -45,31 +45,34 @@ export const lowerInner = (ground: Ground): number =>
   Math.min(8.3, ground.maxRadius(LOWER_Y) + 0.2);
 
 /** A second deck: a wide platform circling the rock's waist, on struts. */
-export function twoLevelDeck(tint: string, kit: Kit, ground: Ground): Piece {
+export function twoLevelDeck(tint: string, kit: Kit, ground: Ground, size = 1): Piece {
   const c = palette(tint, kit);
   const inner = lowerInner(ground);
-  const outer = inner + LOWER_WIDTH;
+  const width = LOWER_WIDTH * size;
+  const outer = inner + width;
   const group = new THREE.Group();
   const b = builder(kit);
-  annulus(b, inner, outer, LOWER_Y, 0.2, c.dark);
-  annulus(b, inner + 0.2, outer - 0.2, LOWER_Y + 0.025, 0.04, c.deep);
-  b.hoop(outer, 0.07, c.lit, [0, LOWER_Y + 0.02, 0]);
-  b.hoop(inner, 0.035, c.soft, [0, LOWER_Y + 0.02, 0]);
+  annulus(b, inner, outer, LOWER_Y, 0.2 * size, c.dark);
+  annulus(b, inner + 0.2 * size, outer - 0.2 * size, LOWER_Y + 0.025, 0.04 * size, c.deep);
+  b.hoop(outer, 0.07 * size, c.lit, [0, LOWER_Y + 0.02, 0]);
+  b.hoop(inner, 0.035 * size, c.soft, [0, LOWER_Y + 0.02, 0]);
   for (let k = 0; k < 40; k++) {
     const degrees = k * 9 + 4;
     // Lit windows round the platform's edge.
     const at = polar(degrees, outer + 0.015, LOWER_Y - 0.1);
-    b.box(0.04, 0.1, 0.34, c.white_lamp, at, { turn: [0, (-degrees * Math.PI) / 180, 0] });
+    b.box(0.04 * size, 0.1 * size, 0.34 * size, c.white_lamp, at, {
+      turn: [0, (-degrees * Math.PI) / 180, 0],
+    });
   }
   for (let k = 0; k < 12; k++) {
     const degrees = k * 30 + 12;
     const foot = polar(degrees, ground.radius((degrees * Math.PI) / 180, -2.3) - 0.2, -2.3);
     const under = polar(degrees, inner + 0.35, LOWER_Y - 0.18);
-    b.rod(foot, under, 0.07, c.steel);
+    b.rod(foot, under, 0.07 * size, c.steel);
     b.rod(
       polar(degrees, inner + 0.1, LOWER_Y - 0.12),
       polar(degrees, inner - 0.9, LOWER_Y),
-      0.05,
+      0.05 * size,
       c.steel,
     );
   }

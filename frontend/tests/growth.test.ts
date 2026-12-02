@@ -432,11 +432,11 @@ test("growth stays off the desk, away from the camera and clear of the neighbour
           });
         }
       }
-      // Neighbours' centres are about 32.7 apart and the station's truss ends 21 away. The
-      // limit was 14 for the old rock; the rock is 10 percent bigger, so the lower deck and the
-      // dish platforms moved out by 0.4 and the reach went up: 15 still leaves 6 to the station
-      // truss and over 7 to a grown neighbour's rock (1.3 times 5.28 times 1.5 is about 10.3).
-      assert.ok(widest <= 15, `${id} tier ${tier} reaches ${widest.toFixed(1)}`);
+      // Neighbours' centres are about 32.7 apart and the station's truss ends 21 away. The belt
+      // radius is 38, so the worst reach (Opportunity Office tier 10, 13.86) leaves 38 - 13.86 - 21
+      // = 3.1 to the truss, and 32.7 - 13.86 - 10.3 = 8.5 to a grown neighbour's rock (1.3 times
+      // 5.28 times 1.5 is about 10.3).
+      assert.ok(widest <= 14, `${id} tier ${tier} reaches ${widest.toFixed(1)}`);
       assert.ok(closest > 0.9, `${id} tier ${tier} comes ${closest.toFixed(2)} from the camera`);
       assert.equal(onDesk, "", `${id} tier ${tier}`);
     }
