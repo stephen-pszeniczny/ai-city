@@ -28,8 +28,15 @@ test("a geometry survives being stored and loaded", () => {
       3,
     ),
   );
+  geo.setAttribute(
+    "vein",
+    new THREE.Float32BufferAttribute(
+      new Float32Array(geo.attributes.position!.count).fill(0.25),
+      1,
+    ),
+  );
   const back = arraysToGeometry(geometryToArrays(geo));
-  for (const name of ["position", "normal", "color"]) {
+  for (const name of ["position", "normal", "color", "vein"]) {
     assert.deepEqual(
       Array.from(back.getAttribute(name).array),
       Array.from(geo.getAttribute(name).array),
@@ -43,6 +50,7 @@ test("a stored rock is found again by its seed, tint and detail", () => {
   fake.setAttribute("position", new THREE.Float32BufferAttribute([9, 9, 9, 8, 8, 8, 7, 7, 7], 3));
   fake.setAttribute("normal", new THREE.Float32BufferAttribute([0, 1, 0, 0, 1, 0, 0, 1, 0], 3));
   fake.setAttribute("color", new THREE.Float32BufferAttribute([1, 0, 0, 1, 0, 0, 1, 0, 0], 3));
+  fake.setAttribute("vein", new THREE.Float32BufferAttribute([0, 0.5, 1], 1));
   rememberRock(4.2, "#123456", 3, geometryToArrays(fake));
   const geo = storedRock(4.2, "#123456", 3);
   assert.ok(geo);

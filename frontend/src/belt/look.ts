@@ -193,6 +193,16 @@ export const LOOK = {
     maxSeparateShuttles: 3,
   },
 
+  /** The large asteroids' surface: glowing mineral veins and the night-side rim light. */
+  asteroids: {
+    /** Brightness of the vein glow (0 = off, 1 = as designed). */
+    veinGlow: 1,
+    /** How much the veins pulse (0 = steady glow, 1 = as designed). */
+    veinPulse: 1,
+    /** The faint rim light that keeps the rock readable at night (0 = off). */
+    rimLight: 1,
+  },
+
   /** Upgrades: the pieces each building gains every 10 levels. */
   growth: {
     /** The most an asteroid grows by tier 10 (1 = never grows). */

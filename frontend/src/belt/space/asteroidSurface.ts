@@ -123,3 +123,16 @@ export function rockPalette(tint: string): RockPalette {
     rimLight: hslToHex(hue, 0.85, RIM_L),
   };
 }
+
+/** The private helpers and tuning values, so a change to any of them changes the stored-rock fingerprint. */
+export const SURFACE_CODE = [
+  seedOffset,
+  ridge,
+  lineField,
+  hslToHex,
+  hueOf,
+  isWarm,
+  smooth,
+  [DECK_SHOULDER, WIND, CRACK_FREQ, CRACK_WIDTH, VEIN_FREQ, VEIN_WIDTH, VEIN_BRANCH_FREQ].join(),
+  [VEIN_BRANCH_WIDTH, BASE_L, COOL_BASE_L, DUST_L, VEIN_L, RIM_L, WARM_SAT, COOL_SAT].join(),
+];
