@@ -209,6 +209,22 @@ export function createGrowth({
     mountFor: (pieceId) => (DESK_PIECES.has(pieceId) ? onDesk : pieces),
   });
   let landmark = first;
+  // Flight School's ship pad stands on the fixed deck, so its landmark (every stage) is held there
+  // while the rock grows: scaled by 1/s about the deck's centre (the holder grows by s).
+  const deckHeld = ladder === "career";
+  const homes = new Map<THREE.Group, THREE.Vector3>();
+  let growth = 1;
+  const holdOnDeck = (model: Model) => {
+    if (!deckHeld) return;
+    let home = homes.get(model.group);
+    if (!home) homes.set(model.group, (home = model.group.position.clone()));
+    model.group.scale.setScalar(1 / growth);
+    model.group.position.copy(home).divideScalar(growth);
+  };
+  const holdLandmarks = (scale: number) => {
+    growth = scale;
+    stages.forEach(holdOnDeck);
+  };
   let labelHeight = LABEL_HEIGHT;
   /** The grown ship on the landmark on show, if it has one. */
   let ship: THREE.Object3D | undefined;
@@ -234,7 +250,10 @@ export function createGrowth({
     pieces,
     landmark: () => landmark.group,
     labelHeight: () => labelHeight,
-    setScale: (scale) => rack.anchor(scale),
+    setScale: (scale) => {
+      rack.anchor(scale);
+      holdLandmarks(scale);
+    },
     setTier(wanted) {
       if (!ladder) return;
       const tier = clampTier(wanted);
@@ -252,6 +271,7 @@ export function createGrowth({
       const scale = asteroidScaleAt(tier, ladder);
       onScale(scale);
       rack.anchor(scale);
+      holdLandmarks(scale);
       handle.tier = tier;
       // Anything just shown starts where the others are, even while they're held.
       if (landmark !== first) landmark.update(rack.time());

@@ -186,11 +186,11 @@ function radar(stage: Stage, tint: string, kit: Kit): Model {
 
 // --- Flight School: the ship ---------------------------------------------------
 
-/** Each stage's ship: how big, and how high it hovers. */
+/** Each stage's ship: how big, and how high it hovers (the grown stages are upgrades, at the upgrade size). */
 export const SHIP_REST = {
-  2: { size: 1.35, y: 3.0 },
-  3: { size: 1.8, y: 3.4 },
-  4: { size: 2.15, y: 3.9 },
+  2: { size: 1.35 * K, y: 3.0 * K },
+  3: { size: 1.8 * K, y: 3.4 * K },
+  4: { size: 2.15 * K, y: 3.9 * K },
 } as const;
 
 /** A solid ship, nose along +z, at its stage's size. */
@@ -279,7 +279,7 @@ function hangarShip(stage: Stage, tint: string, kit: Kit): Model {
   const c = palette(tint, kit);
   const group = new THREE.Group();
   const spot = LANDMARK_SPOT;
-  const wide = { 2: 0.95, 3: 1.25, 4: 1.5 }[stage];
+  const wide = { 2: 0.95 * K, 3: 1.25 * K, 4: 1.5 * K }[stage];
   const b = builder(kit);
   b.cylinder(wide, wide + 0.15, 0.2, c.dark, [spot.x, 0.08, spot.z], { sides: 32 });
   b.hoop(wide, 0.06, c.lit, [spot.x, 0.19, spot.z]);

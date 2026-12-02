@@ -21,7 +21,7 @@ test("every Opportunity Office piece is at the upgrade size except the deck-anch
   for (const id of ids) {
     const expected = JOBS_ANCHORED.has(id) ? 1 : SIZE;
     assert.equal(pieceSizeOf(id, "jobs"), expected, id);
-    assert.equal(pieceSizeOf(id, "career"), 1, `${id} is full size for other buildings`);
+    assert.equal(pieceSizeOf(id, "planner"), 1, `${id} is full size for other buildings`);
   }
 });
 

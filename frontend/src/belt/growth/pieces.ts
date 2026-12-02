@@ -106,8 +106,27 @@ const JOBS_FIT: Partial<Record<PieceId, Fit>> = {
   moonlet: { pivot: ORIGIN },
   moonletRelay: { pivot: ORIGIN },
 };
+/**
+ * Flight School. The runway lights and strip hug the deck, and the flying ship leaves from the
+ * landmark's pad on the deck (the landmark is anchored too, in applyGrowth.ts), so those three are
+ * anchored. The rest stand on the rock and shrink about their own spot; the lower deck and the
+ * control tower on it are built at the upgrade size by their models.
+ */
+const CAREER_FIT: Partial<Record<PieceId, Fit>> = {
+  runwayLights: { anchored: true },
+  runwayStrip: { anchored: true },
+  shipLaunch: { anchored: true },
+  hangarDome: { pivot: (ground) => career.hangarSpot(ground) },
+  launchTower: { pivot: (ground) => career.launchSpot(ground) },
+  deskRocket: { pivot: ORIGIN },
+  fuelFarm: { pivot: (ground) => career.farmCentre(ground) },
+  controlTower: { pivot: (ground) => career.towerSpot(ground, LOOK.growth.pieceSize) },
+  gantryArm: { pivot: (ground) => career.gantrySpot(ground) },
+  moonlet: { pivot: ORIGIN },
+  trainingDrones: { pivot: ORIGIN },
+};
 /** Each building's fit table, by building id. A building not listed here is drawn as its models are. */
-const FITS: Record<string, Partial<Record<PieceId, Fit>>> = { jobs: JOBS_FIT };
+const FITS: Record<string, Partial<Record<PieceId, Fit>>> = { jobs: JOBS_FIT, career: CAREER_FIT };
 /** The pieces of a building that keep their full size because the deck edge fixes them. */
 const anchoredOf = (building: string): ReadonlySet<PieceId> =>
   new Set(
@@ -116,7 +135,11 @@ const anchoredOf = (building: string): ReadonlySet<PieceId> =>
       .map(([id]) => id as PieceId),
   );
 export const JOBS_ANCHORED: ReadonlySet<PieceId> = anchoredOf("jobs");
-const ANCHORED: Record<string, ReadonlySet<PieceId>> = { jobs: JOBS_ANCHORED };
+export const CAREER_ANCHORED: ReadonlySet<PieceId> = anchoredOf("career");
+const ANCHORED: Record<string, ReadonlySet<PieceId>> = {
+  jobs: JOBS_ANCHORED,
+  career: CAREER_ANCHORED,
+};
 
 /** The size a building's piece is drawn at: upgrades at the upgrade size for a building with a fit table, but not the deck-anchored. */
 export function pieceSizeOf(id: PieceId, building?: string): number {
