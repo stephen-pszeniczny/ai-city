@@ -213,6 +213,12 @@ export const LOOK = {
       lights: 1,
       /** Speed of what moves on them: spinning dishes, pulses, blinks (0 = still). */
       motion: 1,
+      /** Extra brightness on their glowing parts, on top of `lights` (they must read from the belt). */
+      glow: 1.9,
+      /** Size of their lamps (1 = as first drawn). */
+      lampSize: 1.5,
+      /** A model may grow to this times its drawn size to fill its footprint, never past its caps. */
+      fill: 1.3,
     },
     /** The holographic haze hanging under each asteroid. */
     haze: {

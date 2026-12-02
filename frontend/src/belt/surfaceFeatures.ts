@@ -30,6 +30,8 @@ type Ctx = {
   /** A model hanging on the flank: its footing digs deeper into the rock. */
   side: boolean;
   anim: Anim[];
+  /** Lamp size multiplier (LOOK.asteroids.features.lampSize). */
+  lampSize: number;
   /** A glow in any colour, scaled by LOOK.asteroids.features.lights. */
   lit(hex: THREE.ColorRepresentation, k: number): THREE.Material;
   /** Which of several models of one kind this is (the n-th cabin). */
@@ -39,26 +41,46 @@ type Ctx = {
 
 type Shared = {
   ball: THREE.BufferGeometry;
+  ore: THREE.BufferGeometry;
   dish: THREE.MeshStandardMaterial;
   flag: THREE.MeshStandardMaterial;
   leaf: THREE.MeshStandardMaterial;
-  ore: THREE.BufferGeometry;
 };
-const sharedByKit = new WeakMap<object, Shared>();
+// Geometry and plain materials are made once per kit; the tinted ones once per kit and tint
+// (one kit serves every asteroid, so a cache keyed by the kit alone would give all of them
+// the first asteroid's colour).
+const sharedByKit = new WeakMap<object, Map<string, Shared>>();
 function sharedFor(kit: Kit, tint: string): Shared {
-  let s = sharedByKit.get(kit);
+  let byTint = sharedByKit.get(kit);
+  if (!byTint) sharedByKit.set(kit, (byTint = new Map()));
+  let s = byTint.get(tint);
   if (!s) {
+    const first = byTint.values().next().value as Shared | undefined;
     const c = new THREE.Color(tint);
     s = {
-      ball: kit.keep(new THREE.SphereGeometry(1, 8, 6)),
-      dish: kit.keep(
-        new THREE.MeshStandardMaterial({
-          color: 0xdfe6ee,
-          roughness: 0.35,
-          metalness: 0.5,
-          side: THREE.DoubleSide,
-        }),
-      ),
+      ball: first?.ball ?? kit.keep(new THREE.SphereGeometry(1, 8, 6)),
+      ore: first?.ore ?? kit.keep(new THREE.OctahedronGeometry(1, 0)),
+      dish:
+        first?.dish ??
+        kit.keep(
+          new THREE.MeshStandardMaterial({
+            color: 0xdfe6ee,
+            roughness: 0.35,
+            metalness: 0.5,
+            side: THREE.DoubleSide,
+          }),
+        ),
+      leaf:
+        first?.leaf ??
+        kit.keep(
+          new THREE.MeshStandardMaterial({
+            color: 0x4fbf6a,
+            emissive: 0x1a5a2a,
+            emissiveIntensity: 0.6,
+            roughness: 0.8,
+            flatShading: true,
+          }),
+        ),
       flag: kit.keep(
         new THREE.MeshStandardMaterial({
           color: c,
@@ -68,18 +90,8 @@ function sharedFor(kit: Kit, tint: string): Shared {
           side: THREE.DoubleSide,
         }),
       ),
-      leaf: kit.keep(
-        new THREE.MeshStandardMaterial({
-          color: 0x4fbf6a,
-          emissive: 0x1a5a2a,
-          emissiveIntensity: 0.6,
-          roughness: 0.8,
-          flatShading: true,
-        }),
-      ),
-      ore: kit.keep(new THREE.OctahedronGeometry(1, 0)),
     };
-    sharedByKit.set(kit, s);
+    byTint.set(tint, s);
   }
   return s;
 }
@@ -98,7 +110,7 @@ function rad(d: number) {
 
 /** A footing that hides small gaps between a model and the uneven rock: sunk into it. */
 function foot(c: Ctx, r: number) {
-  const depth = c.side ? 0.34 : 0.2;
+  const depth = c.side ? 0.26 : 0.2;
   c.b.cylinder(r, r * 1.02, depth, c.P.dark, [0, 0.02 - depth / 2, 0], { sides: 20 });
 }
 
@@ -129,6 +141,7 @@ function blinker(
   offset = 0,
   mat: THREE.Material = c.lit(c.P.tint, 3),
 ) {
+  r *= c.lampSize;
   const m = new THREE.Mesh(c.shared.ball, mat);
   m.scale.setScalar(r);
   m.position.set(...at);
@@ -155,6 +168,7 @@ function chase(
   period: number,
   phases: number,
 ) {
+  r *= c.lampSize;
   const mesh = new THREE.InstancedMesh(c.shared.ball, mat, spots.length);
   mesh.frustumCulled = false;
   const o = new THREE.Object3D();
@@ -270,7 +284,7 @@ const MODELS: Record<string, (c: Ctx) => void> = {
   observatoryDome(c) {
     const { b, P } = c;
     foot(c, 0.55);
-    b.cylinder(0.5, 0.52, 0.16, P.deep, [0, 0.08, 0], { sides: 24 });
+    b.cylinder(0.5, 0.52, 0.16, P.paint, [0, 0.08, 0], { sides: 24 });
     b.add(new THREE.SphereGeometry(0.44, 22, 8, 0, TAU, 0, Math.PI / 2), P.glass, [0, 0.16, 0]);
     b.hoop(0.46, 0.02, c.lit(P.tint, 1.6), [0, 0.18, 0]);
     b.rod(new THREE.Vector3(0, 0.2, 0), new THREE.Vector3(0, 0.48, 0.2), 0.04, P.steel);
@@ -395,7 +409,7 @@ const MODELS: Record<string, (c: Ctx) => void> = {
     blinker(c, [-0.72, 1.18, 0], 0.035, 1.5);
     // A runner light goes through the hoops in turn.
     const run = new THREE.Mesh(c.shared.ball, c.lit(WHITE, 3));
-    run.scale.setScalar(0.05);
+    run.scale.setScalar(0.05 * c.lampSize);
     c.root.add(run);
     c.anim.push((t) => {
       const k = (t * 0.45) % 1;
@@ -516,7 +530,7 @@ const MODELS: Record<string, (c: Ctx) => void> = {
     const { b, P } = c;
     const v = c.variant % 3;
     foot(c, 0.32);
-    b.cylinder(0.24, 0.25, 0.3, P.white, [0, 0.15, 0], { sides: 14 });
+    b.cylinder(0.24, 0.25, 0.3, P.paint, [0, 0.15, 0], { sides: 14 });
     const warm = c.lit(WARM, 1.6);
     const wins = c.lite ? 3 : 5;
     for (let i = 0; i < wins; i++) {
@@ -526,11 +540,11 @@ const MODELS: Record<string, (c: Ctx) => void> = {
       });
     }
     b.box(0.07, 0.15, 0.03, c.lit(WARM, 2.2), [0, 0.085, 0.245]);
-    if (v === 0) b.cylinder(0, 0.31, 0.26, P.paint, [0, 0.43, 0], { sides: 14 });
+    if (v === 0) b.cylinder(0, 0.31, 0.26, P.white, [0, 0.43, 0], { sides: 14 });
     else if (v === 1)
-      b.add(new THREE.SphereGeometry(0.28, 14, 6, 0, TAU, 0, Math.PI / 2), P.paint, [0, 0.3, 0]);
+      b.add(new THREE.SphereGeometry(0.28, 14, 6, 0, TAU, 0, Math.PI / 2), P.white, [0, 0.3, 0]);
     else {
-      b.cylinder(0.29, 0.29, 0.05, P.paint, [0, 0.33, 0], { sides: 14 });
+      b.cylinder(0.29, 0.29, 0.05, P.white, [0, 0.33, 0], { sides: 14 });
       b.box(0.06, 0.12, 0.06, P.dark, [0.12, 0.42, -0.08]);
     }
     b.ball(0.02, c.lit(WHITE, 2.5) as THREE.Material, [0.1, 0.27, 0.27]);
@@ -554,6 +568,9 @@ const MODELS: Record<string, (c: Ctx) => void> = {
       });
     }
     b.ball(0.04, c.lit(WARM, 2.6) as THREE.Material, [0.0, 0.34, 0.0]);
+    // A lit mast with a bright cap, so the bubble reads from the belt.
+    b.rod(new THREE.Vector3(0, 0.1, 0), new THREE.Vector3(0, 0.72, 0), 0.014, c.lit(P.tint, 1.8));
+    blinker(c, [0, 0.76, 0], 0.04, 1.7, 0.2);
     b.add(new THREE.SphereGeometry(0.5, 22, 8, 0, TAU, 0, Math.PI / 2), P.glass, [0, 0.08, 0]);
   },
   ringPad(c) {
@@ -573,7 +590,7 @@ const MODELS: Record<string, (c: Ctx) => void> = {
   runway(c) {
     const { b, P } = c;
     foot(c, 0.7);
-    b.box(1.6, 0.03, 0.3, P.dark, [0, 0.015, 0]);
+    b.box(1.6, 0.03, 0.3, P.deep, [0, 0.015, 0]);
     const step = c.lite ? 0.4 : 0.2;
     for (let x = -0.6; x <= 0.601; x += step) b.box(0.12, 0.012, 0.025, P.white, [x, 0.036, 0]);
     for (const x of [-0.75, 0.75]) b.box(0.03, 0.012, 0.22, c.lit(P.tint, 1.6), [x, 0.036, 0]);
@@ -668,18 +685,19 @@ const MODELS: Record<string, (c: Ctx) => void> = {
     const mesh = new THREE.InstancedMesh(c.shared.ball, c.lit(WHITE, 3.2), list.length * per);
     mesh.frustumCulled = false;
     const o = new THREE.Object3D();
-    o.scale.setScalar(0.035);
+    o.scale.setScalar(0.035 * c.lampSize);
     c.root.add(mesh);
     c.anim.push((t) => {
       let k = 0;
-      list.forEach(([x, z, h], i) => {
+      for (let i = 0; i < list.length; i++) {
+        const [x, z, h] = list[i]!;
         for (let p = 0; p < per; p++) {
           const u = (t * (0.22 + i * 0.03) + p / per + i * 0.37) % 1;
           o.position.set(x, 0.14 + u * (h * 0.85), z);
           o.updateMatrix();
           mesh.setMatrixAt(k++, o.matrix);
         }
-      });
+      }
       mesh.instanceMatrix.needsUpdate = true;
     });
     blinker(c, [0, 0.1 + 2.25 + 0.03, 0], 0.03, 1.9);
@@ -704,27 +722,98 @@ const MODELS: Record<string, (c: Ctx) => void> = {
 
 // ---------------------------------------------------------------- placement
 
-/** The flank's outward normal at azimuth `az`, height `y`, from the rock's reach around it. */
-function flankNormal(ground: Ground, az: number, y: number, out: THREE.Vector3): THREE.Vector3 {
-  const dy = 0.5;
-  const da = rad(8);
-  const r0 = ground.radius(az, y);
+/**
+ * Seat a model on the flank: the base plane lies on the rock under its footprint. The normal
+ * comes from the rock's reach a footprint's width to each side and above and below the spot;
+ * the plane is then moved along it to the average of eight samples round the rim, so the rim
+ * meets the rock (the footing hides what's left).
+ */
+function seatOnFlank(
+  ground: Ground,
+  az: number,
+  size: number,
+  pos: THREE.Vector3,
+  quat: THREE.Quaternion,
+): void {
+  const reachAt = (a: number, y: number) => ground.radius(a + BIN_NUDGE, y);
+  const at = (a: number, y: number, out: THREE.Vector3) => {
+    const r = reachAt(a, y);
+    return out.set(Math.cos(a) * r, y, Math.sin(a) * r);
+  };
+  const r0 = reachAt(az, SIDE_Y);
+  if (r0 <= 0) {
+    pos.set(Math.cos(az) * 5, SIDE_Y, Math.sin(az) * 5);
+    return;
+  }
+  const rho = size * 0.8;
+  const da = rho / r0;
   const [c, s] = [Math.cos(az), Math.sin(az)];
-  out.set(c, 0, s);
-  if (r0 <= 0) return out;
-  const drdy = (ground.radius(az, y + dy) - ground.radius(az, y - dy)) / (2 * dy);
-  const drda = (ground.radius(az + da, y) - ground.radius(az - da, y)) / (2 * da);
-  const tAz = new THREE.Vector3(drda * c - r0 * s, 0, drda * s + r0 * c);
-  const tY = new THREE.Vector3(drdy * c, 1, drdy * s);
-  const n = tAz.cross(tY);
-  if (n.lengthSq() < 1e-9) return out;
-  if (n.x * c + n.z * s < 0) n.negate();
-  return out.copy(n.normalize());
+  const along = at(az + da, SIDE_Y, new THREE.Vector3()).sub(
+    at(az - da, SIDE_Y, new THREE.Vector3()),
+  );
+  const across = at(az, SIDE_Y + rho, new THREE.Vector3()).sub(
+    at(az, SIDE_Y - rho, new THREE.Vector3()),
+  );
+  const n = along.cross(across);
+  if (n.lengthSq() < 1e-9) n.set(c, 0, s);
+  else if (n.x * c + n.z * s < 0) n.negate();
+  n.normalize();
+  // Refine: a least-squares plane h = a*x + b*y + d through samples over the footprint, in the
+  // frame (u along the flank, v = n x u, n), so the plane follows the rock's average slope.
+  const centre = at(az, SIDE_Y, new THREE.Vector3());
+  const u = new THREE.Vector3(-s, 0, c);
+  const v = new THREE.Vector3().crossVectors(n, u).normalize();
+  u.crossVectors(v, n).normalize();
+  const p = new THREE.Vector3();
+  let [sxx, sxy, sx, syy, sy, sn, sxh, syh, sh] = [0, 0, 0, 0, 0, 0, 0, 0, 0];
+  const add = (da2: number, dy2: number) => {
+    at(az + da2 / r0, SIDE_Y + dy2, p).sub(centre);
+    const [x, y, h] = [p.dot(u), p.dot(v), p.dot(n)];
+    sxx += x * x;
+    sxy += x * y;
+    sx += x;
+    syy += y * y;
+    sy += y;
+    sn += 1;
+    sxh += x * h;
+    syh += y * h;
+    sh += h;
+  };
+  add(0, 0);
+  for (let k = 0; k < 8; k++) {
+    const phi = (k / 8) * Math.PI * 2;
+    add(Math.cos(phi) * rho, Math.sin(phi) * rho);
+    add(Math.cos(phi) * rho * 0.5, Math.sin(phi) * rho * 0.5);
+  }
+  // Solve [sxx sxy sx; sxy syy sy; sx sy sn] [a b d] = [sxh syh sh] (Cramer's rule).
+  const det3 = (m: number[]) =>
+    m[0]! * (m[4]! * m[8]! - m[5]! * m[7]!) -
+    m[1]! * (m[3]! * m[8]! - m[5]! * m[6]!) +
+    m[2]! * (m[3]! * m[7]! - m[4]! * m[6]!);
+  const A = [sxx, sxy, sx, sxy, syy, sy, sx, sy, sn];
+  const D = det3(A);
+  let [fa, fb, fd] = [0, 0, 0];
+  if (Math.abs(D) > 1e-9) {
+    const col = (i: number) => {
+      const m = A.slice();
+      m[i] = sxh;
+      m[i + 3] = syh;
+      m[i + 6] = sh;
+      return det3(m) / D;
+    };
+    [fa, fb, fd] = [col(0), col(1), col(2)];
+  }
+  const n2 = n.clone().addScaledVector(u, -fa).addScaledVector(v, -fb).normalize();
+  pos.copy(centre).addScaledVector(n, fd - 0.02);
+  n.copy(n2);
+  quat.setFromUnitVectors(UP, n);
 }
 
 /**
- * Scale a finished model down only if it would pass its spot's footprint or height cap (at any
- * pose of its animations). The designs fit already; this is the guarantee.
+ * Size a finished model to its spot: down if it would pass the footprint or height cap, up
+ * (to LOOK's `fill`) if there is headroom, so it fills its footprint. It samples 12 poses of
+ * the animations, which is enough only because they are smooth and periodic (sine sweeps and
+ * short looping runs), so a pose between samples cannot go meaningfully past the extremes.
  */
 function fit(model: THREE.Group, anim: Anim[], spot: FeatureSpot): number {
   const p = new THREE.Vector3();
@@ -752,9 +841,8 @@ function fit(model: THREE.Group, anim: Anim[], spot: FeatureSpot): number {
     });
   }
   for (const a of anim) a(0);
-  const k =
-    Math.min(1, spot.size / (radius || 1), spot.height / (top || 1)) *
-    (radius > spot.size || top > spot.height ? 0.995 : 1);
+  const room = Math.min(spot.size / (radius || 1), spot.height / (top || 1));
+  const k = Math.min(LOOK.asteroids.features.fill, room) * (room < 1 ? 0.995 : 0.999);
   model.scale.setScalar(k);
   return k;
 }
@@ -776,10 +864,9 @@ export function createSurfaceFeatures(id: BuildingId, kit: Kit, ground: Ground):
   const shared = sharedFor(kit, tint);
   const lite = qualityPreset(LOOK.quality.level).particleScale < 1;
   const lights = cfg.lights * LOOK.growth.pieceGlow;
-  const lit = (hex: THREE.ColorRepresentation, k: number) => kit.glow(hex, k * lights);
+  const lit = (hex: THREE.ColorRepresentation, k: number) => kit.glow(hex, k * lights * cfg.glow);
   const anims: Anim[] = [];
   const seen = new Map<string, number>();
-  const normal = new THREE.Vector3();
 
   for (const spot of [...layout.features, layout.pad]) {
     const make = MODELS[spot.kind];
@@ -789,7 +876,19 @@ export function createSurfaceFeatures(id: BuildingId, kit: Kit, ground: Ground):
     const model = new THREE.Group();
     const b = builder(kit);
     const anim: Anim[] = [];
-    make({ kit, P, b, root: model, lite, side: spot.onSide, anim, lit, variant, shared });
+    make({
+      kit,
+      P,
+      b,
+      root: model,
+      lite,
+      side: spot.onSide,
+      anim,
+      lit,
+      variant,
+      shared,
+      lampSize: cfg.lampSize,
+    });
     b.into(model);
     fit(model, anim, spot);
 
@@ -797,12 +896,7 @@ export function createSurfaceFeatures(id: BuildingId, kit: Kit, ground: Ground):
     placed.name = spot.kind;
     const az = rad(spot.angleDeg);
     if (spot.onSide) {
-      // Read the rock's reach a hair inside the bearing's bin, not on its edge.
-      const reach = ground.radius(az + BIN_NUDGE, SIDE_Y) || spot.radialOffset;
-      placed.position.set(Math.cos(az) * (reach - 0.02), SIDE_Y, Math.sin(az) * (reach - 0.02));
-      flankNormal(ground, az, SIDE_Y, normal);
-      normal.y += 0.45; // lean it up so a pad reads as a ledge, not a wall plate
-      placed.quaternion.setFromUnitVectors(UP, normal.normalize());
+      seatOnFlank(ground, az, spot.size, placed.position, placed.quaternion);
     } else {
       const x = Math.cos(az) * spot.radialOffset;
       const z = Math.sin(az) * spot.radialOffset;

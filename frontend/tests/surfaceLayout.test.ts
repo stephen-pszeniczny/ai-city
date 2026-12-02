@@ -324,5 +324,12 @@ test("the seven layouts are pairwise different in kinds and in angles", () => {
 });
 
 test("surface features are on by default", () => {
-  assert.deepEqual(LOOK.asteroids.features, { enabled: true, lights: 1, motion: 1 });
+  assert.deepEqual(LOOK.asteroids.features, {
+    enabled: true,
+    lights: 1,
+    motion: 1,
+    glow: 1.9,
+    lampSize: 1.5,
+    fill: 1.3,
+  });
 });
