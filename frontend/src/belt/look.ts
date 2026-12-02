@@ -20,6 +20,17 @@ export const LOOK = {
     funActions: 0.15,
   },
 
+  /** The small rocks between the asteroids (counts drop on Balanced). */
+  belt: {
+    rocks: 900,
+    /** Different pebble shapes. */
+    shapes: 8,
+    /** Share of rocks that glow and pulse slowly (0 = none). */
+    glowShare: 0.08,
+    /** Scales every rock's size (1 = as designed). */
+    sizeSpread: 1,
+  },
+
   /** Desk gadgets: the toy rocket, mail drone, radar and so on. */
   gadgets: { enabled: true, speed: 1.0 },
   /** How high the hologram floats above the asteroid's deck. */
@@ -112,7 +123,34 @@ export const LOOK = {
     },
   },
 
-  earth: { cityLights: 1.0, cloudSpeed: 1.0 },
+  earth: {
+    cityLights: 1.0,
+    cloudSpeed: 1.0,
+    /** Size of the painted Earth maps (1 = 1536 pixels wide, a little smaller on Balanced). */
+    textureScale: 1,
+    /** How dramatic the atmosphere glow is at night (1 = as before). Day is unchanged. */
+    nightGlow: 1.4,
+  },
+
+  space: {
+    /** Small distant planets and a second galaxy in the far sky. */
+    planets: {
+      enabled: true,
+      /** Brightness of the planets and the galaxy (1 = as designed, 0 = invisible). */
+      brightness: 1,
+      /** How open the gas giant's ring looks, radians from edge-on. */
+      ringTilt: 0.35,
+    },
+    /** The distinct nebula clouds in the far sky. */
+    nebula: {
+      /** Cloud brightness (1 = as designed, 0 = invisible). */
+      brightness: 1,
+      /** How fast the clouds drift (1 = as designed, 0 = still). */
+      drift: 1,
+      /** Colour strength (1 = as designed, 0 = grey). */
+      colour: 1,
+    },
+  },
 
   dayNight: {
     /** Seconds the sunset/sunrise fade takes when it switches while you watch. */

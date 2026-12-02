@@ -2,10 +2,13 @@
 import * as THREE from "three";
 
 import { LOOK } from "../look";
-import { context2d, fbm, makeCanvas, softGlow } from "./noise";
+import { qualityPreset } from "../quality";
+import { paintNebula } from "./nebulaTexture";
+import { softGlow } from "./noise";
+import { SUN_DIR } from "./skyDirections";
+import { nebulaClouds, nebulaPeakAlpha } from "./skyLayout";
 
-/** Direction of the sun (also used for lighting and Earth's day side). */
-export const SUN_DIR = new THREE.Vector3(-0.36, 0.16, -0.92).normalize();
+export { SUN_DIR };
 
 export type Sky = {
   /** Stars, Milky Way and nebulae: turns slowly as the station spins. */
@@ -19,6 +22,9 @@ export type Sky = {
 };
 
 const DAY_STARS = 0.75;
+/** Behind the planets (6500) and the sun, inside the stars (7000 and beyond). */
+const NEBULA_RADIUS = 6800;
+const NEBULA_SEED = 184;
 
 export function createSky(pixelRatio: number): Sky {
   const far = new THREE.Group();
@@ -88,59 +94,84 @@ export function createSky(pixelRatio: number): Sky {
   };
   far.add(starField(9000, false), starField(26000, true));
 
-  const cloudTexture = (seed: number): THREE.CanvasTexture => {
-    const s = 256;
-    const c = makeCanvas(s, s);
-    const g = context2d(c);
-    const img = g.createImageData(s, s);
-    for (let y = 0; y < s; y++) {
-      for (let x = 0; x < s; x++) {
-        const dx = x / s - 0.5;
-        const dy = y / s - 0.5;
-        const r = Math.sqrt(dx * dx + dy * dy) * 2;
-        const n = fbm((x / s) * 3 + seed, (y / s) * 3, seed, 5) + 0.5;
-        const a = Math.max(0, (1 - r) * n * 1.4 - 0.15);
-        const i = (y * s + x) * 4;
-        img.data[i] = img.data[i + 1] = img.data[i + 2] = 255;
-        img.data[i + 3] = Math.min(255, a * 255);
-      }
-    }
-    g.putImageData(img, 0, 0);
-    const t = new THREE.CanvasTexture(c);
-    t.colorSpace = THREE.SRGBColorSpace;
-    disposables.push(t);
-    return t;
-  };
-  const nebulae: [number, number][] = [
-    [0x5a3cff, 0.22],
-    [0x2b8cff, 0.18],
-    [0xd14dff, 0.12],
-    [0x2fd3c4, 0.1],
-  ];
-  nebulae.forEach(([color, opacity], k) => {
-    const map = cloudTexture(k * 7.3 + 1);
-    for (let i = 0; i < 3; i++) {
-      const m = new THREE.SpriteMaterial({
-        map,
-        color,
+  // Nebulae: a few distinct clouds (shapes, hues and sizes from nebulaClouds), each one
+  // canvas texture built once, stacked as a few flat additive layers on the far sky. They are
+  // painted a little after the first frames so the scene appears straight away.
+  const nebula = LOOK.space.nebula;
+  const nebulaSpin: { group: THREE.Group; speed: number; base: number }[] = [];
+  const fx = qualityPreset(LOOK.quality.level).effectScale;
+  const texSize = Math.max(96, Math.round(288 * fx));
+  const clouds = nebulaClouds(NEBULA_SEED);
+  let nebulaBuilt = 0;
+  let nebulaTimer = 0;
+  let disposed = false;
+  const buildCloud = () => {
+    nebulaTimer = 0;
+    if (disposed) return;
+    const cloud = clouds[nebulaBuilt]!;
+    const paint = paintNebula(
+      { ...cloud, saturation: Math.min(0.9, cloud.saturation * nebula.colour) },
+      nebulaBuilt,
+      texSize,
+    );
+    const width = 2 * NEBULA_RADIUS * Math.tan(cloud.size / 2);
+    const geo = new THREE.PlaneGeometry(width, width / cloud.elongation);
+    const pivot = new THREE.Group();
+    pivot.position.copy(cloud.dir).multiplyScalar(NEBULA_RADIUS);
+    pivot.lookAt(0, 0, 0);
+    const spin = new THREE.Group();
+    spin.rotation.z = (cloud.hue * 7.7) % Math.PI;
+    pivot.add(spin);
+    disposables.push(paint.texture, geo);
+    const alpha = (nebulaPeakAlpha(cloud) * nebula.brightness) / cloud.layers;
+    for (let i = 0; i < cloud.layers; i++) {
+      const m = new THREE.MeshBasicMaterial({
+        map: paint.texture,
         transparent: true,
-        opacity,
+        opacity: alpha,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
-        rotation: Math.random() * Math.PI,
+        side: THREE.DoubleSide,
+        fog: false,
       });
       disposables.push(m);
-      const sp = new THREE.Sprite(m);
-      const a = (k * 3 + i) * 0.62 + 2.2;
-      sp.position.set(
-        Math.cos(a) * 5200,
-        900 + Math.sin(a * 1.7) * 1400 + i * 300,
-        -4200 + Math.sin(a) * 1600,
-      );
-      sp.scale.setScalar(2400 + Math.random() * 2400);
-      far.add(sp);
+      const layer = new THREE.Mesh(geo, m);
+      const k = 1 - 0.12 * i;
+      layer.scale.set((i % 2 ? -1 : 1) * k, ((i >> 1) % 2 ? -1 : 1) * k, 1);
+      layer.position.z = i * 2;
+      spin.add(layer);
     }
-  });
+    const pos = new Float32Array(paint.stars.length * 3);
+    const col = new Float32Array(paint.stars.length * 3);
+    const tint = new THREE.Color().setHSL(cloud.hue / 360, 0.5, 0.82);
+    paint.stars.forEach((st, i) => {
+      pos.set([st.x * width, st.y * (width / cloud.elongation), 6], i * 3);
+      col.set([tint.r * st.bright, tint.g * st.bright, tint.b * st.bright], i * 3);
+    });
+    const sg = new THREE.BufferGeometry();
+    sg.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+    sg.setAttribute("color", new THREE.BufferAttribute(col, 3));
+    const sm = new THREE.PointsMaterial({
+      size: 3 * pixelRatio,
+      sizeAttenuation: false,
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.9,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    disposables.push(sg, sm);
+    spin.add(new THREE.Points(sg, sm));
+    nebulaSpin.push({
+      group: spin,
+      speed: 0.0012 * (nebulaBuilt % 2 ? -1 : 1),
+      base: spin.rotation.z,
+    });
+    far.add(pivot);
+    nebulaBuilt++;
+    if (nebulaBuilt < clouds.length) nebulaTimer = window.setTimeout(buildCloud, 30);
+  };
+  nebulaTimer = window.setTimeout(buildCloud, 90);
 
   const sunMats: [THREE.SpriteMaterial, number][] = [];
   const sunPos = SUN_DIR.clone().multiplyScalar(6000);
@@ -167,6 +198,8 @@ export function createSky(pixelRatio: number): Sky {
     sun,
     update(t) {
       uniforms.time.value = t;
+      for (const n of nebulaSpin)
+        n.group.rotation.z = n.base + t * n.speed * LOOK.space.nebula.drift;
     },
     setNight(amount) {
       uniforms.bright.value = DAY_STARS * (1 + (LOOK.dayNight.nightStarBrightness - 1) * amount);
@@ -174,6 +207,8 @@ export function createSky(pixelRatio: number): Sky {
       sun.visible = amount < 0.999;
     },
     dispose() {
+      disposed = true;
+      window.clearTimeout(nebulaTimer);
       disposables.forEach((d) => d.dispose());
     },
   };
