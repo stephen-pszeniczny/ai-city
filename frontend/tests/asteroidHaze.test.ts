@@ -8,8 +8,13 @@ import { LOOK } from "../src/belt/look.ts";
 import { ASTEROIDS } from "../src/belt/space/orbit.ts";
 import { rockGeometry } from "../src/belt/space/rock.ts";
 
-/** Most the summed layer alpha may reach: the haze must never hide the rock or the stars. */
+/**
+ * Most the summed layer alpha may reach, including the night boost (the shader
+ * multiplies by 1 + 0.6 * night): the haze must never hide the rock or the stars.
+ * The plain sum is layerAlpha (0.6), so a doubled layer set would break this cap.
+ */
 const ALPHA_CAP = 1.0;
+const NIGHT_BOOST = 1 + 0.6;
 const TINT = "#41c9d6";
 
 test("hazeLayers is deterministic for a seed", () => {
@@ -38,7 +43,7 @@ test("total alpha stays under the cap", () => {
   for (const seed of [1, 2, 3.7, 9]) {
     for (const n of [1, 3, 5]) {
       const sum = hazeLayers(seed, TINT, n).reduce((s, l) => s + l.alpha, 0);
-      assert.ok(sum > 0 && sum <= ALPHA_CAP, `sum ${sum}`);
+      assert.ok(sum > 0 && sum * NIGHT_BOOST <= ALPHA_CAP, `sum ${sum}`);
     }
   }
 });
@@ -80,4 +85,19 @@ test("the haze is off when disabled and cleans up when disposed", () => {
   } finally {
     LOOK.asteroids.haze.enabled = true;
   }
+});
+
+test("reduced motion shrinks the haze drift by the motion factor", () => {
+  const kit = {
+    keep: <T>(x: T) => x,
+    rockGlow: { time: { value: 0 }, night: { value: 0 } },
+  } as unknown as Parameters<typeof createHaze>[0];
+  const haze = createHaze(kit, TINT, 1);
+  const disc = haze.group.children[0]!;
+  haze.update(2.5, 1);
+  const full = Math.hypot(disc.position.x, disc.position.z);
+  haze.update(2.5, 0.3);
+  const calm = Math.hypot(disc.position.x, disc.position.z);
+  assert.ok(full > 0);
+  assert.ok(Math.abs(calm - full * 0.3) < 1e-9, `${calm} vs ${full * 0.3}`);
 });

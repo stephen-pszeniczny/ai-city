@@ -110,7 +110,7 @@ export function createAsteroids(
     deskMount.position.y = DECK_Y;
     spin.add(deskMount);
 
-    const updates: ((t: number) => void)[] = [haze.update];
+    const updates: ((t: number, motion: number) => void)[] = [haze.update];
     let signFace: THREE.Group | null = null;
     const lm = createLandmark(def.id as Parameters<typeof createLandmark>[0], def.tint, kit);
     holder.add(lm.group);
@@ -177,7 +177,7 @@ export function createAsteroids(
         const [x, y, z] = orbitPosition(def.angleDeg, t, speed);
         group.position.set(x, y, z);
         spin.rotation.y = t * spinRate;
-        updates.forEach((u) => u(t));
+        updates.forEach((u) => u(t, motionScale(reducedMotion)));
         if (BUILT.has(def.id)) {
           growth.update(t, { hold, motion: motionScale(reducedMotion) });
           camera.getWorldPosition(camPos);

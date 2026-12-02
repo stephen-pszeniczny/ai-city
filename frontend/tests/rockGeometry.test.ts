@@ -36,7 +36,7 @@ function upper(g: THREE.BufferGeometry): [number, number, number][] {
   return out;
 }
 
-test("the top inside the deck circle is flat within 0.01, at the old height", () => {
+test("the top inside the deck circle is flat within 0.01, at the deck bottom", () => {
   rocks.forEach((g, i) => {
     const ys = upper(g)
       .filter(([x, , z]) => Math.hypot(x, z) <= DECK)
@@ -54,9 +54,10 @@ test("the top inside the deck circle is flat within 0.01, at the old height", ()
 });
 
 test("outside the deck circle the top falls away smoothly (no step, no crease)", () => {
-  // deckBlend falls 0.125 per 0.05 radii at its steepest; the cap drops by about
-  // 0.2 over it: about 0.75 slope at the steepest, so a ring-to-ring limit of 1.0
-  // and a step limit of 0.14 per 0.05 cell leave room for the fine terrain only.
+  // deckBlend falls 0.125 per 0.05 radii at its steepest; the cap (the flat top at
+  // the deck bottom, lowered by DOME_DROP 0.3 of its height) drops gently over it,
+  // so a ring-to-ring limit of 1.0 and a step limit of 0.14 per 0.05 cell leave
+  // room for the fine terrain only.
   const CELL = 0.05;
   rocks.forEach((g, i) => {
     const cells = new Map<string, number>();

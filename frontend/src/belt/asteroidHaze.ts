@@ -64,7 +64,7 @@ const DISC_FRAG = /* glsl */ `
   varying vec2 vUv; varying vec3 vPos;
   void main() {
     float r = length(vPos.xy);
-    float soft = smoothstep(1.0, 0.15, r);
+    float soft = 1.0 - smoothstep(0.15, 1.0, r);
     float rings = 0.65 + 0.35 * sin(r * 22.0 - uTime * 0.5 + uPhase);
     float a = uAlpha * soft * rings * (1.0 + 0.6 * uNight);
     gl_FragColor = vec4(uColor, a);
@@ -131,7 +131,7 @@ export function createHaze(
   kit: Kit,
   tint: string,
   seed: number,
-): { group: THREE.Group; update(t: number): void } {
+): { group: THREE.Group; update(t: number, motion?: number): void } {
   const group = new THREE.Group();
   const cfg = LOOK.asteroids.haze;
   if (!cfg.enabled) return { group, update() {} };
@@ -160,8 +160,8 @@ export function createHaze(
   group.add(shaft);
   return {
     group,
-    update(t) {
-      const m = cfg.motion;
+    update(t, motionFactor = 1) {
+      const m = cfg.motion * motionFactor;
       for (let i = 0; i < discs.length; i++) {
         const l = layers[i]!;
         const a = t * l.drift + l.phase;

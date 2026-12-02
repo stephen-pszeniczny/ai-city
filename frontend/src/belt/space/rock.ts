@@ -201,5 +201,6 @@ setVersions({
     rockPalette,
     FLAT_TOP,
     DOME_DROP,
+    isWarmTint,
   ),
 });
