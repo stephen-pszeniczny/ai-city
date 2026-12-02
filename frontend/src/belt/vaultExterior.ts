@@ -27,19 +27,19 @@ const CORE_RADIUS = 2.05;
 const FRONT_Z = SURFACE;
 
 /** The wheel and emblem sit on the front, at the module's middle height. */
-const DOOR_RADIUS = 1.5;
+const DOOR_RADIUS = 1.65;
 const FRAME_FLOOR_Z = 2.12;
 const FRAME_RIM_Z = 2.5;
-const BOLT_RING = 1.12;
-const WHEEL_RADIUS = 0.92;
+const BOLT_RING = 1.22;
+const WHEEL_RADIUS = 0.88;
 const WHEEL_Z = 2.46;
-const EMBLEM_RADIUS = 0.6;
+const EMBLEM_RADIUS = 0.72;
 const EMBLEM_Z = 2.56;
 
 /** Radians per second the wheel turns at LOOK.station.vault.wheelSpin = 1 (a full turn takes about a minute). */
 const WHEEL_SPEED = 0.1;
 
-const HOLO_Y = 5.1;
+const HOLO_Y = 4.3;
 
 const named = <T extends THREE.Object3D>(o: T, name: string): T => {
   o.name = name;
@@ -84,8 +84,8 @@ export function createVaultExterior(kit: Kit): VaultExterior {
   };
 
   // --- Materials
-  const plateMats = [0xc4c8d2, 0xb4b9c6, 0xa5abb9].map((color) =>
-    std({ color, roughness: 0.55, metalness: 0.3 }),
+  const plateMats = [0xb8b6b8, 0xaaa9ae, 0x9d9ca3].map((color) =>
+    std({ color, roughness: 0.7, metalness: 0.1, emissive: 0x34353b, emissiveIntensity: 1 }),
   );
   const coreMat = std({ color: 0x0d1018, roughness: 0.7, metalness: 0.6 });
   const heavyMat = std({ color: 0xa3adc4, roughness: 0.4, metalness: 0.9 });
@@ -96,15 +96,20 @@ export function createVaultExterior(kit: Kit): VaultExterior {
     side: THREE.DoubleSide,
   });
   const faceMat = std({ color: 0x838da4, roughness: 0.42, metalness: 0.9 });
-  const gold = mats.gold;
+  // Edging, rim, wheel and bolt caps: bright gold with a slow gleam (scaled by the glow setting).
+  const gold = glowMat(
+    0xd19a35,
+    0.55,
+    { color: 0xeab446, metalness: 0.75, roughness: 0.32 },
+    (t) => 0.8 + 0.2 * Math.sin(t * 0.8),
+  );
 
   // --- Hull: a dark core, with the plates over it.
   add(
     group,
     new THREE.Mesh(geo(new THREE.CylinderGeometry(CORE_RADIUS, CORE_RADIUS, 7.6, 8)), coreMat),
     "vault-hull-core",
-  ).rotation.set(0, 0, Math.PI / 2);
-  group.children[0]!.rotation.x = Math.PI / 8;
+  ).rotation.set(Math.PI / 8, 0, Math.PI / 2);
 
   const faceWidth = 2 * SURFACE * Math.tan(Math.PI / 8) - 0.12;
   const PLATE_X = [-2.55, 0, 2.55];
@@ -167,14 +172,14 @@ export function createVaultExterior(kit: Kit): VaultExterior {
       const rot = (-degrees * Math.PI) / 180;
       for (const x of [-1.275, 1.275]) {
         put(
-          new THREE.BoxGeometry(0.11, faceWidth + 0.12, 0.05),
+          new THREE.BoxGeometry(0.16, faceWidth + 0.12, 0.05),
           onHull(x, degrees, SURFACE - 0.03),
           rot,
         );
       }
       // The corner after this face (22.5 degrees on from its middle).
       put(
-        new THREE.BoxGeometry(2 * BODY_HALF, 0.09, 0.09),
+        new THREE.BoxGeometry(2 * BODY_HALF, 0.13, 0.13),
         onHull(0, degrees + 22.5, SURFACE / Math.cos(Math.PI / 8) - 0.05),
         (-(degrees + 22.5) * Math.PI) / 180,
       );
@@ -249,12 +254,12 @@ export function createVaultExterior(kit: Kit): VaultExterior {
   // Six massive locking bolts, with gold caps, round the wheel.
   {
     const bolts = new THREE.InstancedMesh(
-      geo(new THREE.CylinderGeometry(0.15, 0.17, 0.3, 14).rotateX(Math.PI / 2)),
+      geo(new THREE.CylinderGeometry(0.19, 0.21, 0.3, 14).rotateX(Math.PI / 2)),
       heavyMat,
       6,
     );
     const caps = new THREE.InstancedMesh(
-      geo(new THREE.CylinderGeometry(0.09, 0.09, 0.34, 12).rotateX(Math.PI / 2)),
+      geo(new THREE.CylinderGeometry(0.11, 0.11, 0.34, 12).rotateX(Math.PI / 2)),
       gold,
       6,
     );
@@ -314,7 +319,7 @@ export function createVaultExterior(kit: Kit): VaultExterior {
   const tex = keep(emblemTexture());
   const emblemMat = glowMat(
     0xffffff,
-    1.7,
+    2.4,
     { map: tex, emissiveMap: tex, color: 0xffffff, roughness: 0.5, metalness: 0 },
     (t) => 0.86 + 0.14 * Math.sin(t * 1.5),
   );
@@ -324,7 +329,7 @@ export function createVaultExterior(kit: Kit): VaultExterior {
 
   // Heavy ribs beside the door, and four hinge blocks with gold pins.
   const ribV = geo(new THREE.BoxGeometry(0.14, 1.58, 0.2));
-  const ribH = geo(new THREE.BoxGeometry(0.8, 0.2, 0.2));
+  const ribH = geo(new THREE.BoxGeometry(0.68, 0.2, 0.2));
   const hingeGeo = geo(new THREE.BoxGeometry(0.4, 0.42, 0.4));
   const pins = new THREE.InstancedMesh(
     geo(new THREE.CylinderGeometry(0.06, 0.06, 0.46, 10)),
@@ -335,16 +340,16 @@ export function createVaultExterior(kit: Kit): VaultExterior {
   let pi = 0;
   for (const s of [-1, 1]) {
     const rv = new THREE.Mesh(ribV, heavyMat);
-    rv.position.set(s * 2.36, 0, FRONT_Z + 0.08);
+    rv.position.set(s * 2.4, 0, FRONT_Z + 0.08);
     add(group, rv, "vault-rib");
     const rh = new THREE.Mesh(ribH, heavyMat);
-    rh.position.set(s * 1.92, 0, FRONT_Z + 0.08);
+    rh.position.set(s * 1.99, 0, FRONT_Z + 0.08);
     add(group, rh, "vault-rib");
     for (const sy of [-1, 1]) {
       const hinge = new THREE.Mesh(hingeGeo, heavyMat);
-      hinge.position.set(s * 1.62, sy * 0.5, FRONT_Z + 0.18);
+      hinge.position.set(s * 1.98, sy * 0.5, FRONT_Z + 0.18);
       add(group, hinge, "vault-hinge");
-      pins.setMatrixAt(pi++, pm.setPosition(s * 1.62, sy * 0.5, FRONT_Z + 0.4));
+      pins.setMatrixAt(pi++, pm.setPosition(s * 1.98, sy * 0.5, FRONT_Z + 0.4));
     }
   }
   pins.userData.noShadow = true;
@@ -360,7 +365,7 @@ export function createVaultExterior(kit: Kit): VaultExterior {
   const lightSpots: THREE.Vector3[] = [];
   for (const s of [-1, 1]) {
     for (const y of [-0.58, -0.3, 0.3, 0.58])
-      lightSpots.push(new THREE.Vector3(s * 2.1, y, FRONT_Z + 0.04));
+      lightSpots.push(new THREE.Vector3(s * 2.25, y, FRONT_Z + 0.04));
   }
   statusMats.forEach((mat, k) => {
     const mine = lightSpots.filter((_, i) => i % statusMats.length === k);
@@ -407,7 +412,7 @@ export function createVaultExterior(kit: Kit): VaultExterior {
   baseLine.userData.noShadow = true;
   holo.add(named(baseLine, "vault-hologram-base"));
   const orbitRing = new THREE.Mesh(
-    geo(new THREE.TorusGeometry(1.7, 0.018, 6, seg(96))),
+    geo(new THREE.TorusGeometry(1.35, 0.018, 6, seg(96))),
     holoMat(1.4, 0.7),
   );
   orbitRing.userData.noShadow = true;

@@ -235,3 +235,22 @@ test("logo 3 is the ring with three rising bars and an orbiting satellite", () =
   );
   for (const s of shapes) for (const n of nums(s)) assert.ok(Math.abs(n) <= 1.5, "fits the plate");
 });
+
+test("wheelSpin 0 holds the wheel still and hologramMotion 0 holds the bars still", () => {
+  const v = LOOK.station.vault;
+  const [spin, motion] = [v.wheelSpin, v.hologramMotion];
+  try {
+    v.wheelSpin = 0;
+    v.hologramMotion = 0;
+    const { vault } = build();
+    const [wheel] = named(vault.group, "vault-wheel");
+    const bars = named(vault.group, "vault-hologram-bar");
+    vault.update(0);
+    const before = [wheel!.rotation.z, ...bars.map((b) => b.scale.y)];
+    vault.update(37);
+    assert.deepEqual([wheel!.rotation.z, ...bars.map((b) => b.scale.y)], before);
+  } finally {
+    v.wheelSpin = spin;
+    v.hologramMotion = motion;
+  }
+});

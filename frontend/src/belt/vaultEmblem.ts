@@ -167,7 +167,7 @@ export function emblemTexture(logo: 1 | 2 | 3 = VAULT_LOGO): THREE.Texture {
   const g = c.getContext("2d");
   if (!g) throw new Error("This browser can't draw 2D canvases.");
   const half = s / 2;
-  const sc = half * 0.9; // leave a dark rim round the picture
+  const sc = half * 0.96; // leave a dark rim round the picture
   g.fillStyle = "#05070d";
   g.fillRect(0, 0, s, s);
   const gradient = (a: string, b: string, k: string) => {
