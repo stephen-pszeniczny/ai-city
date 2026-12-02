@@ -536,3 +536,43 @@ test("switching rooms at or just past the dock carries straight on in: no new ho
     }
   }
 });
+
+test("through the hatch's mouth the camera stays on the hatch axis and looks along it", () => {
+  // Where the camera swaps between the outside and inside models (BeltScene), widened
+  // to the hatch's mouth (z up to 2.9): until the camera is past z 2.7, a view turned
+  // off the axis would show past the doorway's edge while the outside is still drawn.
+  const inSwapZone = (p: THREE.Vector3) =>
+    Math.abs(p.x) <= 12.9 && p.y > -1.3 && p.y < 2.2 && Math.abs(p.z) <= 2.9;
+  const AXIS = new THREE.Vector3(0, 0, -1);
+  const offAxis = (d: THREE.Vector3) => Math.min(d.angleTo(AXIS), d.angleTo(AXIS.clone().negate()));
+  const views: [string, Pose][] = [
+    ["home", BELT],
+    ["behind", { position: new THREE.Vector3(0, 5, -40), target: new THREE.Vector3() }],
+    ["beside", { position: new THREE.Vector3(60, 10, 0), target: new THREE.Vector3() }],
+  ];
+  for (const [view, start] of views) {
+    for (const room of ["planner", "finance"] as const) {
+      const into = routeIn(room, start, { stopAtDoor: false });
+      const routes: [string, Route, boolean][] = [
+        [`in ${room} from ${view}`, into, true],
+        [`out ${room} to ${view}`, routeOut(room, roomPose(room), start), false],
+      ];
+      for (const [name, r, inbound] of routes) {
+        let throughHatch = false; // going in: once past z 2.7, the bend may start
+        for (const t of times(r)) {
+          const pose = r.sample(t);
+          const p = pose.position;
+          if (inbound && p.z < 2.7) throughHatch = true;
+          if (inSwapZone(p) && p.z > 2.7)
+            assert.ok(
+              offAxis(facing(pose)) < 0.1,
+              `${name}: looks ${offAxis(facing(pose)).toFixed(3)} rad off the hatch axis at z ${p.z.toFixed(2)}`,
+            );
+          if (inbound && !throughHatch && p.z < HATCH_DOCK.z - 0.05)
+            assert.ok(Math.abs(p.x) < 0.05, `${name}: off the hatch axis (x ${p.x.toFixed(3)})`);
+        }
+        if (inbound) assert.ok(throughHatch, `${name}: never got through the hatch`);
+      }
+    }
+  }
+});

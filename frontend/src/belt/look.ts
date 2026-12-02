@@ -43,9 +43,9 @@ export const LOOK = {
      * within the smoothness limits below; a view far from the hatch side gets a
      * little more (and any flight gets what it needs to stay within them).
      */
-    toStationSeconds: 9,
+    toStationSeconds: 9.6,
     /** Mission Control or the Vault → belt (no stop: the hatch door is already open). */
-    fromStationSeconds: 9,
+    fromStationSeconds: 9.2,
     /** Mission Control ↔ the Vault, through the hallways and hub (long enough for the limits below). */
     roomToRoomSeconds: 5.3,
     /** How far ahead along a station route the camera looks (station units). */

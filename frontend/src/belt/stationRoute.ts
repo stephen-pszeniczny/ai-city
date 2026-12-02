@@ -58,6 +58,16 @@ const HULL = new THREE.Box3(
 );
 /** The hatch's centre: what the camera keeps in view while out in space. */
 const HATCH_POINT = v(0, HATCH.centreY, HATCH.z);
+/** Straight in along the hatch's axis (from outside toward the hub). */
+const HATCH_AXIS_IN = v(0, 0, -1);
+/**
+ * Through the hatch the camera stays on its axis, looking along it, until it is
+ * this far in (z): past where the outside model is swapped for the inside one
+ * (z 2.55 to 2.9), so a turned view never shows past the doorway's edge.
+ */
+const STRAIGHT_UNTIL_Z = HATCH.z - 0.3;
+/** Distance past STRAIGHT_UNTIL_Z over which the heading eases off the axis into the bend. */
+const BEND_LENGTH = 4.0;
 /** Where the camera waits outside the hatch while its door opens. */
 const DOCK = v(HATCH_DOCK.x, HATCH_DOCK.y, HATCH_DOCK.z);
 /** By this distance from the station, the approach has lined up with the hatch side. */
@@ -126,10 +136,10 @@ function hatchToRoom(room: StationRoom) {
   const roomSide = doorSide(room); // which way the hallway door is from the room's centre
   const intoRoom = v(MODULE_X[room] + roomSide * (ROOM_SIZE.width / 2 - 0.6), EYE + 0.6, -1.0);
   const toHallway = [
-    v(0, EYE, HATCH.z + 0.3), // at the hatch, still on its axis
-    v(s * 0.15, EYE, HATCH.z - 0.4), // through it, starting the bend
-    v(s * 0.9, EYE + 0.05, 1.5), // rounding the hub's corner
-    v(s * 2.0, EYE + 0.1, 0.35),
+    v(0, EYE, HATCH.z + 0.3), // at the hatch, on its axis
+    v(0, EYE, STRAIGHT_UNTIL_Z - 0.2), // through it, still on its axis
+    v(s * 0.9, EYE + 0.05, 1.3), // rounding the hub's corner
+    v(s * 2.0, EYE + 0.1, 0.3),
     v(s * (HALL.startX + 0.6), EYE + 0.12, HALL.z), // into the hallway
   ];
   const toRoom = [
@@ -186,6 +196,11 @@ type PlanOptions = {
   faceHatchUntil?: THREE.Vector3;
   /** Where the turn to the end view starts: a point passed, or a share of the leg's length. */
   endBlendFrom?: THREE.Vector3 | number;
+  /**
+   * The leg goes through the hatch: from the dock (or the start) until it's past
+   * STRAIGHT_UNTIL_Z, the camera looks straight along the hatch's axis.
+   */
+  throughHatch?: boolean;
   /** Turn from the start view to the end view evenly over the leg (for a short leg that is mostly a turn). */
   turnEvenly?: boolean;
   /** Slow to this speed (units per second) when passing this point, without stopping. */
@@ -314,8 +329,17 @@ function planRaw(points: THREE.Vector3[], start: Pose, end: Pose, opts: PlanOpti
     .sub(P[N - 1]!)
     .normalize();
   const ahead = Math.max(1, Math.round(LOOK.flights.lookAhead / ds));
+  // Through the hatch: points from just after the hatch-facing stretch until
+  // past STRAIGHT_UNTIL_Z look straight along the axis (indices a to b).
+  const straightFrom = hatchEnd + 1;
+  let straightTo = straightFrom - 1;
+  if (opts.throughHatch) {
+    straightTo = straightFrom;
+    while (straightTo < N && P[straightTo]!.z > STRAIGHT_UNTIL_Z) straightTo++;
+  }
   const wanted = P.map((p, i) => {
     if (i <= hatchEnd) return HATCH_POINT.clone().sub(p).normalize();
+    if (i <= straightTo) return HATCH_AXIS_IN.clone();
     if (i >= endFrom) return endDir.clone();
     const j = i + ahead;
     const q = j <= N ? P[j]! : P[N]!.clone().addScaledVector(endTangent, (j - N) * ds);
@@ -325,17 +349,28 @@ function planRaw(points: THREE.Vector3[], start: Pose, end: Pose, opts: PlanOpti
   // view after the end), so every turn is spread out and nothing sways.
   const reach = Math.max(1, Math.round(HEADING_SMOOTHING / ds));
   const pad = 3 * reach;
-  const axis = (pick: (d: THREE.Vector3) => number) => {
-    const padded = new Float64Array(N + 1 + 2 * pad);
-    padded.fill(pick(startDir), 0, pad);
-    for (let i = 0; i <= N; i++) padded[pad + i] = pick(wanted[i]!);
-    padded.fill(pick(endDir), pad + N + 1);
-    return boxAverage(padded, reach, 3).subarray(pad, pad + N + 1);
+  const averageOf = (dirs: THREE.Vector3[]) => {
+    const axis = (pick: (d: THREE.Vector3) => number) => {
+      const padded = new Float64Array(N + 1 + 2 * pad);
+      padded.fill(pick(startDir), 0, pad);
+      for (let i = 0; i <= N; i++) padded[pad + i] = pick(dirs[i]!);
+      padded.fill(pick(dirs === wanted ? endDir : dirs[N]!), pad + N + 1);
+      return boxAverage(padded, reach, 3).subarray(pad, pad + N + 1);
+    };
+    const xs = axis((d) => d.x);
+    const ys = axis((d) => d.y);
+    const zs = axis((d) => d.z);
+    return dirs.map((_, i) => v(xs[i]!, ys[i]!, zs[i]!).normalize());
   };
-  const xs = axis((d) => d.x);
-  const ys = axis((d) => d.y);
-  const zs = axis((d) => d.z);
-  const averaged = wanted.map((_, i) => v(xs[i]!, ys[i]!, zs[i]!).normalize());
+  const averaged = averageOf(wanted);
+  if (straightTo > straightFrom) {
+    // Up to the end of the straight, average as if it carried straight on, so
+    // the bend ahead never pulls the view off the axis early.
+    const straightOn = wanted.map((d, i) => (i > straightTo ? HATCH_AXIS_IN : d));
+    averageOf(straightOn).forEach((d, i) => {
+      if (i <= straightTo) averaged[i] = d;
+    });
+  }
   // Pinned to the exact start and end views over a short stretch at each end.
   const pin = Math.min(0.3 * total, PIN_LENGTH);
   const startSign = sideOf(yawTurn(startDir, averaged[0]!));
@@ -347,6 +382,24 @@ function planRaw(points: THREE.Vector3[], start: Pose, end: Pose, opts: PlanOpti
     if (s > total - pin) dir = blendDir(dir, endDir, smoother((s - (total - pin)) / pin), endSign);
     return dir.normalize();
   });
+  if (straightTo > straightFrom) {
+    // Settle onto the axis from the way it was facing, hold it while in the
+    // hatch's mouth (so the view never reaches past the doorway's edge while the
+    // outside model is still drawn), then ease into the bend: each with no kink.
+    const a = straightFrom;
+    const b = straightTo;
+    const settle = Math.max(ds, Math.min(PIN_LENGTH, 0.8 * (b - a) * ds));
+    for (let i = a; i <= b; i++) {
+      const inSign = sideOf(yawTurn(H[i]!, HATCH_AXIS_IN));
+      const k = smoother(Math.min(1, ((i - a) * ds) / settle));
+      H[i] = blendDir(H[i]!, HATCH_AXIS_IN, k, inSign);
+    }
+    const bend = Math.min(BEND_LENGTH, (N - b) * ds);
+    for (let i = b + 1; i < N && (i - b) * ds < bend; i++) {
+      const outSign = sideOf(yawTurn(HATCH_AXIS_IN, H[i]!));
+      H[i] = blendDir(HATCH_AXIS_IN, H[i]!, smoother(((i - b) * ds) / bend), outSign);
+    }
+  }
   if (opts.turnEvenly) {
     // A short leg that is mostly a turn: turn from the start view to the end view
     // evenly over the leg's time (timed by a plain push-then-brake run along it).
@@ -644,13 +697,18 @@ function legsToRoom(room: StationRoom, start: THREE.Vector3[], startPose: Pose, 
   const end = roomPose(room);
   if (!door) {
     const pts = [...start, ...path.toRoom];
-    return { plan: planLeg(pts, startPose, end, { endBlendFrom: path.toRoom[0]! }), glide: null };
+    const plan = planLeg(pts, startPose, end, {
+      endBlendFrom: path.toRoom[0]!,
+      throughHatch: true,
+    });
+    return { plan, glide: null };
   }
   const atDoor: Pose = {
     position: path.stop.clone(),
     target: v(VAULT_DOOR.x, VAULT_DOOR.centreY, HALL.z),
   };
   const plan = planLeg([...start, path.stop], startPose, atDoor, {
+    throughHatch: true,
     endBlendFrom: path.toHallway.at(-1)!,
   });
   // After the door opens, glide in with the robot, arriving as it sits down.
@@ -738,7 +796,10 @@ export function routeIn(room: StationRoom, from: Pose, opts: { stopAtDoor: boole
     }
     const rest = aheadOf(from.position, [...lead, ...path.toHallway, ...path.toRoom]).slice(0, -1);
     const pts = [from.position.clone(), ...rest, roomPose(room).position];
-    const plan = planLeg(pts, from, roomPose(room), { endBlendFrom: path.toRoom[0]! });
+    const plan = planLeg(pts, from, roomPose(room), {
+      endBlendFrom: path.toRoom[0]!,
+      throughHatch: true,
+    });
     return route([flown(plan, seconds)], []);
   }
   const approach = planLeg(
@@ -776,11 +837,14 @@ export function routeOut(room: StationRoom, from: Pose, to: Pose): Route {
   // The same two curves as the flight in, joined at the dock with a short rounding.
   const pts = joinedAtDock(
     [to.position.clone(), ...approach, DOCK.clone()],
-    [DOCK.clone(), ...upTo(from.position, station), from.position.clone()],
+    // (The dock leads the station points, so a start between it and the hatch
+    // keeps only the dock, and the camera never steps inward before heading out.)
+    [...upTo(from.position, [DOCK.clone(), ...station]), from.position.clone()],
   );
   const atRoom = from.position.distanceTo(roomPose(room).position) < 0.05;
   const plan = planLeg(pts, to, from, {
     faceHatchUntil: DOCK,
+    throughHatch: true,
     endBlendFrom: atRoom ? path.toRoom[0]! : 0.9,
     slowAt: { point: DOCK, speed: DOCK_PASS_SPEED },
   });
