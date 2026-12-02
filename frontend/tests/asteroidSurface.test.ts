@@ -66,12 +66,13 @@ for (const [name, fn] of [
   ["veinField", veinField],
 ] as const) {
   const grid: [number, number, number][] = [];
-  for (let i = 0; i < 60; i++) {
-    for (let j = 0; j < 120; j++) {
-      const th = ((i + 0.5) / 60) * Math.PI;
-      const ph = (j / 120) * Math.PI * 2;
-      grid.push([Math.sin(th) * Math.cos(ph), Math.cos(th), Math.sin(th) * Math.sin(ph)]);
-    }
+  // Fibonacci sphere: even coverage with no extra crowding at the poles.
+  const POINTS = 7000;
+  for (let i = 0; i < POINTS; i++) {
+    const y = 1 - (2 * (i + 0.5)) / POINTS;
+    const r = Math.sqrt(1 - y * y);
+    const ph = i * Math.PI * (3 - Math.sqrt(5));
+    grid.push([r * Math.cos(ph), y, r * Math.sin(ph)]);
   }
   test(`${name} is deterministic, in range and thin`, () => {
     let above = 0;
@@ -87,7 +88,7 @@ for (const [name, fn] of [
   test(`${name} differs between seeds`, () => {
     let diff = 0;
     for (const p of grid) if (Math.abs(fn(p, 1) - fn(p, 2)) > 0.1) diff++;
-    assert.ok(diff > 20, `only ${diff} differing samples`);
+    assert.ok(diff / grid.length >= 0.02, `only ${diff} differing samples`);
   });
 }
 
@@ -102,6 +103,7 @@ test("rockPalette pulls the rock toward each tint", () => {
     const warm = WARM.has(t);
     assert.ok(hueDiff(bh, th) <= (warm ? 25 : 40), `${t} hue ${bh} vs ${th}`);
     assert.ok(bs >= (warm ? 0.35 : 0.25), `${t} saturation ${bs}`);
+    if (warm) assert.ok(bl >= 0.33, `${t} base lightness ${bl} reads brown`);
     assert.ok(hsl(p.vein)[2] > bl, `${t} vein not brighter`);
   }
 });

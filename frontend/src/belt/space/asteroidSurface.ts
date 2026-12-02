@@ -46,6 +46,7 @@ function lineField(dir: Dir, seed: number, freq: number, width: number, salt: nu
 const CRACK_FREQ = 2.4;
 const CRACK_WIDTH = 0.045;
 export function crackField(dir: Dir, seed: number): number {
+  if (!dir.every(Number.isFinite)) return 0;
   return lineField(dir, seed, CRACK_FREQ, CRACK_WIDTH, 11);
 }
 
@@ -55,10 +56,16 @@ const VEIN_WIDTH = 0.04;
 const VEIN_BRANCH_FREQ = 6.5;
 const VEIN_BRANCH_WIDTH = 0.025;
 export function veinField(dir: Dir, seed: number): number {
+  if (!dir.every(Number.isFinite)) return 0;
   const trunk = lineField(dir, seed, VEIN_FREQ, VEIN_WIDTH, 29);
   const branch = lineField(dir, seed, VEIN_BRANCH_FREQ, VEIN_BRANCH_WIDTH, 53);
   // Branches only grow where the trunk's neighbourhood is noisy, which keeps them sparse.
-  const gate = smooth(0.1, 0.5, perlin.noise(dir[0] * 1.7 + 5, dir[1] * 1.7, dir[2] * 1.7 + seed));
+  const [gx, gy, gz] = seedOffset(seed, 71);
+  const gate = smooth(
+    0.1,
+    0.5,
+    perlin.noise(dir[0] * 1.7 + gx, dir[1] * 1.7 + gy, dir[2] * 1.7 + gz),
+  );
   return Math.min(1, Math.max(trunk, branch * gate));
 }
 
@@ -70,7 +77,8 @@ export interface RockPalette {
 }
 
 /** Lightness and saturation of each colour, as fractions. Warm tints stay richer. */
-const BASE_L = 0.27;
+const BASE_L = 0.38; // warm tints: bright enough to read as rust-orange, not brown
+const COOL_BASE_L = 0.3;
 const DUST_L = 0.42;
 const VEIN_L = 0.6;
 const RIM_L = 0.75;
@@ -109,7 +117,7 @@ export function rockPalette(tint: string): RockPalette {
   const hue = hueOf(Number.isFinite(hex) ? hex : 0x888888);
   const sat = isWarm(hue) ? WARM_SAT : COOL_SAT;
   return {
-    base: hslToHex(hue, sat, BASE_L),
+    base: hslToHex(hue, sat, isWarm(hue) ? BASE_L : COOL_BASE_L),
     dust: hslToHex(hue, sat * 0.7, DUST_L),
     vein: hslToHex(hue, 1, VEIN_L),
     rimLight: hslToHex(hue, 0.85, RIM_L),
