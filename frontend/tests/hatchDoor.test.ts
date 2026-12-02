@@ -5,7 +5,7 @@ import { beforeEach, test } from "node:test";
 import * as THREE from "three";
 
 import type { Pose } from "../src/belt/flightPath.ts";
-import { doorEnd, doorPlan, hatchDoor } from "../src/belt/hatchDoor.ts";
+import { applyDoor, doorEnd, doorPlan, hatchDoor } from "../src/belt/hatchDoor.ts";
 import { LOOK } from "../src/belt/look.ts";
 import { roomPose, routeBetween, routeIn, routeOut } from "../src/belt/stationRoute.ts";
 import { HATCH_DOCK } from "../src/interior/stationLayout.ts";
@@ -120,11 +120,11 @@ test("doorPlan: inbound with the vault door still opens only at the hatch stop",
   ]);
 });
 
-test("doorPlan: inbound carrying on from the dock snaps the door open", () => {
+test("doorPlan: inbound carrying on from the dock opens from where the door is", () => {
   const from: Pose = { position: DOCK.clone(), target: new THREE.Vector3(0, 0, 0) };
   const r = routeIn("planner", from, { stopAtDoor: false });
   assert.equal(r.stops.length, 0);
-  assert.deepEqual(doorPlan(r, 0, { direction: "in" }), [{ kind: "snapOpen" }]);
+  assert.deepEqual(doorPlan(r, 0, { direction: "in" }), [{ kind: "openAt", atMs: 0 }]);
 });
 
 test("doorPlan: between rooms snaps the door open", () => {
@@ -140,10 +140,10 @@ test("doorPlan: between rooms from outside follows the hatch stop", () => {
   ]);
 });
 
-test("doorPlan: out from a room opens the door, then closes it as the dock is passed", () => {
+test("doorPlan: out from a room keeps the door open, then closes it as the dock is passed", () => {
   const r = routeOut("planner", roomPose("planner"), BELT);
   assert.deepEqual(doorPlan(r, 100, { direction: "out", startsInside: true }), [
-    { kind: "snapOpen" },
+    { kind: "openAt", atMs: 100 },
     { kind: "closeAt", atMs: 100 + r.dockPass! * 1000 },
   ]);
 });
@@ -184,4 +184,61 @@ test("dockPass: inbound routes with a hatch stop use its time; between is null",
     },
   );
   assert.equal(carry.dockPass, null);
+});
+
+test("a move scheduled later follows the old motion exactly until it starts", () => {
+  hatchDoor.openAt(0);
+  hatchDoor.closeAt(OPEN_MS * 2);
+  assert.ok(Math.abs(hatchDoor.amount(OPEN_MS / 2) - 0.5) < 1e-9);
+  for (let t = 0; t <= OPEN_MS * 2; t += 25) {
+    const want = Math.min(1, Math.max(0, t / OPEN_MS));
+    const a = hatchDoor.amount(t);
+    assert.ok(Math.abs(a - want * want * (3 - 2 * want)) < 1e-9, `t=${t}`);
+  }
+});
+
+test("a later move from mid-motion continues from where the old one stands then", () => {
+  hatchDoor.snapOpen();
+  hatchDoor.closeAt(0);
+  const start = CLOSE_MS * 0.5;
+  const standing = hatchDoor.amount(start);
+  hatchDoor.openAt(start + 300);
+  const t = start + 300;
+  const at = hatchDoor.amount(t);
+  assert.ok(Math.abs(hatchDoor.amount(start) - standing) < 1e-12);
+  assert.equal(hatchDoor.amount(t - 100) > at, true); // still closing before the start
+  assert.equal(hatchDoor.amount(t + OPEN_MS * (1 - at)), 1);
+  assert.ok(hatchDoor.amount(t + OPEN_MS * (1 - at) * 0.9) < 1);
+});
+
+test("a later move to where the door already is does not pop", () => {
+  hatchDoor.snapOpen();
+  hatchDoor.closeAt(0);
+  hatchDoor.closeAt(CLOSE_MS * 3); // same target, from nothing left to travel
+  assert.ok(Math.abs(hatchDoor.amount(CLOSE_MS / 2) - 0.5) < 1e-9);
+  hatchDoor.resetForTests();
+  hatchDoor.snapOpen();
+  hatchDoor.openAt(1000); // already open, scheduled later
+  assert.equal(hatchDoor.amount(0), 1);
+  assert.equal(hatchDoor.amount(2000), 1);
+});
+
+test("a closing door then a carry-on flight re-opens with no jump", () => {
+  hatchDoor.snapOpen();
+  hatchDoor.closeAt(0);
+  const t = CLOSE_MS * 0.6;
+  const before = hatchDoor.amount(t);
+  const from: Pose = { position: DOCK.clone(), target: BELT.target.clone() };
+  const r = routeIn("planner", from, { stopAtDoor: false });
+  applyDoor(doorPlan(r, t, { direction: "in" }));
+  assert.ok(Math.abs(hatchDoor.amount(t) - before) < 1e-12);
+  assert.ok(hatchDoor.amount(t + 50) >= before);
+  assert.equal(hatchDoor.amount(t + OPEN_MS), 1);
+});
+
+test("a flight out starting inside an open door does not move it", () => {
+  hatchDoor.snapOpen();
+  const r = routeOut("planner", roomPose("planner"), BELT);
+  applyDoor(doorPlan(r, 0, { direction: "out", startsInside: true }));
+  assert.equal(hatchDoor.amount(0), 1);
 });

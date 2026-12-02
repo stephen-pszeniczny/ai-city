@@ -7,15 +7,23 @@ import type { Route } from "./stationRoute.ts";
 /** 0 closed to 1 open, eased. */
 const smooth = (u: number) => u * u * (3 - 2 * u);
 
-type Move = { from: number; to: number; startMs: number; durMs: number };
+/** `prev` is the motion this one replaced: it keeps playing until `startMs`. */
+type Move = { from: number; to: number; startMs: number; durMs: number; prev: Move | null };
 
 /** A door standing still at `value`. */
-const still = (value: number): Move => ({ from: value, to: value, startMs: 0, durMs: 0 });
+const still = (value: number): Move => ({
+  from: value,
+  to: value,
+  startMs: 0,
+  durMs: 0,
+  prev: null,
+});
 
 let move: Move = still(0);
 
 function at(m: Move, nowMs: number): number {
   if (Number.isNaN(nowMs)) return m.to; // an unusable time: show where the door ends up
+  if (m.prev && nowMs < m.startMs) return at(m.prev, nowMs);
   if (m.durMs <= 0 || nowMs >= m.startMs + m.durMs) return m.to;
   if (nowMs <= m.startMs) return m.from;
   return m.from + (m.to - m.from) * smooth((nowMs - m.startMs) / m.durMs);
@@ -27,8 +35,11 @@ function go(to: 0 | 1, startMs: number, fullSeconds: number) {
     move = still(to); // no usable start: just be there
     return;
   }
-  const from = at(move, startMs);
-  move = { from, to, startMs, durMs: fullSeconds * 1000 * Math.abs(to - from) };
+  // A pending move that starts no earlier than this one is replaced by it.
+  let old = move;
+  while (old.prev && startMs <= old.startMs) old = old.prev;
+  const from = at(old, startMs);
+  move = { from, to, startMs, durMs: fullSeconds * 1000 * Math.abs(to - from), prev: old };
 }
 
 export const hatchDoor = {
@@ -79,12 +90,14 @@ export type DoorContext = {
  */
 export function doorPlan(route: Route, startMs: number, ctx: DoorContext): DoorCommand[] {
   if (ctx.direction === "out") {
-    const open: DoorCommand[] = ctx.startsInside ? [{ kind: "snapOpen" }] : [];
+    // Never a jump: opening from where the door is does nothing if it is already open.
+    const open: DoorCommand[] = ctx.startsInside ? [{ kind: "openAt", atMs: startMs }] : [];
     const atMs = startMs + (route.dockPass ?? 0) * 1000;
     return [...open, { kind: "closeAt", atMs }];
   }
   const hatch = route.stops.filter((s) => s.kind === "hatch");
-  if (hatch.length === 0) return [{ kind: "snapOpen" }];
+  if (hatch.length === 0)
+    return [ctx.direction === "between" ? { kind: "snapOpen" } : { kind: "openAt", atMs: startMs }];
   return hatch.map((s): DoorCommand => ({ kind: "openAt", atMs: startMs + s.at * 1000 }));
 }
 
