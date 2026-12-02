@@ -81,6 +81,10 @@ const AT_DOCK = 2.5;
 const DOCK_ROUNDING = 0.3;
 /** A flight is flown at most this many times slower than its quickest. */
 const MAX_STRETCH = 1.6;
+/** A camera this close to the dock (or past it toward the hatch) counts as at the dock. */
+const DOCK_TOLERANCE = 0.05;
+/** How far off the hatch axis a camera past the dock may be and still carry straight on in. */
+const PAST_DOCK_RADIUS = 1.0;
 
 /** How far round the station (radians, 0..π) a view at `p` is from the hatch side. */
 function swingFrom(p: THREE.Vector3): number {
@@ -181,19 +185,25 @@ type PlanOptions = {
   slowAt?: { point: THREE.Vector3; speed: number };
 };
 
-/** Box-average an array of numbers over ±reach, the given number of times. */
-function boxAverage(xs: number[], reach: number, passes: number) {
-  let out = xs;
+/** Box-average a list of numbers over ±reach (a running sum), the given number of times. */
+function boxAverage(xs: Float64Array, reach: number, passes: number): Float64Array {
+  const n = xs.length;
+  let src = xs;
   for (let p = 0; p < passes; p++) {
-    const prefix = [0];
-    for (const x of out) prefix.push(prefix.at(-1)! + x);
-    out = out.map((_, i) => {
-      const lo = Math.max(0, i - reach);
-      const hi = Math.min(out.length - 1, i + reach);
-      return (prefix[hi + 1]! - prefix[lo]!) / (hi - lo + 1);
-    });
+    const out = new Float64Array(n);
+    let sum = 0;
+    let lo = 0;
+    let hi = -1;
+    for (let i = 0; i < n; i++) {
+      const wantLo = Math.max(0, i - reach);
+      const wantHi = Math.min(n - 1, i + reach);
+      while (hi < wantHi) sum += src[++hi]!;
+      while (lo < wantLo) sum -= src[lo++]!;
+      out[i] = sum / (hi - lo + 1);
+    }
+    src = out;
   }
-  return out;
+  return src;
 }
 /** A leg that stays put and only turns, from the start view to the end view. */
 function turnInPlace(start: Pose, end: Pose): Plan {
@@ -241,23 +251,39 @@ function planRaw(points: THREE.Vector3[], start: Pose, end: Pose, opts: PlanOpti
   const curve = new THREE.CatmullRomCurve3(pts, false, "centripetal");
   // Distance along the curve, finely, then resampled into equal steps (fine
   // enough that the step from one point's turn to the next never shows as a jolt).
-  const M = Math.min(40000, Math.max(6000, Math.ceil((2 * curve.getLength()) / GRID_STEP)));
-  const raw: THREE.Vector3[] = [];
-  const rawLen: number[] = [];
+  const M = Math.min(10000, Math.max(3000, Math.ceil(curve.getLength() / GRID_STEP)));
+  const raw = new Float64Array(3 * (M + 1));
+  const rawLen = new Float64Array(M + 1);
+  const at = new THREE.Vector3();
   for (let i = 0; i <= M; i++) {
-    raw.push(curve.getPoint(i / M));
-    rawLen.push(i ? rawLen[i - 1]! + raw[i]!.distanceTo(raw[i - 1]!) : 0);
+    curve.getPoint(i / M, at);
+    raw[3 * i] = at.x;
+    raw[3 * i + 1] = at.y;
+    raw[3 * i + 2] = at.z;
+    if (i > 0) {
+      const dx = at.x - raw[3 * i - 3]!;
+      const dy = at.y - raw[3 * i - 2]!;
+      const dz = at.z - raw[3 * i - 1]!;
+      rawLen[i] = rawLen[i - 1]! + Math.sqrt(dx * dx + dy * dy + dz * dz);
+    }
   }
   const total = rawLen[M]!;
   if (total < 1e-3) return turnInPlace(start, end);
-  const N = Math.min(20000, Math.max(400, Math.ceil(total / GRID_STEP)));
+  const N = Math.min(10000, Math.max(400, Math.ceil(total / GRID_STEP)));
   const ds = total / N;
   const P: THREE.Vector3[] = [];
   for (let i = 0, j = 0; i <= N; i++) {
     const s = i * ds;
     while (j < M - 1 && rawLen[j + 1]! < s) j++;
-    const f = (s - rawLen[j]!) / (rawLen[j + 1]! - rawLen[j]! || 1);
-    P.push(raw[j]!.clone().lerp(raw[j + 1]!, clamp01(f)));
+    const f = clamp01((s - rawLen[j]!) / (rawLen[j + 1]! - rawLen[j]! || 1));
+    const a = 3 * j;
+    P.push(
+      v(
+        raw[a]! + (raw[a + 3]! - raw[a]!) * f,
+        raw[a + 1]! + (raw[a + 4]! - raw[a + 1]!) * f,
+        raw[a + 2]! + (raw[a + 5]! - raw[a + 2]!) * f,
+      ),
+    );
   }
   const nearest = (q: THREE.Vector3) => {
     let best = 0;
@@ -292,13 +318,13 @@ function planRaw(points: THREE.Vector3[], start: Pose, end: Pose, opts: PlanOpti
   // view after the end), so every turn is spread out and nothing sways.
   const reach = Math.max(1, Math.round(HEADING_SMOOTHING / ds));
   const pad = 3 * reach;
-  const padded = [
-    ...new Array<THREE.Vector3>(pad).fill(startDir),
-    ...wanted,
-    ...new Array<THREE.Vector3>(pad).fill(endDir),
-  ];
-  const axis = (pick: (d: THREE.Vector3) => number) =>
-    boxAverage(padded.map(pick), reach, 3).slice(pad, pad + N + 1);
+  const axis = (pick: (d: THREE.Vector3) => number) => {
+    const padded = new Float64Array(N + 1 + 2 * pad);
+    padded.fill(pick(startDir), 0, pad);
+    for (let i = 0; i <= N; i++) padded[pad + i] = pick(wanted[i]!);
+    padded.fill(pick(endDir), pad + N + 1);
+    return boxAverage(padded, reach, 3).subarray(pad, pad + N + 1);
+  };
   const xs = axis((d) => d.x);
   const ys = axis((d) => d.y);
   const zs = axis((d) => d.z);
@@ -331,14 +357,17 @@ function planRaw(points: THREE.Vector3[], start: Pose, end: Pose, opts: PlanOpti
   H[N] = endDir.clone();
 
   // How fast the heading turns per unit of distance (κ), and how that changes
-  // along the path (κ', signed), lightly smoothed.
-  const w2 = 1;
-  const kRaw = H.map((h, i) => (i < N ? h.angleTo(H[i + 1]!) / ds : 0));
+  // along the path (κ', signed), each averaged with its neighbours only (one
+  // point each side, twice) to take out grid noise: wider averaging hides sharp
+  // spots from the planner, and the flight then measures over the limits.
+  const kRaw = new Float64Array(N + 1);
+  for (let i = 0; i < N; i++) kRaw[i] = H[i]!.angleTo(H[i + 1]!) / ds;
   kRaw[N] = kRaw[N - 1]!;
-  const kappa = boxAverage(kRaw, w2, 2);
-  const dRaw = kappa.map((k, i) => (i < N ? (kappa[i + 1]! - k) / ds : 0));
+  const kappa = boxAverage(kRaw, 1, 2);
+  const dRaw = new Float64Array(N + 1);
+  for (let i = 0; i < N; i++) dRaw[i] = (kappa[i + 1]! - kappa[i]!) / ds;
   dRaw[N] = dRaw[N - 1]!;
-  const dkappa = boxAverage(dRaw, w2, 2);
+  const dkappa = boxAverage(dRaw, 1, 2);
 
   // The fastest speed profile within the limits (a forward pass pushing as hard
   // as allowed, a backward pass braking as hard as allowed). With speed v and
@@ -347,13 +376,15 @@ function planRaw(points: THREE.Vector3[], start: Pose, end: Pose, opts: PlanOpti
   const aMax = MARGIN * L.maxSpeedChange;
   const wMax = MARGIN * L.maxTurnRate;
   const alMax = MARGIN * L.maxTurnRateChange;
-  const vCap = kappa.map((k, i) => {
+  const vCap = new Float64Array(N + 1);
+  for (let i = 0; i <= N; i++) {
+    const k = kappa[i]!;
     const turn = k > 1e-9 ? wMax / k : Infinity;
     // Above this, no push keeps the turn-rate change within the limit.
     const dk = Math.abs(dkappa[i]!);
     const feasible = dk > 1e-9 ? Math.sqrt((alMax + k * aMax) / dk) : Infinity;
-    return Math.min(turn, feasible);
-  });
+    vCap[i] = Math.min(turn, feasible);
+  }
   if (opts.slowAt) {
     const i = nearest(opts.slowAt.point);
     vCap[i] = Math.min(vCap[i]!, opts.slowAt.speed);
@@ -368,7 +399,7 @@ function planRaw(points: THREE.Vector3[], start: Pose, end: Pose, opts: PlanOpti
     const k = kappa[i]!;
     return k > 1e-9 ? Math.min(aMax, (alMax + dkappa[i]! * v2) / k) : aMax;
   };
-  const v2 = new Array<number>(N + 1).fill(0);
+  const v2 = new Float64Array(N + 1);
   for (let i = 0; i < N; i++)
     v2[i + 1] = Math.max(0, Math.min(vCap[i + 1]! ** 2, v2[i]! + 2 * pushMax(i, v2[i]!) * ds));
   v2[N] = 0;
@@ -377,8 +408,8 @@ function planRaw(points: THREE.Vector3[], start: Pose, end: Pose, opts: PlanOpti
   v2[0] = 0;
   const vel = v2.map(Math.sqrt);
   // Time at each point (constant push between neighbouring points).
-  const T = [0];
-  for (let i = 0; i < N; i++) T.push(T[i]! + (2 * ds) / (vel[i]! + vel[i + 1]! || 1e-9));
+  const T = new Float64Array(N + 1);
+  for (let i = 0; i < N; i++) T[i + 1] = T[i]! + (2 * ds) / (vel[i]! + vel[i + 1]! || 1e-9);
   const quickest = T[N]!;
   const startDist = start.position.distanceTo(start.target);
   const endDist = end.position.distanceTo(end.target);
@@ -509,7 +540,12 @@ function closestSegment(p: THREE.Vector3, points: THREE.Vector3[]) {
 
 /** Drop the route points already behind a start that's partway along them (inside the station). */
 function fromPartway(start: THREE.Vector3, points: THREE.Vector3[]): THREE.Vector3[] {
-  if (!inside(start) || points.length < 2) return points;
+  return inside(start) ? aheadOf(start, points) : points;
+}
+
+/** The points still ahead of `start`, a spot partway along them. */
+function aheadOf(start: THREE.Vector3, points: THREE.Vector3[]): THREE.Vector3[] {
+  if (points.length < 2) return points;
   return points.slice(closestSegment(start, points) + 1);
 }
 
@@ -570,8 +606,12 @@ function approachFrom(p: THREE.Vector3, room: StationRoom): THREE.Vector3[] {
   return [...arc, end, ...run, far, near];
 }
 
-/** The legs from the dock: into the room, or to the vault door and then on into the room. */
-function fromDock(room: StationRoom, start: THREE.Vector3[], startPose: Pose, door: boolean) {
+/**
+ * The rest of the way to a room from `start` (the path so far: the dock, or a
+ * spot inside the station): one leg into the room, or, the first Vault visit,
+ * a leg to the vault door and the glide in after it opens.
+ */
+function legsToRoom(room: StationRoom, start: THREE.Vector3[], startPose: Pose, door: boolean) {
   const path = hatchToRoom(room);
   const end = roomPose(room);
   if (!door) {
@@ -617,6 +657,40 @@ function joinedAtDock(approach: THREE.Vector3[], station: THREE.Vector3[]): THRE
   ];
 }
 
+/**
+ * The legs from the dock into each room never depend on where the flight
+ * started, so each is planned once. Plans are never changed after they're made
+ * (every sample is a fresh pose), so sharing them between routes is safe.
+ */
+const fromDockPlans = new Map<string, ReturnType<typeof legsToRoom>>();
+function legsFromDock(room: StationRoom, door: boolean) {
+  const key = `${room}:${door ? "vault door" : "straight in"}`;
+  let legs = fromDockPlans.get(key);
+  if (!legs) {
+    legs = legsToRoom(room, [DOCK.clone(), ...hatchToRoom(room).toHallway], dockPose(), door);
+    fromDockPlans.set(key, legs);
+  }
+  return legs;
+}
+
+/**
+ * Plan the legs from the dock ahead of time. The page does this once it's idle
+ * (below), so the first click into the station doesn't pay for planning them,
+ * nor for the browser's first run through this maths.
+ */
+export function warmStationRoutes() {
+  legsFromDock("planner", false);
+  legsFromDock("finance", false);
+  legsFromDock("finance", true);
+}
+const whenIdle = (globalThis as { requestIdleCallback?: (run: () => void) => number })
+  .requestIdleCallback;
+if (whenIdle) whenIdle(warmStationRoutes);
+
+/** True for a camera at the dock or past it on the way in (between the dock and the hatch). */
+const atOrPastDock = (p: THREE.Vector3) =>
+  !inside(p) && p.z <= DOCK.z + DOCK_TOLERANCE && Math.hypot(p.x, p.y - DOCK.y) < PAST_DOCK_RADIUS;
+
 /** The vault door hold, while the robot opens it. */
 const VAULT_HOLD = { seconds: VAULT_GREETING.swing, kind: "vault" } as const;
 
@@ -625,14 +699,16 @@ export function routeIn(room: StationRoom, from: Pose, opts: { stopAtDoor: boole
   const door = opts.stopAtDoor && room === "finance";
   const seconds = withSwing(LOOK.flights.toStationSeconds, from.position);
   const path = hatchToRoom(room);
-  if (inside(from.position)) {
-    // Already in: carry on from here, no hatch stop.
+  if (inside(from.position) || atOrPastDock(from.position)) {
+    // Already at the dock, past it or in: carry on from here, with no hatch stop
+    // and never back toward the dock.
+    const lead = inside(from.position) ? [] : [DOCK.clone()];
     if (door) {
-      const rest = fromPartway(from.position, [...path.toHallway, path.stop]).slice(0, -1);
-      const { plan, glide } = fromDock(room, [from.position.clone(), ...rest], from, true);
+      const rest = aheadOf(from.position, [...lead, ...path.toHallway, path.stop]).slice(0, -1);
+      const { plan, glide } = legsToRoom(room, [from.position.clone(), ...rest], from, true);
       return route([flown(plan, seconds), glide!], [VAULT_HOLD]);
     }
-    const rest = fromPartway(from.position, [...path.toHallway, ...path.toRoom]).slice(0, -1);
+    const rest = aheadOf(from.position, [...lead, ...path.toHallway, ...path.toRoom]).slice(0, -1);
     const pts = [from.position.clone(), ...rest, roomPose(room).position];
     const plan = planLeg(pts, from, roomPose(room), { endBlendFrom: path.toRoom[0]! });
     return route([flown(plan, seconds)], []);
@@ -643,7 +719,7 @@ export function routeIn(room: StationRoom, from: Pose, opts: { stopAtDoor: boole
     dockPose(),
     { faceHatchUntil: DOCK },
   );
-  const { plan, glide } = fromDock(room, [DOCK.clone(), ...path.toHallway], dockPose(), door);
+  const { plan, glide } = legsFromDock(room, door);
   const legs = fitted([approach, plan], seconds);
   const hatch = { seconds: LOOK.flights.hatchDoor.holdSeconds, kind: "hatch" } as const;
   return glide ? route([...legs, glide], [hatch, VAULT_HOLD]) : route(legs, [hatch]);
@@ -698,7 +774,7 @@ export function routeBetween(
   const hub = [v(a * 0.9, EYE + 0.1, 0.35), v(0, EYE + 0.15, 0.55), v(-a * 0.9, EYE + 0.1, 0.35)];
   const inHall = hatchToRoom(toRoom).toHallway.at(-1)!;
   const first = fromPartway(from.position, [roomPose(fromRoom).position, ...out, ...hub, inHall]);
-  const { plan, glide } = fromDock(toRoom, [from.position.clone(), ...first], from, door);
+  const { plan, glide } = legsToRoom(toRoom, [from.position.clone(), ...first], from, door);
   const leg = flown(plan, LOOK.flights.roomToRoomSeconds);
   return glide ? route([leg, glide], [VAULT_HOLD]) : route([leg], []);
 }

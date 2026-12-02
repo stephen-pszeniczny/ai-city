@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as THREE from "three";
 
+import { pathMetrics } from "../src/belt/flightMetrics.ts";
 import { LOOK } from "../src/belt/look.ts";
 import type { Pose } from "../src/belt/flightPath.ts";
 import {
@@ -484,6 +485,54 @@ test("backing out from the dock never flies through the ring or the hull", () =>
       const toTube = Math.hypot(p.x, Math.hypot(p.y, p.z) - RING.radius);
       assert.ok(toTube > RING.tube + 0.3, `${room}: through the ring at ${t.toFixed(2)}`);
       assert.ok(HULL.distanceToPoint(p) > 0.5, `${room}: into the hull at ${t.toFixed(2)}`);
+    }
+  }
+});
+
+test("switching rooms at or just past the dock carries straight on in: no new hold, no backing up", () => {
+  const L = LOOK.flights.limits;
+  for (const startRoom of ["planner", "finance"] as const) {
+    const into = routeIn(startRoom, BELT, { stopAtDoor: false });
+    const hold = into.stops[0]!;
+    const end = hold.at + hold.hold;
+    // The first moment after the hold that the camera reaches a given z on its way in.
+    const reach = (z: number) => {
+      for (let t = end; t <= into.duration; t += 1 / 240)
+        if (into.sample(t).position.z <= z) return t;
+      throw new Error(`never reaches z ${z}`);
+    };
+    const starts: [string, Pose][] = [
+      ["at the dock", into.sample(hold.at + hold.hold / 2)],
+      ["1 unit past the dock", into.sample(reach(HATCH_DOCK.z - 1))],
+      ["midway to the hatch", into.sample(reach((HATCH_DOCK.z + HATCH.z) / 2))],
+    ];
+    for (const [where, from] of starts) {
+      for (const toRoom of ["planner", "finance"] as const) {
+        const name = `${startRoom} → ${toRoom}, ${where}`;
+        const r =
+          toRoom === startRoom
+            ? routeIn(toRoom, from, { stopAtDoor: false })
+            : routeBetween(startRoom, toRoom, from, { stopAtDoor: false });
+        assert.deepEqual(r.stops, [], `${name}: holds again`);
+        let minZ = from.position.z;
+        for (const t of times(r)) {
+          const p = r.sample(t).position;
+          // From the start until it is through the hatch, it only moves in (toward lower z).
+          if (minZ > HATCH.z - 1)
+            assert.ok(
+              p.z <= minZ + 0.05,
+              `${name}: backs up to z ${p.z.toFixed(2)} at ${t.toFixed(2)}`,
+            );
+          minZ = Math.min(minZ, p.z);
+          // Until it is through the hatch it stays on the hatch's axis (never into the hull).
+          if (p.z > HATCH.z + 0.3) assert.ok(Math.abs(p.x) < 0.6, `${name}: off the hatch axis`);
+        }
+        const m = pathMetrics((t) => r.sample(t), r.duration);
+        assert.ok(m.maxSpeedChange <= L.maxSpeedChange, `${name}: speed change`);
+        assert.ok(m.maxTurnRate <= L.maxTurnRate, `${name}: turn rate`);
+        assert.ok(m.maxTurnRateChange <= L.maxTurnRateChange, `${name}: turn-rate change`);
+        assert.ok(near(r.sample(r.duration).position, roomPose(toRoom).position, 1e-5), name);
+      }
     }
   }
 });
