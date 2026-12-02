@@ -47,6 +47,15 @@ export const LOOK = {
     lookAhead: 3.5,
     /** Outside the station the camera covers ground faster: time per unit of distance there. */
     outsideWeight: 0.2,
+    /** Smoothness limits a flight must stay under (checked by tests, not used while flying). */
+    limits: {
+      /** Hardest push or brake, units per second squared: stops the camera lurching. */
+      maxSpeedChange: 18,
+      /** Fastest the view may turn, radians per second: stops whipping and sickness. */
+      maxTurnRate: 0.9,
+      /** Hardest start or stop of a turn, radians per second squared: stops jerky turns. */
+      maxTurnRateChange: 2.5,
+    },
   },
 
   earth: { cityLights: 1.0, cloudSpeed: 1.0 },
