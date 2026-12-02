@@ -123,7 +123,14 @@ export const LOOK = {
     },
   },
 
-  earth: { cityLights: 1.0, cloudSpeed: 1.0 },
+  earth: {
+    cityLights: 1.0,
+    cloudSpeed: 1.0,
+    /** Size of the painted Earth maps (1 = 1536 pixels wide, a little smaller on Balanced). */
+    textureScale: 1,
+    /** How dramatic the atmosphere glow is at night (1 = as before). Day is unchanged. */
+    nightGlow: 1.4,
+  },
 
   space: {
     /** Small distant planets and a second galaxy in the far sky. */

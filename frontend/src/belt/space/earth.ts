@@ -6,8 +6,19 @@
 // and reused (kept even when a scene is disposed).
 import * as THREE from "three";
 
-import { context2d, fbm, lerp, makeCanvas, perlin, smooth } from "./noise";
+import {
+  cityLight,
+  cloudDensity,
+  dayColor,
+  HIGH_LAND,
+  SEA,
+  SHALLOW_REACH,
+  terrain,
+  textureWidth,
+} from "./earthSurface";
+import { context2d, fbm, makeCanvas, perlin } from "./noise";
 import { LOOK } from "../look";
+import { qualityPreset } from "../quality";
 import { SUN_DIR } from "./sky";
 import { EARTH_POS } from "./skyDirections";
 import { fingerprint, rememberEarthMaps, setVersions, storedEarthMaps } from "./stored";
@@ -22,6 +33,10 @@ type EarthTextures = {
   clouds: THREE.Texture;
 };
 let cached: EarthTextures | null = null;
+
+/** Texture width: 1536 times the look setting, smaller on Balanced (height is half). */
+const earthWidth = () =>
+  textureWidth(LOOK.earth.textureScale, qualityPreset(LOOK.quality.level).effectScale);
 
 function earthTextures(): EarthTextures {
   if (cached) return cached;
@@ -47,8 +62,8 @@ function earthTextures(): EarthTextures {
     performance.measure("earth textures (kept)", { start: t0 });
     return cached;
   }
-  const W = 1536;
-  const H = 768;
+  const W = earthWidth();
+  const H = W / 2;
   const CW = W / 2;
   const CH = H / 2;
   const canvases = [0, 1, 2, 3].map((k) => (k === 3 ? makeCanvas(CW, CH) : makeCanvas(W, H)));
@@ -59,72 +74,30 @@ function earthTextures(): EarthTextures {
     ImageData,
   ];
   for (let y = 0; y < H; y++) {
-    const lat = (0.5 - (y + 0.5) / H) * Math.PI;
-    const cl = Math.cos(lat);
-    const sl = Math.sin(lat);
-    const absLat = Math.abs(lat);
+    const lat = (0.5 - (y + 0.5) / H) * 180;
     for (let x = 0; x < W; x++) {
-      const lon = ((x + 0.5) / W) * Math.PI * 2 - Math.PI;
-      const px = cl * Math.cos(lon);
-      const py = sl;
-      const pz = cl * Math.sin(lon);
-      const e = fbm(px * 1.7 + 11, py * 1.7 + 3, pz * 1.7 + 7, 5);
-      const land = e > 0.045;
-      const ice = absLat > 1.18 + 0.12 * perlin.noise(px * 5, py * 5, pz * 5);
+      const lon = ((x + 0.5) / W) * 360 - 180;
+      const ter = terrain(lat, lon);
+      const [r, g, b] = dayColor(lat, lon, ter);
       const i = (y * W + x) * 4;
-      let r: number;
-      let g: number;
-      let b: number;
-      if (ice) {
-        r = 228;
-        g = 236;
-        b = 244;
-      } else if (land) {
-        const h = Math.min(1, (e - 0.045) / 0.35);
-        const m = fbm(px * 4 + 40, py * 4, pz * 4 + 9, 3);
-        const dry = smooth(0.0, 0.18, m) * (1 - smooth(0.35, 0.75, absLat));
-        r = lerp(lerp(46, 104, h), 186, dry);
-        g = lerp(lerp(78, 96, h), 158, dry);
-        b = lerp(lerp(38, 64, h), 108, dry);
-      } else {
-        const depth = Math.min(1, (0.045 - e) * 4);
-        r = lerp(22, 5, depth);
-        g = lerp(78, 22, depth);
-        b = lerp(122, 56, depth);
-      }
       dI.data[i] = r;
       dI.data[i + 1] = g;
       dI.data[i + 2] = b;
       dI.data[i + 3] = 255;
       // R: ocean (shiny), G: land height (for relief shading in the shader).
-      sI.data[i] = land || ice ? 18 : 255;
-      sI.data[i + 1] = land ? 40 + Math.min(1, (e - 0.045) / 0.35) * 215 : 0;
+      sI.data[i] = ter.land || ter.ice ? 18 : 255;
+      sI.data[i + 1] = ter.land ? 40 + Math.min(1, ter.elevation / HIGH_LAND) * 215 : 0;
       sI.data[i + 2] = 0;
       sI.data[i + 3] = 255;
-      let lv = 0;
-      if (land && !ice) {
-        // Cities cluster in some regions, along coasts and along rivers.
-        const temperate = 1 - smooth(0.9, 1.15, absLat);
-        const region = smooth(0.0, 0.22, fbm(px * 7 + 3, py * 7, pz * 7, 3));
-        const coast = 1 - smooth(0.0, 0.05, e - 0.045);
-        const river = smooth(
-          0.93,
-          0.99,
-          1 - Math.abs(perlin.noise(px * 9 + 5, py * 9, pz * 9 - 2)),
-        );
-        const density = temperate * (region * 0.4 + coast * (0.25 + region) * 0.6 + river * 0.45);
-        const roll = Math.random();
-        if (roll < density * 0.2) lv = 150 + Math.random() * 105;
-        else if (roll < density * 0.55) lv = 40 + Math.random() * 50;
-        else if (roll < density * 0.9) lv = 12 + Math.random() * 14;
-      }
-      nI.data[i] = lv;
-      nI.data[i + 1] = lv * 0.72;
-      nI.data[i + 2] = lv * 0.42;
+      // City lights: amber for towns, shading to near white in the biggest cities.
+      const lv = cityLight(lat, lon, ter);
+      nI.data[i] = lv * 255;
+      nI.data[i + 1] = lv * (150 + 80 * lv * lv);
+      nI.data[i + 2] = lv * (70 + 110 * lv * lv * lv);
       nI.data[i + 3] = 255;
       if (x % 2 === 0 && y % 2 === 0) {
         // Clouds are soft, so half resolution is plenty (and much quicker).
-        const ca = smooth(0.0, 0.32, fbm(px * 2.6 + 90, py * 4.2, pz * 2.6 + 5, 5)) * 255;
+        const ca = cloudDensity(lat, lon, 0) * 255;
         const ci = ((y / 2) * CW + x / 2) * 4;
         cI.data[ci] = cI.data[ci + 1] = cI.data[ci + 2] = ca;
         cI.data[ci + 3] = 255;
@@ -140,6 +113,9 @@ function earthTextures(): EarthTextures {
       g.globalCompositeOperation = "lighter";
       g.filter = "blur(2px)";
       g.globalAlpha = 0.8;
+      g.drawImage(c, 0, 0);
+      g.filter = "blur(7px)"; // a wider, fainter halo so big cities bloom
+      g.globalAlpha = 0.9;
       g.drawImage(c, 0, 0);
       g.filter = "none";
       g.globalAlpha = 1;
@@ -162,7 +138,20 @@ function earthTextures(): EarthTextures {
 }
 
 // Stored maps from older versions of this code are ignored (see stored.ts).
-setVersions({ earth: fingerprint(earthTextures, fbm, perlin.noise) });
+setVersions({
+  earth: fingerprint(
+    earthTextures,
+    fbm,
+    perlin.noise,
+    terrain,
+    cityLight,
+    cloudDensity,
+    dayColor,
+    textureWidth,
+    String(earthWidth()),
+    String([HIGH_LAND, SEA, SHALLOW_REACH]),
+  ),
+});
 
 export type Earth = {
   group: THREE.Group;
@@ -209,6 +198,8 @@ export function createEarth(): Earth {
         col += vec3(1.0, 0.45, 0.15) * exp(-pow(ndl * 7.0, 2.0)) * 0.12;
         float fres = pow(1.0 - max(dot(n, v), 0.0), 3.0);
         col += vec3(0.22, 0.48, 1.0) * fres * (0.08 + 0.9 * smoothstep(-0.35, 0.4, ndl));
+        // A soft pale limb of haze in daylight.
+        col += vec3(0.55, 0.75, 1.0) * pow(1.0 - max(dot(n, v), 0.0), 6.0) * dayAmt * 0.22;
         gl_FragColor = vec4(col, 1.0); }`,
   });
   const surface = new THREE.Mesh(surfaceGeo, surfaceMat);
@@ -228,7 +219,7 @@ export function createEarth(): Earth {
 
   const atmoGeo = new THREE.SphereGeometry(EARTH_R * 1.035, 128, 96);
   const atmoMat = new THREE.ShaderMaterial({
-    uniforms: { sunDir },
+    uniforms: { sunDir, nightGlow: { value: LOOK.earth.nightGlow } },
     side: THREE.BackSide,
     transparent: true,
     depthWrite: false,
@@ -236,11 +227,13 @@ export function createEarth(): Earth {
     vertexShader:
       "varying vec3 vNV; varying vec3 vNW; varying vec3 vCentre; void main(){ vNV = normalize(normalMatrix * normal); vNW = normalize(mat3(modelMatrix) * normal); vCentre = modelMatrix[3].xyz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
     // When the sun is behind Earth (night), the edge of the air lights up as a warm ring.
-    fragmentShader: `uniform vec3 sunDir; varying vec3 vNV; varying vec3 vNW; varying vec3 vCentre;
+    fragmentShader: `uniform vec3 sunDir; uniform float nightGlow; varying vec3 vNV; varying vec3 vNW; varying vec3 vCentre;
       void main(){ float i = pow(max(0.0, 0.68 - dot(vNV, vec3(0.0, 0.0, 1.0))), 3.2);
         float lit = 0.25 + 0.75 * smoothstep(-0.4, 0.5, dot(vNW, sunDir));
         float behind = smoothstep(0.3, 0.9, dot(normalize(vCentre - cameraPosition), sunDir));
-        vec3 col = vec3(0.28, 0.56, 1.0) * i * lit * 2.4 * (1.0 - 0.7 * behind) + vec3(1.0, 0.5, 0.22) * pow(i, 2.2) * behind * 1.2;
+        vec3 col = vec3(0.28, 0.56, 1.0) * i * lit * 2.4 * (1.0 - 0.7 * behind) + vec3(1.0, 0.5, 0.22) * pow(i, 2.2) * behind * 1.2 * (1.0 + behind * (nightGlow - 1.0) * 0.4);
+        // At night the whole air layer glows as a cool blue ring under the warm edge.
+        col += vec3(0.2, 0.45, 1.0) * pow(i, 1.5) * behind * 0.8 * (nightGlow - 1.0);
         gl_FragColor = vec4(col, 1.0); }`,
   });
   group.add(surface, clouds, new THREE.Mesh(atmoGeo, atmoMat));
