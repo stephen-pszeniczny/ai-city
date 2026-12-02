@@ -80,7 +80,7 @@ export function BeltCanvas({
             className="belt__canvas"
             frameloop={hidden ? "never" : "always"}
             dpr={[1, qualityPreset(LOOK.quality.level).dprMax]}
-            gl={{ antialias: false, powerPreference: "high-performance" }}
+            gl={{ antialias: false, powerPreference: "high-performance", stencil: true }}
             camera={{ fov: 38, near: 0.5, far: 20000, position: [...BELT_HOME.position] }}
           >
             <BeltScene

@@ -3,6 +3,7 @@
 // dish) on the left and the Vault (gold foil, glowing bar chart) on the right.
 import * as THREE from "three";
 
+import { createHatchDoor, type HatchDoor } from "./hatchDoorMesh.ts";
 import type { Kit } from "./materials";
 
 export type StationModule = "planner" | "finance";
@@ -15,6 +16,8 @@ export type Station = {
   moduleAnchors: Record<StationModule, THREE.Group>;
   /** Clickable meshes, tagged with userData.buildingId. */
   pickables: THREE.Object3D[];
+  /** The hatch's sliding door and its doorway mask. */
+  door: HatchDoor;
   update(t: number): void;
 };
 
@@ -81,8 +84,8 @@ export function createStation(kit: Kit): Station {
 
   // Hub and spinning habitat ring.
   const ring = new THREE.Group();
-  // Inside of the open hatch: dark, so the switch to the station's inside view happens
-  // unseen while the camera is in the tunnel.
+  // The hatch's tunnel walls. Its mouth is closed by the sliding door (hatchDoorMesh.ts);
+  // through the open door the station's inside shows (see BeltScene.tsx).
   const hatchMaterial = kit.keep(
     new THREE.MeshStandardMaterial({
       color: 0x9aa7c4,
@@ -99,8 +102,8 @@ export function createStation(kit: Kit): Station {
       [0, 0, 1],
       [0, 0, -1],
     ] as const) {
-      // The front port is the hatch you fly in through: open-ended, with a dark tunnel
-      // inside, so the camera visibly enters an opening rather than a closed door.
+      // The front port is the hatch you fly in through: open-ended, with the sliding
+      // door in its mouth.
       const front = z === 1;
       const port = new THREE.Mesh(
         new THREE.CylinderGeometry(0.75, 0.75, 1.3, 32, 1, front),
@@ -112,15 +115,6 @@ export function createStation(kit: Kit): Station {
       rim.position.copy(port.position).multiplyScalar(1.28);
       if (!z) rim.rotation.x = Math.PI / 2;
       group.add(shadowed(port), shadowed(rim));
-      if (front) {
-        // The tunnel's far end: dark, like looking into the station from outside.
-        const end = new THREE.Mesh(
-          kit.keep(new THREE.CircleGeometry(0.74, 32)),
-          kit.keep(new THREE.MeshBasicMaterial({ color: 0x05070d })),
-        );
-        end.position.set(0, 0, 1.9);
-        group.add(end);
-      }
     }
     const torus = new THREE.Mesh(new THREE.TorusGeometry(6.6, 0.62, 28, 160), mats.hull);
     torus.rotation.y = Math.PI / 2;
@@ -180,6 +174,8 @@ export function createStation(kit: Kit): Station {
     hatch.position.set(0, 0, 2.97);
     group.add(hatch);
   }
+  const door = createHatchDoor(kit);
+  group.add(door.group);
 
   // Mission Control module: white, with lit window bands and a dish.
   const planner = new THREE.Group();
@@ -299,6 +295,7 @@ export function createStation(kit: Kit): Station {
     },
     moduleAnchors: { planner, finance },
     pickables: [planner, finance],
+    door,
     update(t) {
       // The ring holds still at an angle where its spokes are diagonal, clear of the
       // hatch's line of approach (a spinning ring could put a spoke in the camera's way).

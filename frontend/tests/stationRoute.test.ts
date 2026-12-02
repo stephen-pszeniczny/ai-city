@@ -1,17 +1,29 @@
-// Tests for the camera's station routes: one smooth swoop in, out and between
-// the two control rooms, stopping only at the vault door the first time.
+// Tests for the camera's station routes: in through the hatch (stopping at the
+// dock while the door opens), out and between the two control rooms, plus the
+// vault door stop the first time.
 // Run: npm test.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as THREE from "three";
 
+import { pathMetrics } from "../src/belt/flightMetrics.ts";
 import { LOOK } from "../src/belt/look.ts";
 import type { Pose } from "../src/belt/flightPath.ts";
-import { roomPose, routeBetween, routeIn, routeOut, type Route } from "../src/belt/stationRoute.ts";
+import {
+  roomPose,
+  route,
+  routeBetween,
+  routeIn,
+  routeOut,
+  type Route,
+} from "../src/belt/stationRoute.ts";
 import {
   HALL,
   HATCH,
+  HATCH_DOCK,
   HUB,
+  MODULE_X,
+  ROOM_SIZE,
   VAULT_DOOR,
   VAULT_GREETING as G,
 } from "../src/interior/stationLayout.ts";
@@ -27,7 +39,7 @@ const times = (r: Route) => {
 };
 const facing = (p: Pose) => p.target.clone().sub(p.position).normalize();
 const held = (r: Route, t: number) =>
-  r.doorStop !== null && t > r.doorStop.at - 1e-9 && t < r.doorStop.at + r.doorStop.hold + 1e-9;
+  r.stops.some((s) => t > s.at - 1e-9 && t < s.at + s.hold + 1e-9);
 
 const allRoutes = (): [string, Route][] => [
   ["in planner", routeIn("planner", BELT, { stopAtDoor: false })],
@@ -83,36 +95,54 @@ test("routeOut ends exactly on the belt pose", () => {
 
 test("durations match LOOK", () => {
   const eq = (a: number, b: number) => Math.abs(a - b) < 1e-9;
-  assert.ok(
-    eq(routeIn("planner", BELT, { stopAtDoor: false }).duration, LOOK.flights.toStationSeconds),
+  const hatchHold = LOOK.flights.hatchDoor.holdSeconds;
+  // In: the flight time plus the hatch hold.
+  const into = routeIn("planner", BELT, { stopAtDoor: false });
+  assert.deepEqual(
+    into.stops.map((s) => [s.kind, s.hold]),
+    [["hatch", hatchHold]],
   );
-  assert.ok(
-    eq(routeOut("finance", roomPose("finance"), BELT).duration, LOOK.flights.fromStationSeconds),
+  assert.ok(eq(into.duration, LOOK.flights.toStationSeconds + hatchHold));
+  // Out: the flight time, no stop (the door is already open).
+  const out = routeOut("finance", roomPose("finance"), BELT);
+  assert.deepEqual(out.stops, []);
+  assert.ok(eq(out.duration, LOOK.flights.fromStationSeconds));
+  // Room to room: no hatch.
+  const across = routeBetween("finance", "planner", roomPose("finance"), { stopAtDoor: false });
+  assert.deepEqual(across.stops, []);
+  assert.ok(eq(across.duration, LOOK.flights.roomToRoomSeconds));
+  // First Vault visit: hatch hold, then the vault door hold and the glide in, on top.
+  const door = routeIn("finance", BELT, { stopAtDoor: true });
+  assert.deepEqual(
+    door.stops.map((s) => s.kind),
+    ["hatch", "vault"],
   );
+  const vault = door.stops[1]!;
+  assert.ok(vault.hold >= G.swing, "waits until the door is open");
+  // After the stop the camera glides in with the robot, arriving as it sits down.
+  assert.ok(eq(door.duration, vault.at + vault.hold + (G.seated - G.swing)));
   assert.ok(
     eq(
-      routeBetween("finance", "planner", roomPose("finance"), { stopAtDoor: false }).duration,
-      LOOK.flights.roomToRoomSeconds,
+      door.duration,
+      LOOK.flights.toStationSeconds + hatchHold + vault.hold + (G.seated - G.swing),
     ),
   );
-  const door = routeIn("finance", BELT, { stopAtDoor: true });
-  assert.ok(door.doorStop !== null);
-  assert.ok(door.doorStop.hold >= G.swing, "waits until the door is open");
-  assert.ok(door.doorStop.at < LOOK.flights.toStationSeconds);
-  // After the stop the camera glides in with the robot, arriving as it sits down.
-  assert.ok(eq(door.duration, door.doorStop.at + door.doorStop.hold + (G.seated - G.swing)));
 });
 
-test("no stop-and-go", () => {
+test("no stop-and-go: still only during the declared stops", () => {
+  // Legs ease to rest into a stop and out of it, so the half second each side is let off.
+  const nearStop = (r: Route, t: number) =>
+    r.stops.some((s) => t > s.at - 0.5 && t < s.at + s.hold + 0.5);
   for (const [name, r] of allRoutes()) {
-    if (r.doorStop) continue;
     let prev = r.sample(0).position;
     let prevSpeed: number | null = null;
     for (const t of times(r).slice(1)) {
       const p = r.sample(t).position;
       const speed = p.distanceTo(prev) / DT;
-      if (t > 0.3 && t < r.duration - 0.3)
+      if (t > 0.3 && t < r.duration - 0.3 && !nearStop(r, t))
         assert.ok(speed > 0.2, `${name}: stalls at ${t.toFixed(2)}`);
+      if (held(r, t - DT) && held(r, t))
+        assert.ok(speed < 0.05, `${name}: moves during a stop at ${t.toFixed(2)}`);
       if (prevSpeed !== null && t < r.duration - DT)
         assert.ok(
           Math.abs(speed - prevSpeed) < 1.0,
@@ -159,18 +189,50 @@ test("room to room passes through the hub and stays in the hallways", () => {
 });
 
 test("first vault visit stops before the door", () => {
-  for (const r of [
-    routeIn("finance", BELT, { stopAtDoor: true }),
-    routeBetween("planner", "finance", roomPose("planner"), { stopAtDoor: true }),
-  ]) {
-    assert.ok(r.doorStop !== null);
-    const a = r.sample(r.doorStop.at);
-    const b = r.sample(r.doorStop.at + r.doorStop.hold);
+  for (const [r, kinds] of [
+    [routeIn("finance", BELT, { stopAtDoor: true }), ["hatch", "vault"]],
+    [routeBetween("planner", "finance", roomPose("planner"), { stopAtDoor: true }), ["vault"]],
+  ] as const) {
+    assert.deepEqual(
+      r.stops.map((s) => s.kind),
+      kinds,
+    );
+    const stop = r.stops.at(-1)!;
+    const a = r.sample(stop.at);
+    const b = r.sample(stop.at + stop.hold);
     assert.ok(near(a.position, b.position) && near(a.target, b.target), "still during the hold");
     assert.ok(a.position.x < VAULT_DOOR.x - 1.2, "short of the door");
     assert.ok(facing(a).x > 0.9, "looking at the door");
   }
-  assert.equal(routeIn("finance", BELT, { stopAtDoor: false }).doorStop, null);
+  assert.deepEqual(
+    routeIn("finance", BELT, { stopAtDoor: false }).stops.map((s) => s.kind),
+    ["hatch"],
+  );
+});
+
+test("a route's duration is its legs plus its holds", () => {
+  const eq = (a: number, b: number) => Math.abs(a - b) < 1e-9;
+  const r = routeIn("finance", BELT, { stopAtDoor: true });
+  const stop = r.stops.at(-1)!;
+  assert.ok(eq(r.duration, stop.at + stop.hold + (G.seated - G.swing)));
+});
+
+test("route() rejects a hold count that does not match its legs", () => {
+  const eq = (a: number, b: number) => Math.abs(a - b) < 1e-9;
+  const leg = { duration: 1, sample: () => roomPose("planner") };
+  const hold = (seconds: number, kind: "hatch" | "vault" = "vault") => ({ seconds, kind });
+  assert.throws(() => route([leg], [hold(1)]), RangeError);
+  assert.throws(() => route([leg, leg], []), RangeError);
+  assert.throws(() => route([leg, leg], [hold(1), hold(2)]), RangeError);
+  const r = route([leg, leg, leg], [hold(0.5, "hatch"), hold(0.25)]);
+  assert.ok(eq(r.duration, 3.75));
+  assert.deepEqual(
+    r.stops.map((s) => [s.kind, s.at, s.hold]),
+    [
+      ["hatch", 1, 0.5],
+      ["vault", 2.5, 0.25],
+    ],
+  );
 });
 
 test("flight in from behind the station stays outside the hull", () => {
@@ -327,6 +389,190 @@ test("the camera lines up with the hatch on the way in, not by circling the stat
         around < THREE.MathUtils.degToRad(35),
         `from ${name}: ${((around * 180) / Math.PI).toFixed(0)}° round the station when close`,
       );
+    }
+  }
+});
+
+// --- The hatch dock (stage 2) ------------------------------------------------
+
+/** The station's outline (hub, hallways, rooms), as the route module draws it. */
+const HULL = new THREE.Box3(
+  new THREE.Vector3(MODULE_X.planner - ROOM_SIZE.width / 2, -2, ROOM_SIZE.back - 0.2),
+  new THREE.Vector3(MODULE_X.finance + ROOM_SIZE.width / 2, 2.5, HATCH.z),
+);
+const DOCK = new THREE.Vector3(HATCH_DOCK.x, HATCH_DOCK.y, HATCH_DOCK.z);
+const HATCH_CENTRE = new THREE.Vector3(0, HATCH.centreY, HATCH.z);
+const OUTSIDE_STARTS: [string, Pose][] = [
+  ...STARTS,
+  ["right behind", { position: new THREE.Vector3(0, 5, -40), target: new THREE.Vector3() }],
+  ["beside", { position: new THREE.Vector3(60, 10, 0), target: new THREE.Vector3() }],
+];
+const inbound = (): [string, "planner" | "finance", Route][] =>
+  OUTSIDE_STARTS.flatMap(([name, start]): [string, "planner" | "finance", Route][] => [
+    [`planner from ${name}`, "planner", routeIn("planner", start, { stopAtDoor: false })],
+    [`finance from ${name}`, "finance", routeIn("finance", start, { stopAtDoor: false })],
+    [`first vault visit from ${name}`, "finance", routeIn("finance", start, { stopAtDoor: true })],
+  ]);
+
+test("every flight in from outside stops first at the hatch dock, still, facing the hatch", () => {
+  for (const [name, , r] of inbound()) {
+    const stop = r.stops[0]!;
+    assert.equal(stop.kind, "hatch", name);
+    assert.equal(stop.hold, LOOK.flights.hatchDoor.holdSeconds, name);
+    let prev = r.sample(stop.at).position;
+    for (let t = stop.at; t <= stop.at + stop.hold + 1e-9; t += DT) {
+      const pose = r.sample(t);
+      assert.ok(pose.position.distanceTo(DOCK) < 0.05, `${name}: off the dock at ${t.toFixed(2)}`);
+      assert.ok(pose.position.distanceTo(prev) / DT < 0.05, `${name}: moving at ${t.toFixed(2)}`);
+      const toHatch = HATCH_CENTRE.clone().sub(pose.position).normalize();
+      assert.ok(facing(pose).angleTo(toHatch) < 0.01, `${name}: not facing the hatch`);
+      prev = pose.position;
+    }
+  }
+});
+
+test("flights between rooms or starting inside have no hatch stop", () => {
+  const mid: Pose = {
+    position: new THREE.Vector3(-5, HATCH.centreY + 0.3, 0),
+    target: new THREE.Vector3(-8, HATCH.centreY + 0.3, 0),
+  };
+  for (const r of [
+    routeBetween("planner", "finance", roomPose("planner"), { stopAtDoor: false }),
+    routeBetween("finance", "planner", roomPose("finance"), { stopAtDoor: false }),
+    routeBetween("planner", "finance", roomPose("planner"), { stopAtDoor: true }),
+    routeIn("planner", mid, { stopAtDoor: false }),
+    routeOut("planner", roomPose("planner"), BELT),
+  ])
+    assert.ok(r.stops.every((s) => s.kind !== "hatch"));
+});
+
+test("the camera stays clear of the hull until the hatch stop ends", () => {
+  for (const [name, , r] of inbound()) {
+    const end = r.stops[0]!.at + r.stops[0]!.hold;
+    for (const t of times(r)) {
+      if (t > end) break;
+      const p = r.sample(t).position;
+      assert.ok(HULL.distanceToPoint(p) > 0.5, `${name}: inside the hull at ${t.toFixed(2)}`);
+    }
+  }
+});
+
+test("after the dock the camera bends toward its room and keeps to the hub and hallway", () => {
+  for (const [name, room, r] of inbound()) {
+    const s = room === "planner" ? -1 : 1;
+    const end = r.stops[0]!.at + r.stops[0]!.hold;
+    assert.ok(Math.abs(r.sample(end).position.x) < 0.05, `${name}: off the hatch axis at the dock`);
+    for (const t of times(r)) {
+      if (t < end) continue;
+      const p = r.sample(t).position;
+      assert.ok(p.x * s > -0.05, `${name}: bends the wrong way at ${t.toFixed(2)}`);
+      if (Math.abs(p.x) > HUB.radius && Math.abs(p.x) < HALL.endX)
+        assert.ok(
+          Math.abs(p.z - HALL.z) < HALL.width / 2 - 0.2,
+          `${name}: off the hallway at ${t.toFixed(2)}`,
+        );
+    }
+  }
+});
+
+test("backing out from the dock never flies through the ring or the hull", () => {
+  const RING = { radius: 6.6, tube: 0.62 };
+  const atDock: Pose = { position: DOCK.clone(), target: HATCH_CENTRE.clone() };
+  for (const room of ["planner", "finance"] as const) {
+    const r = routeOut(room, atDock, BELT);
+    for (const t of times(r)) {
+      const p = r.sample(t).position;
+      const toTube = Math.hypot(p.x, Math.hypot(p.y, p.z) - RING.radius);
+      assert.ok(toTube > RING.tube + 0.3, `${room}: through the ring at ${t.toFixed(2)}`);
+      assert.ok(HULL.distanceToPoint(p) > 0.5, `${room}: into the hull at ${t.toFixed(2)}`);
+    }
+  }
+});
+
+test("switching rooms at or just past the dock carries straight on in: no new hold, no backing up", () => {
+  const L = LOOK.flights.limits;
+  for (const startRoom of ["planner", "finance"] as const) {
+    const into = routeIn(startRoom, BELT, { stopAtDoor: false });
+    const hold = into.stops[0]!;
+    const end = hold.at + hold.hold;
+    // The first moment after the hold that the camera reaches a given z on its way in.
+    const reach = (z: number) => {
+      for (let t = end; t <= into.duration; t += 1 / 240)
+        if (into.sample(t).position.z <= z) return t;
+      throw new Error(`never reaches z ${z}`);
+    };
+    const starts: [string, Pose][] = [
+      ["at the dock", into.sample(hold.at + hold.hold / 2)],
+      ["1 unit past the dock", into.sample(reach(HATCH_DOCK.z - 1))],
+      ["midway to the hatch", into.sample(reach((HATCH_DOCK.z + HATCH.z) / 2))],
+    ];
+    for (const [where, from] of starts) {
+      for (const toRoom of ["planner", "finance"] as const) {
+        const name = `${startRoom} → ${toRoom}, ${where}`;
+        const r =
+          toRoom === startRoom
+            ? routeIn(toRoom, from, { stopAtDoor: false })
+            : routeBetween(startRoom, toRoom, from, { stopAtDoor: false });
+        assert.deepEqual(r.stops, [], `${name}: holds again`);
+        let minZ = from.position.z;
+        for (const t of times(r)) {
+          const p = r.sample(t).position;
+          // From the start until it is through the hatch, it only moves in (toward lower z).
+          if (minZ > HATCH.z - 1)
+            assert.ok(
+              p.z <= minZ + 0.05,
+              `${name}: backs up to z ${p.z.toFixed(2)} at ${t.toFixed(2)}`,
+            );
+          minZ = Math.min(minZ, p.z);
+          // Until it is through the hatch it stays on the hatch's axis (never into the hull).
+          if (p.z > HATCH.z + 0.3) assert.ok(Math.abs(p.x) < 0.6, `${name}: off the hatch axis`);
+        }
+        const m = pathMetrics((t) => r.sample(t), r.duration);
+        assert.ok(m.maxSpeedChange <= L.maxSpeedChange, `${name}: speed change`);
+        assert.ok(m.maxTurnRate <= L.maxTurnRate, `${name}: turn rate`);
+        assert.ok(m.maxTurnRateChange <= L.maxTurnRateChange, `${name}: turn-rate change`);
+        assert.ok(near(r.sample(r.duration).position, roomPose(toRoom).position, 1e-5), name);
+      }
+    }
+  }
+});
+
+test("through the hatch's mouth the camera stays on the hatch axis and looks along it", () => {
+  // Where the camera swaps between the outside and inside models (BeltScene), widened
+  // to the hatch's mouth (z up to 2.9): until the camera is past z 2.7, a view turned
+  // off the axis would show past the doorway's edge while the outside is still drawn.
+  const inSwapZone = (p: THREE.Vector3) =>
+    Math.abs(p.x) <= 12.9 && p.y > -1.3 && p.y < 2.2 && Math.abs(p.z) <= 2.9;
+  const AXIS = new THREE.Vector3(0, 0, -1);
+  const offAxis = (d: THREE.Vector3) => Math.min(d.angleTo(AXIS), d.angleTo(AXIS.clone().negate()));
+  const views: [string, Pose][] = [
+    ["home", BELT],
+    ["behind", { position: new THREE.Vector3(0, 5, -40), target: new THREE.Vector3() }],
+    ["beside", { position: new THREE.Vector3(60, 10, 0), target: new THREE.Vector3() }],
+  ];
+  for (const [view, start] of views) {
+    for (const room of ["planner", "finance"] as const) {
+      const into = routeIn(room, start, { stopAtDoor: false });
+      const routes: [string, Route, boolean][] = [
+        [`in ${room} from ${view}`, into, true],
+        [`out ${room} to ${view}`, routeOut(room, roomPose(room), start), false],
+      ];
+      for (const [name, r, inbound] of routes) {
+        let throughHatch = false; // going in: once past z 2.7, the bend may start
+        for (const t of times(r)) {
+          const pose = r.sample(t);
+          const p = pose.position;
+          if (inbound && p.z < 2.7) throughHatch = true;
+          if (inSwapZone(p) && p.z > 2.7)
+            assert.ok(
+              offAxis(facing(pose)) < 0.1,
+              `${name}: looks ${offAxis(facing(pose)).toFixed(3)} rad off the hatch axis at z ${p.z.toFixed(2)}`,
+            );
+          if (inbound && !throughHatch && p.z < HATCH_DOCK.z - 0.05)
+            assert.ok(Math.abs(p.x) < 0.05, `${name}: off the hatch axis (x ${p.x.toFixed(3)})`);
+        }
+        if (inbound) assert.ok(throughHatch, `${name}: never got through the hatch`);
+      }
     }
   }
 });

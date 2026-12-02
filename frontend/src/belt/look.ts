@@ -37,16 +37,48 @@ export const LOOK = {
   },
   flights: {
     toAsteroidSeconds: 3,
-    /** Belt → Mission Control or the Vault (plus the door greeting, the first time). */
-    toStationSeconds: 6,
-    /** Mission Control or the Vault → belt. */
-    fromStationSeconds: 6,
-    /** Mission Control ↔ the Vault, through the hallways and hub. */
-    roomToRoomSeconds: 5,
+    /**
+     * Belt → Mission Control or the Vault, flying time only: the hatch hold (and,
+     * the first time, the vault door greeting) come on top. Long enough to stay
+     * within the smoothness limits below; a view far from the hatch side gets a
+     * little more (and any flight gets what it needs to stay within them).
+     */
+    toStationSeconds: 9.6,
+    /** Mission Control or the Vault → belt (no stop: the hatch door is already open). */
+    fromStationSeconds: 9.2,
+    /** Mission Control ↔ the Vault, through the hallways and hub (long enough for the limits below). */
+    roomToRoomSeconds: 5.3,
     /** How far ahead along a station route the camera looks (station units). */
     lookAhead: 3.5,
-    /** Outside the station the camera covers ground faster: time per unit of distance there. */
-    outsideWeight: 0.2,
+    /** The hatch door on the way in: the camera waits at the dock while it opens. */
+    hatchDoor: {
+      /** Seconds the camera holds still at the dock. */
+      holdSeconds: 1.2,
+      /** Seconds the door takes to slide open. */
+      openSeconds: 1.4,
+      /** Seconds before the hold starts that the door starts opening, so the camera
+       * arrives with it already part open. lead + hold must be at least openSeconds,
+       * so the door is fully open before the camera moves on. */
+      openLeadSeconds: 0.6,
+      /** Seconds the door takes to slide shut after a flight out passes it. */
+      closeSeconds: 1.0,
+      /** How open (0 to 1) the door must be before the inside shows through it. */
+      viewFrom: 0.05,
+      /** The camera's near plane while it lines up with the open hatch: close, so it
+       * doesn't cut through the door's rim (or the view inside) before the camera is in. */
+      nearPlane: 0.05,
+      /** How far out from the hatch (along its axis) that close near plane starts. */
+      nearPlaneFrom: 4.5,
+    },
+    /** Smoothness limits every station flight stays under (routes are planned to them; tests check them). */
+    limits: {
+      /** Hardest push or brake, units per second squared: stops the camera lurching. */
+      maxSpeedChange: 18,
+      /** Fastest the view may turn, radians per second: stops whipping and sickness. */
+      maxTurnRate: 0.9,
+      /** Hardest start or stop of a turn, radians per second squared: stops jerky turns. */
+      maxTurnRateChange: 2.5,
+    },
   },
 
   earth: { cityLights: 1.0, cloudSpeed: 1.0 },

@@ -19,7 +19,8 @@ import { getBuildings, type BuildingId } from "./api";
 import { HoldProvider } from "./belt/HoldContext";
 import { BeltCanvas } from "./belt/BeltCanvas";
 import { BuildingXpBar } from "./belt/BuildingXpBar";
-import { escapeAction, flightState } from "./belt/flightState";
+import { blocksScreenOpen, escapeAction, flightState } from "./belt/flightState";
+import { useFlying } from "./belt/useFlying";
 import { back, otherStationRoom, parsePath, toPath, type View } from "./belt/levels";
 import { LevelUpCard } from "./belt/LevelUpCard";
 import { levelUp } from "./belt/levelUpRun";
@@ -53,6 +54,7 @@ function BeltHome() {
     staleTime: Infinity,
   });
   const nameOf = (id: BuildingId) => buildings.data?.find((b) => b.id === id)?.name ?? "";
+  const flying = useFlying();
   const notifications = useNotifications(view.level === "belt");
   const [reducedMotion] = useState(() => matchMedia("(prefers-reduced-motion: reduce)").matches);
 
@@ -80,6 +82,8 @@ function BeltHome() {
 
   /** Leave the current level, asking first if there are unsaved edits. */
   const go = (next: View) => {
+    // The computer can't be opened mid-flight: it would cut straight through the station.
+    if (blocksScreenOpen({ flying: flightState.flying(), to: next })) return;
     if (!confirmLeave()) return;
     setDirty(false); // already confirmed: don't ask again on the way out
     // Going somewhere yourself cancels a ticker trip still under way (and its task request).
@@ -168,6 +172,8 @@ function BeltHome() {
           <button
             type="button"
             className="belt__use"
+            disabled={flying}
+            aria-disabled={flying}
             onClick={() => go({ level: "screen", id: view.id })}
           >
             Use the computer
