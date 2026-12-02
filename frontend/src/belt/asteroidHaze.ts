@@ -19,8 +19,8 @@ const SPACING = 1.1;
 const R_MAX = 1.6;
 const R_MIN = 0.6;
 /** The layers' alpha, summed (before LOOK strength). */
-const TOTAL_ALPHA = 0.3;
-const SHAFT_ALPHA = 0.07;
+const TOTAL_ALPHA = LOOK.asteroids.haze.layerAlpha;
+const SHAFT_ALPHA = LOOK.asteroids.haze.shaftAlpha;
 const LAYERS_HIGH = 5;
 const LAYERS_BALANCED = 3;
 
@@ -66,8 +66,8 @@ const DISC_FRAG = /* glsl */ `
     float r = length(vPos.xy);
     float soft = smoothstep(1.0, 0.15, r);
     float rings = 0.65 + 0.35 * sin(r * 22.0 - uTime * 0.5 + uPhase);
-    float a = uAlpha * soft * rings * (1.0 + 0.5 * uNight);
-    gl_FragColor = vec4(uColor * a, a);
+    float a = uAlpha * soft * rings * (1.0 + 0.6 * uNight);
+    gl_FragColor = vec4(uColor, a);
   }
 `;
 
@@ -79,8 +79,8 @@ const SHAFT_FRAG = /* glsl */ `
   void main() {
     float fade = vUv.y;
     float bands = 0.5 + 0.5 * sin(vUv.y * 40.0 + uTime * 0.8 + uPhase);
-    float a = uAlpha * fade * (0.4 + 0.6 * bands) * (1.0 + 0.5 * uNight);
-    gl_FragColor = vec4(uColor * a, a);
+    float a = uAlpha * fade * (0.4 + 0.6 * bands) * (1.0 + 0.6 * uNight);
+    gl_FragColor = vec4(uColor, a);
   }
 `;
 

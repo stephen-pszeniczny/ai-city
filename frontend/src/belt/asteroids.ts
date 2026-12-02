@@ -17,7 +17,7 @@ import { LOOK, motionScale } from "./look";
 import { PROJECTOR_LENS, workToDeck } from "../interior/workspace";
 import type { Kit } from "./materials";
 import { ASTEROIDS, orbitPosition, rockGeometry } from "./space";
-import { rockPalette } from "./space/asteroidSurface";
+import { isWarmTint, rockPalette } from "./space/asteroidSurface";
 import { pebbleGeometry } from "./space/rock";
 import { mulberry32 } from "../interior/robotBrain";
 
@@ -228,6 +228,7 @@ function rockMaterial(kit: Kit, tint: string, phase: number): THREE.MeshStandard
     uPulse: LOOK.asteroids.veinPulse,
     uRim: LOOK.asteroids.rimLight,
     uFill: LOOK.asteroids.nightFill,
+    uLift: isWarmTint(tint) ? LOOK.asteroids.warmDayLift : 0,
   };
   mat.customProgramCacheKey = () => "asteroid-rock-veins";
   mat.onBeforeCompile = (shader) => {
@@ -250,6 +251,7 @@ function rockMaterial(kit: Kit, tint: string, phase: number): THREE.MeshStandard
     shader.uniforms.uPulse = { value: uniforms.uPulse };
     shader.uniforms.uRim = { value: uniforms.uRim };
     shader.uniforms.uFill = { value: uniforms.uFill };
+    shader.uniforms.uLift = { value: uniforms.uLift };
     shader.vertexShader = shader.vertexShader
       .replace(
         "#include <common>",
@@ -261,7 +263,7 @@ function rockMaterial(kit: Kit, tint: string, phase: number): THREE.MeshStandard
         "#include <common>",
         `#include <common>
 varying float vVein;
-uniform float uTime, uNight, uPhase, uGlow, uPulse, uRim, uFill;
+uniform float uTime, uNight, uPhase, uGlow, uPulse, uRim, uFill, uLift;
 uniform vec3 uVeinColor, uRimColor;`,
       )
       .replace(
@@ -270,9 +272,11 @@ uniform vec3 uVeinColor, uRimColor;`,
 {
   float pulse = 1.0 - uPulse * 0.35 * (0.5 + 0.5 * sin(uTime * 0.9 + uPhase));
   float vein = smoothstep(0.35, 0.95, vVein);
-  totalEmissiveRadiance += uVeinColor * vein * pulse * uGlow * (0.35 + 0.9 * uNight);
+  totalEmissiveRadiance += uVeinColor * vein * pulse * uGlow * (0.35 + 0.5 * uNight);
   // Night fill: the rock's own colour, so the top reads in Earth's shadow (the sky light there is almost black).
   totalEmissiveRadiance += diffuseColor.rgb * uNight * 0.18 * uFill;
+  // Warm rocks by day: lift the shaded side so orange stays orange.
+  totalEmissiveRadiance += diffuseColor.rgb * uLift * (1.0 - uNight);
   // Rim: a faint edge light that grows toward the silhouette as seen by the camera (scaled by night).
   float edge = pow(1.0 - clamp(dot(normalize(normal), normalize(vViewPosition)), 0.0, 1.0), 1.4);
   totalEmissiveRadiance += uRimColor * edge * uNight * uRim * 0.08;

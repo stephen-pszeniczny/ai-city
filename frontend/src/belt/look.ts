@@ -160,7 +160,7 @@ export const LOOK = {
     /** Sunlight left at night (day is 3.4). Higher = lighter nights. */
     nightSunStrength: 0.3,
     /** Soft fill light from the viewer's side at night (day is 0.55); keeps asteroid colours readable. */
-    nightFillStrength: 1.5,
+    nightFillStrength: 1.3,
     /** Earth's blue glow on the station at night (day is 0.75). Same as day keeps the look unchanged. */
     earthshineNightStrength: 0.75,
     /** The least light night may have, as a share of day's total light (0.45 = never below 45%). */
@@ -202,7 +202,9 @@ export const LOOK = {
     /** The faint rim light that keeps the rock readable at night (0 = off). */
     rimLight: 1,
     /** How much of the rock's own colour glows at night so its top is not black (0 = off). */
-    nightFill: 1,
+    nightFill: 0.3,
+    /** Extra light on warm rocks' shaded side by day, so Shipyard reads orange, not brown (0 = off). */
+    warmDayLift: 0.22,
     /** The holographic haze hanging under each asteroid. */
     haze: {
       /** false = no haze at all. */
@@ -211,6 +213,10 @@ export const LOOK = {
       strength: 1,
       /** How much the layers drift (0 = still). */
       motion: 1,
+      /** Brightness of the stacked discs, summed (about 0.5 = a soft glow, 1 = bold). */
+      layerAlpha: 0.6,
+      /** Brightness of the thin light shaft. */
+      shaftAlpha: 0.12,
     },
   },
 

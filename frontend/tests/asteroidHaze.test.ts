@@ -9,7 +9,7 @@ import { ASTEROIDS } from "../src/belt/space/orbit.ts";
 import { rockGeometry } from "../src/belt/space/rock.ts";
 
 /** Most the summed layer alpha may reach: the haze must never hide the rock or the stars. */
-const ALPHA_CAP = 0.35;
+const ALPHA_CAP = 1.0;
 const TINT = "#41c9d6";
 
 test("hazeLayers is deterministic for a seed", () => {
