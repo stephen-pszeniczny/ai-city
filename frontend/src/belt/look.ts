@@ -37,17 +37,29 @@ export const LOOK = {
   },
   flights: {
     toAsteroidSeconds: 3,
-    /** Belt → Mission Control or the Vault (plus the door greeting, the first time). */
-    toStationSeconds: 6,
-    /** Mission Control or the Vault → belt. */
-    fromStationSeconds: 6,
-    /** Mission Control ↔ the Vault, through the hallways and hub. */
-    roomToRoomSeconds: 5,
+    /**
+     * Belt → Mission Control or the Vault, flying time only: the hatch hold (and,
+     * the first time, the vault door greeting) come on top. Long enough to stay
+     * within the smoothness limits below; a view far from the hatch side gets a
+     * little more (and any flight gets what it needs to stay within them).
+     */
+    toStationSeconds: 9,
+    /** Mission Control or the Vault → belt (no stop: the hatch door is already open). */
+    fromStationSeconds: 9,
+    /** Mission Control ↔ the Vault, through the hallways and hub (long enough for the limits below). */
+    roomToRoomSeconds: 5.3,
     /** How far ahead along a station route the camera looks (station units). */
     lookAhead: 3.5,
-    /** Outside the station the camera covers ground faster: time per unit of distance there. */
-    outsideWeight: 0.2,
-    /** Smoothness limits a flight must stay under (checked by tests, not used while flying). */
+    /** The hatch door on the way in: the camera waits at the dock while it opens. */
+    hatchDoor: {
+      /** Seconds the camera holds still at the dock. */
+      holdSeconds: 1.8,
+      /** Seconds the door takes to slide open (starts as the hold starts). */
+      openSeconds: 1.4,
+      /** Seconds the door takes to slide shut after a flight out passes it. */
+      closeSeconds: 1.0,
+    },
+    /** Smoothness limits every station flight stays under (routes are planned to them; tests check them). */
     limits: {
       /** Hardest push or brake, units per second squared: stops the camera lurching. */
       maxSpeedChange: 18,

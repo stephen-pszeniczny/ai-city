@@ -62,6 +62,14 @@ export const HALL_SEAT = new THREE.Vector3(HALL.endX - 1.0, FLOOR_Y, HALL.z - 0.
 export const HATCH = { z: HUB.radius, centreY: FLOOR_Y + 1.2 } as const;
 
 /**
+ * Where the camera stops outside the hatch while its door opens: on the hatch's
+ * axis (x = 0), at the camera's inside height plus a little, and inside the
+ * station's outer ring (inner edge 5.98 from the hub), so the axis can be reached
+ * by crossing the ring's plane through its hole.
+ */
+export const HATCH_DOCK = { x: 0, y: HATCH.centreY + 0.5, z: 5.2 } as const;
+
+/**
  * The Vault greeting (first visit of each app session), as phase end times in
  * seconds from when it starts: the robot rises from its hallway seat, moves to
  * the wheel, cracks it (bolts slide back), the door swings open, the robot

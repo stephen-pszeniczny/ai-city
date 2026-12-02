@@ -70,3 +70,13 @@ test("a single-sample path returns zeros", () => {
   assert.equal(m.maxTurnRate, 0);
   assert.equal(m.stopSeconds, 0);
 });
+
+test("a duration that is not a whole number of frames reads no false spike at the end", () => {
+  // 2.51 s at 60 samples a second ends with a short last step (150.6 frames).
+  const m = pathMetrics((t) => pose((t / 2.51) * 10), 2.51);
+  close(m.maxSpeed, 10 / 2.51, 1e-6);
+  close(m.maxSpeedChange, 0, 1e-6);
+  const yaw = pathMetrics((t) => pose(0, t), 2.51);
+  close(yaw.maxTurnRate, 1, 1e-3);
+  close(yaw.maxTurnRateChange, 0, 1e-2);
+});
