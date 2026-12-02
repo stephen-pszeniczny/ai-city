@@ -52,7 +52,11 @@ export function createSpace(
   // Light: the sun, a blue glow from Earth below, and a soft fill.
   const sun = new THREE.DirectionalLight(DAY_LIGHTING.sunColour, DAY_LIGHTING.sunIntensity);
   sun.position.copy(SUN_DIR).multiplyScalar(60);
-  const earthshine = new THREE.HemisphereLight(0x0b1124, 0x2a4fa8, DAY_LIGHTING.earthshineIntensity);
+  const earthshine = new THREE.HemisphereLight(
+    0x0b1124,
+    0x2a4fa8,
+    DAY_LIGHTING.earthshineIntensity,
+  );
   const fill = new THREE.DirectionalLight(0x9fb6ff, DAY_LIGHTING.fillIntensity);
   fill.position.set(40, 25, 60);
   root.add(sun, earthshine, fill);

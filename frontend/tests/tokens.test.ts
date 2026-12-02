@@ -6,13 +6,40 @@ import { test } from "node:test";
 const css = readFileSync(new URL("../src/ui/tokens.css", import.meta.url), "utf8");
 
 const NAMES = [
-  "ink", "ink-muted", "surface-0", "surface-1", "surface-2", "accent",
-  "accent-soft", "good", "warn", "bad", "line", "radius-s", "radius-m",
-  "radius-l", "pad-s", "pad-m", "pad-l", "text", "muted", "ok", "bg",
+  "ink",
+  "ink-muted",
+  "surface-0",
+  "surface-1",
+  "surface-2",
+  "accent",
+  "accent-soft",
+  "good",
+  "warn",
+  "bad",
+  "line",
+  "radius-s",
+  "radius-m",
+  "radius-l",
+  "pad-s",
+  "pad-m",
+  "pad-l",
+  "text",
+  "muted",
+  "ok",
+  "bg",
 ];
 const COLOUR = [
-  "ink", "ink-muted", "surface-0", "surface-1", "surface-2", "accent",
-  "accent-soft", "good", "warn", "bad", "line",
+  "ink",
+  "ink-muted",
+  "surface-0",
+  "surface-1",
+  "surface-2",
+  "accent",
+  "accent-soft",
+  "good",
+  "warn",
+  "bad",
+  "line",
 ];
 
 function value(name: string): string {
