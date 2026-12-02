@@ -12,7 +12,7 @@ import { SUN_DIR } from "./skyDirections";
 /** Inside the stars (7000 to 9500), so the worlds hide the stars behind them. */
 const SKY_RADIUS = 6500;
 const NIGHT_BOOST = 0.35;
-const SEED = 148;
+const SEED = 184;
 
 type Rgb = [number, number, number];
 const mix = (a: Rgb, b: Rgb, t: number): Rgb => [
@@ -95,10 +95,10 @@ function iceTexture(w: number, h: number): THREE.CanvasTexture {
     const v = new THREE.Vector3(rnd() - 0.5, rnd() - 0.5, rnd() - 0.5).normalize();
     return { v, r: 0.05 + rnd() * rnd() * 0.26 };
   });
-  const base: Rgb = [0.78, 0.88, 0.97];
+  const base: Rgb = [0.9, 0.97, 1.0];
   return sphereTexture(w, h, (x, y, z) => {
     const n = fbm(x * 3, y * 3, z * 3, 4);
-    let shade = 0.82 + n * 0.45;
+    let shade = 0.95 + n * 0.4;
     const crack = Math.abs(fbm(x * 2 + 9, y * 2, z * 2, 3));
     shade -= smooth(0.035, 0.0, crack) * 0.28;
     for (const c of craters) {
@@ -181,7 +181,7 @@ const FRAG = `uniform sampler2D map; uniform vec3 sunLocal; uniform float bright
     vec3 col = texture2D(map, vec2(vUv.x + scroll, vUv.y)).rgb;
     float lit = smoothstep(-0.12, 0.45, dot(normalize(vObj), sunLocal));
     float edge = pow(1.0 - clamp(abs(normalize(vViewN).z), 0.0, 1.0), 3.0);
-    vec3 c = col * (0.12 + 0.88 * lit) * bright;
+    vec3 c = col * (0.25 + 0.75 * lit) * bright;
     c += rimColour * edge * rim * (0.25 + 0.75 * lit) * bright;
     gl_FragColor = vec4(c, 1.0);
     #include <colorspace_fragment>
@@ -202,6 +202,8 @@ export function createPlanets(): Planets {
   const planets: Planet[] = [];
   const galaxyMats: [THREE.SpriteMaterial, number][] = [];
   const sunLocal = new THREE.Vector3();
+  const toward = new THREE.Vector3();
+  const perp = new THREE.Vector3();
   const inv = new THREE.Matrix4();
   let night = 0;
 
@@ -250,7 +252,7 @@ export function createPlanets(): Planets {
     else if (body.kind === "ringed-gas")
       addPlanet(body, gasTexture(tex(256), tex(128)), 0.2, 0xf0d9a0);
     else if (body.kind === "ice-moon")
-      addPlanet(body, iceTexture(tex(192), tex(96)), 0.35, 0xbfe0ff);
+      addPlanet(body, iceTexture(tex(192), tex(96)), 0.75, 0xcfe8ff);
     else {
       const map = galaxyTexture(tex(256));
       const mat = new THREE.SpriteMaterial({
@@ -274,10 +276,16 @@ export function createPlanets(): Planets {
     group,
     update(t) {
       for (const p of planets) {
-        // The sun is fixed in the world, the far sky turns: express the sun in each planet's frame.
+        // Light each world from a key direction on the viewer's side, about 45 degrees round
+        // from face-on towards the sun, so every disc is half lit with a visible terminator
+        // (the sun itself is always behind them). It is fixed in the world while the far sky
+        // turns, so express it in each planet's own frame.
         p.pivot.updateWorldMatrix(true, false);
+        toward.setFromMatrixPosition(p.pivot.matrixWorld).normalize();
+        perp.copy(SUN_DIR).addScaledVector(toward, -SUN_DIR.dot(toward)).normalize();
+        sunLocal.copy(perp).multiplyScalar(0.7).addScaledVector(toward, -0.7);
         inv.copy(p.pivot.matrixWorld).invert();
-        sunLocal.copy(SUN_DIR).transformDirection(inv);
+        sunLocal.transformDirection(inv);
         p.mat.uniforms.sunLocal!.value.copy(sunLocal);
         p.mat.uniforms.scroll!.value = (t * p.speed) % 1;
       }

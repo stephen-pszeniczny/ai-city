@@ -5,9 +5,9 @@ import { test } from "node:test";
 import * as THREE from "three";
 
 import { skyBodies } from "../src/belt/space/skyLayout.ts";
-import { EARTH_POS, MOON_DIR, SUN_DIR } from "../src/belt/space/skyDirections.ts";
+import { EARTH_POS, SUN_DIR } from "../src/belt/space/skyDirections.ts";
 
-const SEED = 148;
+const SEED = 184;
 const deg = (a: THREE.Vector3, b: THREE.Vector3) => (a.angleTo(b) * 180) / Math.PI;
 
 test("the layout is the same every time for one seed", () => {
@@ -28,7 +28,6 @@ test("nothing sits near the sun, Earth or another body", () => {
   bodies.forEach((b, i) => {
     assert.ok(deg(b.dir, SUN_DIR) > 25, `${b.kind} too near the sun`);
     assert.ok(deg(b.dir, earth) > 20, `${b.kind} too near Earth`);
-    assert.ok(deg(b.dir, MOON_DIR) > 12, `${b.kind} too near the moon`);
     bodies.forEach((o, j) => {
       if (j > i) assert.ok(deg(b.dir, o.dir) > 12, `${b.kind} too near ${o.kind}`);
     });
@@ -61,6 +60,39 @@ test("no NaN, unit directions, and other seeds also work", () => {
       assert.ok(Number.isFinite(b.angularSize) && Number.isFinite(b.tilt));
       assert.ok(b.dir.toArray().every(Number.isFinite));
       assert.ok(Math.abs(b.dir.length() - 1) < 1e-6);
+    }
+  }
+});
+
+// Screen rows (1440 x 900) at the home view: the station and its wings reach down from
+// about y 335, and the asteroids' labels sit about y 190 to 262. Bodies must stay above
+// the station and off the label band, and the top-right switch box, while the sky turns.
+test("bodies stay clear of the station, labels and switches while the sky turns", () => {
+  const cam = new THREE.PerspectiveCamera(38, 1.6, 1, 20000);
+  cam.position.set(0, 22, 78);
+  cam.lookAt(0, 0, 0);
+  cam.updateMatrixWorld();
+  cam.updateProjectionMatrix();
+  for (const b of skyBodies(SEED)) {
+    if (b.kind === "galaxy") continue;
+    for (const turn of [-20, -10, 0, 10, 20]) {
+      const p = b.dir
+        .clone()
+        .applyAxisAngle(new THREE.Vector3(0, 1, 0), (turn * Math.PI) / 180)
+        .multiplyScalar(6500)
+        .project(cam);
+      const x = (p.x + 1) * 720;
+      const y = (1 - p.y) * 450;
+      if (x < 0 || x > 1440) continue;
+      assert.ok(y < 325, `${b.kind} at turn ${turn} is at y ${Math.round(y)}, over the station`);
+      assert.ok(
+        y < 185 || y > 266,
+        `${b.kind} at turn ${turn} is in the label band, y ${Math.round(y)}`,
+      );
+      assert.ok(
+        !(x > 990 && x < 1270 && y < 95),
+        `${b.kind} at turn ${turn} is under the switches`,
+      );
     }
   }
 });

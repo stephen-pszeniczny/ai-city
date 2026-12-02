@@ -13,7 +13,7 @@ import { LOOK } from "../look";
 import { createBelt } from "./belt";
 import { createEarth, EARTH_POS, type Earth } from "./earth";
 import { createMoon } from "./moon";
-import { createPlanets } from "./planets";
+import { createPlanets, type Planets } from "./planets";
 import { ORBIT_SPEED, ORBIT_SPEED_REDUCED } from "./orbit";
 import { DAY_LIGHTING, lightingAt } from "./lighting";
 import { createShootingStars } from "./shootingStars";
@@ -88,8 +88,6 @@ export function createSpace(
 
   const sky = createSky(renderer.getPixelRatio());
   const belt = createBelt();
-  const planets = createPlanets();
-  sky.far.add(planets.group);
   root.add(sky.far, sky.sun, belt.group);
   const meteors = createShootingStars(root, { reducedMotion });
   const moon = createMoon();
@@ -113,7 +111,7 @@ export function createSpace(
     earthshine.intensity = light.earthshineIntensity;
     earth?.setSunDir(sunDir);
     sky.setNight(a);
-    planets.setNight(a);
+    planets?.setNight(a);
     moon.setVisible(a);
     const env = a < 0.5 ? envTarget.texture : envNight.texture;
     if (scene.environment !== env) scene.environment = env;
@@ -122,12 +120,21 @@ export function createSpace(
   // Earth takes a moment to build the first time (about 0.2 s measured): do it
   // just after the first frames have painted, so the scene appears straight away.
   let earth: Earth | null = null;
+  let planets: Planets | null = null;
+  let planetTimer = 0;
   let disposed = false;
   const earthTimer = window.setTimeout(() => {
     if (disposed) return;
     earth = createEarth();
     earth.setSunDir(sunDir.lengthSq() > 0 ? sunDir : SUN_DIR);
     root.add(earth.group);
+    // The planets' textures take a moment too: build them a little later still.
+    planetTimer = window.setTimeout(() => {
+      if (disposed) return;
+      planets = createPlanets();
+      planets.setNight(amount);
+      sky.far.add(planets.group);
+    }, 60);
   }, 60);
 
   return {
@@ -141,7 +148,7 @@ export function createSpace(
         apply(amount);
       }
       sky.update(t);
-      planets.update(t);
+      planets?.update(t);
       meteors.update(t, camera);
       sky.far.rotation.y = t * skyTurn; // the station turning
       belt.update(t, orbitSpeed);
@@ -166,11 +173,12 @@ export function createSpace(
     dispose() {
       disposed = true;
       window.clearTimeout(earthTimer);
+      window.clearTimeout(planetTimer);
       scene.remove(root);
       if (scene.environment === envTarget.texture || scene.environment === envNight.texture)
         scene.environment = null;
       sky.dispose();
-      planets.dispose();
+      planets?.dispose();
       belt.dispose();
       meteors.dispose();
       earth?.dispose();

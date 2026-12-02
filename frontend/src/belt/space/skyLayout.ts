@@ -4,7 +4,7 @@
 import * as THREE from "three";
 
 import { mulberry32 } from "../../interior/robotBrain.ts";
-import { EARTH_POS, MOON_DIR, SUN_DIR } from "./skyDirections.ts";
+import { EARTH_POS, SUN_DIR } from "./skyDirections.ts";
 
 export type SkyBody = {
   kind: "desert" | "ringed-gas" | "ice-moon" | "galaxy";
@@ -26,6 +26,35 @@ const HOME_FORWARD = new THREE.Vector3(0, -22, -78).normalize();
 const HOME_RIGHT = new THREE.Vector3(1, 0, 0);
 const HOME_UP = HOME_RIGHT.clone().cross(HOME_FORWARD).normalize();
 
+/** The home camera, to find where a direction lands on a 1440 x 900 screen. */
+const HOME_CAMERA = new THREE.PerspectiveCamera(38, 1.6, 1, 20000);
+HOME_CAMERA.position.set(0, 22, 78);
+HOME_CAMERA.lookAt(0, 0, 0);
+HOME_CAMERA.updateMatrixWorld();
+HOME_CAMERA.updateProjectionMatrix();
+const Y_AXIS = new THREE.Vector3(0, 1, 0);
+const probe = new THREE.Vector3();
+
+/** The home view's asteroid labels sit in these columns (screen x). */
+const inLabelColumn = (x: number): boolean =>
+  (x > 140 && x < 385) || (x > 925 && x < 1150) || x < 135 || x > 1190;
+
+/**
+ * True if the direction stays above the station, off the asteroid-label band and clear of
+ * the top-right switches while the far sky turns by up to 20 degrees either way.
+ */
+function clearOfStation(d: THREE.Vector3): boolean {
+  for (const turn of [-20, -10, 0, 10, 20]) {
+    probe.copy(d).applyAxisAngle(Y_AXIS, rad(turn)).multiplyScalar(6500).project(HOME_CAMERA);
+    const x = (probe.x + 1) * 720;
+    const y = (1 - probe.y) * 450;
+    if (x < 0 || x > 1440 || probe.z > 1) continue;
+    if (y >= 325 || (x > 990 && x < 1270 && y < 95)) return false;
+    if (Math.abs(turn) <= 10 && y > 185 && y <= 266 && inLabelColumn(x)) return false;
+  }
+  return true;
+}
+
 const EARTH_DIR = EARTH_POS.clone().normalize();
 
 type Spec = { kind: SkyBody["kind"]; size: [number, number]; inView: boolean };
@@ -42,7 +71,6 @@ export function skyBodies(seed: number): SkyBody[] {
   const farEnough = (d: THREE.Vector3): boolean =>
     d.angleTo(SUN_DIR) > rad(MIN_SUN + 1) &&
     d.angleTo(EARTH_DIR) > rad(MIN_EARTH + 1) &&
-    d.angleTo(MOON_DIR) > rad(MIN_OTHER + 1) &&
     placed.every((b) => b.dir.angleTo(d) > rad(MIN_OTHER + 0.3));
 
   const inFrustum = (yawDeg: number, pitchDeg: number): THREE.Vector3 =>
@@ -52,27 +80,48 @@ export function skyBodies(seed: number): SkyBody[] {
       .normalize();
 
   const candidate = (inView: boolean): THREE.Vector3 => {
-    if (inView) return inFrustum(-27 + rng() * 54, 3 + rng() * 12); // kept off the frustum's edges
-    // The galaxy: beside the home view, so it drifts into sight as the sky turns.
-    return inFrustum(34 + rng() * 40, -2 + rng() * 22);
+    if (inView) return inFrustum(-27 + rng() * 54, 7 + rng() * 9); // kept off the frustum's edges
+    // The galaxy: high and to the right of the home view, above the asteroid labels.
+    return inFrustum(18 + rng() * 14, 9 + rng() * 8);
   };
 
   for (const spec of SPECS) {
     let dir: THREE.Vector3 | null = null;
     for (let i = 0; i < TRIES && !dir; i++) {
       const c = candidate(spec.inView);
-      if (farEnough(c)) dir = c;
+      if (farEnough(c) && (!spec.inView || clearOfStation(c))) dir = c;
     }
-    // Deterministic fallback so the call never fails: sweep a fixed grid.
-    for (let yaw = -27; yaw <= 27 && !dir; yaw++) {
-      for (let pitch = -3; pitch <= 17 && !dir; pitch++) {
-        const c = spec.inView
-          ? inFrustum(yaw, pitch)
-          : new THREE.Vector3(Math.cos(rad(yaw * 13)), 0.2, Math.sin(rad(yaw * 13))).normalize();
-        if (farEnough(c)) dir = c;
+    // Deterministic fallbacks so the call never fails: sweep a fixed grid, first keeping
+    // clear of the station, then anywhere in view, then anywhere on the sky.
+    for (const strict of [true, false]) {
+      for (let yaw = -27; yaw <= 27 && !dir; yaw++) {
+        for (let pitch = strict ? 5 : -3; pitch <= 17 && !dir; pitch++) {
+          const c = spec.inView
+            ? inFrustum(yaw, pitch)
+            : new THREE.Vector3(Math.cos(rad(yaw * 13)), 0.2, Math.sin(rad(yaw * 13))).normalize();
+          if (farEnough(c) && (!strict || !spec.inView || clearOfStation(c))) dir = c;
+        }
       }
     }
-    if (!dir) throw new Error(`skyBodies: no free spot for ${spec.kind}`);
+    if (!dir) {
+      // Last resort: the point of the whole sky that is farthest from everything placed.
+      let best = -1;
+      for (let i = 0; i < 2000; i++) {
+        const y = 1 - (2 * (i + 0.5)) / 2000;
+        const r = Math.sqrt(1 - y * y);
+        const c = new THREE.Vector3(r * Math.cos(i * 2.39996), y, r * Math.sin(i * 2.39996));
+        const margin = Math.min(
+          c.angleTo(SUN_DIR),
+          c.angleTo(EARTH_DIR),
+          ...placed.map((o) => o.dir.angleTo(c)),
+        );
+        if (margin > best) {
+          best = margin;
+          dir = c;
+        }
+      }
+    }
+    if (!dir) continue;
     const [lo, hi] = spec.size;
     placed.push({
       kind: spec.kind,
