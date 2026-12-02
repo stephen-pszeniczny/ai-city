@@ -44,3 +44,38 @@ test("no hsl or hex colour literals", () => {
   assert.ok(!/hsl\(/.test(css));
   assert.ok(!/#[0-9a-fA-F]{3,8}\b/.test(css));
 });
+
+const kit = readFileSync(new URL("../src/ui/kit.css", import.meta.url), "utf8");
+
+test("kit has no hex or hsl colours", () => {
+  assert.ok(!/#[0-9a-fA-F]{3,8}\b/.test(kit));
+  assert.ok(!/hsl\(/.test(kit));
+});
+
+test("kit borders use the line token", () => {
+  const borders = kit.match(/border(?:-color)?:[^;]+;/g) ?? [];
+  assert.ok(borders.length > 0);
+  for (const b of borders) {
+    if (/\bnone\b/.test(b)) continue;
+    assert.ok(/var\(--line\)|var\(--kit-line\)|oklch\(/.test(b), b);
+  }
+  assert.ok(/--kit-line:\s*var\(--line\)/.test(kit));
+});
+
+test("kit font is the ui font", () => {
+  assert.ok(/font-family:\s*var\(--font-ui\)/.test(kit));
+  assert.ok(!/-apple-system/.test(kit));
+});
+
+test("nested radii use calc with a radius and a pad token", () => {
+  for (const n of ["s", "m"]) {
+    const m = kit.match(new RegExp(`--kit-radius-${n}:\\s*([^;]+);`));
+    assert.ok(m, `--kit-radius-${n}`);
+    assert.ok(/calc\(/.test(m[1]) && /--radius-/.test(m[1]) && /--pad-/.test(m[1]), m[1]);
+  }
+});
+
+test("kit uses tabular numbers and squircle corners", () => {
+  assert.ok(/font-variant-numeric:\s*tabular-nums/.test(kit));
+  assert.ok(/@supports \(corner-shape: squircle\)/.test(kit));
+});
