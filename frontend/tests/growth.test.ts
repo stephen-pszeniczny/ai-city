@@ -11,7 +11,13 @@ import { previewTier } from "../src/belt/growth/preview.ts";
 import { DECK_R } from "../src/belt/growth/deck.ts";
 import { DISH_SPOT, LANDMARK_SPOT } from "../src/belt/growth/jobsPieces.ts";
 import { PAD_AT } from "../src/belt/growth/sharedPieces.ts";
-import { DESK_SPOT, MONITOR_AT, MONITOR_TURN, workToDeck } from "../src/interior/workspace.ts";
+import {
+  DESK_SPOT,
+  MONITOR_AT,
+  MONITOR_TURN,
+  WORK_SCALE,
+  workToDeck,
+} from "../src/interior/workspace.ts";
 import type { GrowthHandle } from "../src/belt/growth/applyGrowth.ts";
 import { ASTEROIDS, groundOf, make, shown, stubKit, type Asteroid } from "./growthStub.ts";
 
@@ -95,7 +101,7 @@ test("the second toy rocket sits on the desk, which keeps its size", () => {
   const rocket = a.desk.getObjectByName("deskRocket");
   assert.ok(rocket);
   a.world.updateMatrixWorld(true);
-  assert.equal(rocket.getWorldScale(new THREE.Vector3()).x.toFixed(3), "0.650");
+  assert.equal(rocket.getWorldScale(new THREE.Vector3()).x.toFixed(3), WORK_SCALE.toFixed(3));
   a.growth.setTier(0);
   assert.equal(a.desk.getObjectByName("deskRocket"), undefined);
 });
@@ -327,7 +333,10 @@ test("the station beam points at the station even when it first shows during a h
   const aim = () => {
     a.world.updateMatrixWorld(true);
     const array = a.growth.pieces.getObjectByName("deepSpaceArray")!;
-    const beam = array.children.find((c) => c.userData.reaches)!;
+    let beam!: THREE.Object3D;
+    array.traverse((c) => {
+      if (c.userData.reaches && !beam) beam = c; // the array draws inside a fitting group
+    });
     const from = beam.getWorldPosition(new THREE.Vector3());
     const along = new THREE.Vector3(0, 1, 0).applyQuaternion(
       beam.getWorldQuaternion(new THREE.Quaternion()),
@@ -423,7 +432,10 @@ test("growth stays off the desk, away from the camera and clear of the neighbour
           });
         }
       }
-      // Neighbours' centres are about 32.7 apart and the station's truss ends 21 away.
+      // Neighbours' centres are about 32.7 apart and the station's truss ends 21 away. The belt
+      // radius is 38, so the worst reach (Opportunity Office tier 10, 13.86) leaves 38 - 13.86 - 21
+      // = 3.1 to the truss, and 32.7 - 13.86 - 10.3 = 8.5 to a grown neighbour's rock (1.3 times
+      // 5.28 times 1.5 is about 10.3).
       assert.ok(widest <= 14, `${id} tier ${tier} reaches ${widest.toFixed(1)}`);
       assert.ok(closest > 0.9, `${id} tier ${tier} comes ${closest.toFixed(2)} from the camera`);
       assert.equal(onDesk, "", `${id} tier ${tier}`);

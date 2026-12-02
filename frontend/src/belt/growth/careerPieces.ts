@@ -3,19 +3,47 @@
 import * as THREE from "three";
 
 import { DESK } from "../../interior/deskSize.ts";
+import { LOOK } from "../look.ts";
 import type { Kit } from "../materials.ts";
 import { DECK_R } from "./deck.ts";
 import type { Ground } from "./ground.ts";
-import { LANDMARK_SPOT } from "./jobsPieces.ts";
+import { footing, LANDMARK_SPOT } from "./jobsPieces.ts";
 import { buildShip, SHIP_REST } from "./landmarkStages.ts";
 import { builder, chaseLamps, noClicks, palette, polar, still, type Piece } from "./parts.ts";
 import { LOWER_WIDTH, LOWER_Y, lowerInner, REACH_DEGREES } from "./sharedPieces.ts";
 
-const footing = (ground: Ground, at: THREE.Vector3) => Math.max(-0.9, ground.top(at.x, at.z));
+/** The upgrades are drawn at the upgrade size (look.ts); the flying ship matches the pad ship. */
+const K = LOOK.growth.pieceSize;
 const onGround = (ground: Ground, degrees: number, radius: number) => {
   const at = polar(degrees, radius);
   return at.setY(footing(ground, at));
 };
+
+/** Where the ground pieces stand: bearing in degrees and distance from the deck's centre. */
+export const HANGAR_AT = { degrees: 163, radius: 5.5 } as const;
+export const LAUNCH_AT = { degrees: 52, radius: 4.9 } as const;
+export const GANTRY_AT = { degrees: 84, radius: 5.35 } as const;
+/** The fuel farm's tanks: bearing, distance and size. Its silos stand at the two bearings after. */
+const TANKS = [
+  [203, 5.0, 0.75],
+  [218, 5.25, 0.62],
+  [192, 4.8, 0.5],
+] as const;
+const SILOS = { degrees: [240, 253], radius: 4.85 } as const;
+/** The feed pipe's end, short of the deck's edge: the farm shrinks about its centre and the rock
+ * grows, which carry it out to the deck's edge from the tier the farm arrives. */
+const FEED_END = { degrees: 206, radius: DECK_R - 0.5 } as const;
+/** The farm's centre, the point it is shrunk about. */
+export const farmCentre = (ground: Ground) => onGround(ground, 224, 5.0);
+export const hangarSpot = (ground: Ground) => onGround(ground, HANGAR_AT.degrees, HANGAR_AT.radius);
+export const launchSpot = (ground: Ground) => onGround(ground, LAUNCH_AT.degrees, LAUNCH_AT.radius);
+export const gantrySpot = (ground: Ground) => onGround(ground, GANTRY_AT.degrees, GANTRY_AT.radius);
+/** The control tower's base: the middle of the lower deck, which is `size` as wide. */
+export const towerSpot = (ground: Ground, size = 1) =>
+  polar(122, lowerInner(ground) + (LOWER_WIDTH * size) / 2, LOWER_Y);
+/** The deck lamps keep clear of the ship pad at the largest stage. */
+const PAD_CLEAR = 1.5 * K + 0.05;
+
 const turnTo = (degrees: number): [number, number, number] => [0, (-degrees * Math.PI) / 180, 0];
 
 /** Two rows of chasing runway lamps across the deck, and lamps round its edge. */
@@ -26,17 +54,17 @@ export function runwayLights(tint: string, kit: Kit): Piece {
   const rows: THREE.Vector3[] = [];
   for (let k = 0; k < 7; k++) {
     for (const side of [-1, 1]) {
-      rows.push(polar(REACH_DEGREES, 1.55 + k * 0.23, 0.07).addScaledVector(across, side));
+      rows.push(polar(REACH_DEGREES, 1.4 + k * 0.19, 0.07).addScaledVector(across, side));
     }
   }
   const b = builder(kit);
-  b.box(1.45, 0.012, 0.09, c.lit, polar(REACH_DEGREES, 2.25, 0.008), {
+  b.box(1.3, 0.012, 0.09, c.lit, polar(REACH_DEGREES, 1.95, 0.008), {
     turn: turnTo(REACH_DEGREES),
   });
   for (let k = 0; k < 20; k++) {
-    b.cylinder(0.035, 0.048, 0.07, c.white_lamp, polar(k * 18 + 5, DECK_R + 0.02, 0.05), {
-      sides: 8,
-    });
+    const at = polar(k * 18 + 5, DECK_R + 0.02, 0.05);
+    if (at.distanceTo(LANDMARK_SPOT.clone().setY(0.05)) < PAD_CLEAR) continue; // under the pad
+    b.cylinder(0.035, 0.048, 0.07, c.white_lamp, at, { sides: 8 });
   }
   b.hoop(DECK_R + 0.24, 0.05, c.lit, [0, -0.2, 0]);
   rows.forEach((at) => b.cylinder(0.036, 0.046, 0.05, c.dark, [at.x, 0.03, at.z], { near: true }));
@@ -136,8 +164,8 @@ export function runwayStrip(tint: string, kit: Kit, ground: Ground): Piece {
 /** A barrel-roofed hangar bedded into the rock, its open door glowing. */
 export function hangarDome(tint: string, kit: Kit, ground: Ground): Piece {
   const c = palette(tint, kit);
-  const degrees = 168;
-  const spot = onGround(ground, degrees, 5.5);
+  const degrees = HANGAR_AT.degrees;
+  const spot = hangarSpot(ground);
   return still(kit, (b, group) => {
     group.userData.at = spot;
     // Built along its own x (the door faces back toward the deck), then turned into place.
@@ -176,7 +204,7 @@ export function hangarDome(tint: string, kit: Kit, ground: Ground): Piece {
 /** A tall launch tower with its service arms, and a rocket waiting on the pad. */
 export function launchTower(tint: string, kit: Kit, ground: Ground): Piece {
   const c = palette(tint, kit);
-  const spot = onGround(ground, 55, 4.9);
+  const spot = launchSpot(ground);
   const beside = spot.clone().add(polar(325, 0.95));
   const group = new THREE.Group();
   const b = builder(kit);
@@ -258,11 +286,7 @@ export function fuelFarm(tint: string, kit: Kit, ground: Ground): Piece {
   const c = palette(tint, kit);
   return still(kit, (b) => {
     const tops: THREE.Vector3[] = [];
-    for (const [degrees, radius, size] of [
-      [201, 5.1, 0.75],
-      [219, 5.35, 0.62],
-      [187, 4.75, 0.5],
-    ] as const) {
+    for (const [degrees, radius, size] of TANKS) {
       const foot = onGround(ground, degrees, radius);
       const centre = foot.clone().setY(foot.y + size + 0.3);
       b.add(new THREE.SphereGeometry(size, 24, 16), c.white, centre);
@@ -287,7 +311,7 @@ export function fuelFarm(tint: string, kit: Kit, ground: Ground): Piece {
       tops.push(centre);
     }
     for (const x of [0, 1]) {
-      const spot = onGround(ground, 232 + x * 13, 4.85);
+      const spot = onGround(ground, SILOS.degrees[x]!, SILOS.radius);
       b.cylinder(0.3, 0.3, 1.5, c.hull, [spot.x, spot.y + 0.75, spot.z]);
       b.add(new THREE.SphereGeometry(0.3, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), c.paint, [
         spot.x,
@@ -298,14 +322,15 @@ export function fuelFarm(tint: string, kit: Kit, ground: Ground): Piece {
       tops.push(spot.clone().setY(spot.y + 0.9));
     }
     b.pipe([tops[2]!, tops[0]!, tops[1]!, tops[3]!, tops[4]!], 0.07, c.paint);
-    b.pipe([tops[0]!, polar(204, 4.0, 0.05), polar(204, 3.1, 0.05)], 0.06, c.steel);
+    const feed = (r: number) => polar(FEED_END.degrees, r, 0.05);
+    b.pipe([tops[0]!, feed(3.6), feed(FEED_END.radius)], 0.06, c.steel);
   });
 }
 
 /** A gantry crane whose arm swings over the launch side, carrying a module. */
 export function gantryArm(tint: string, kit: Kit, ground: Ground): Piece {
   const c = palette(tint, kit);
-  const spot = onGround(ground, 78, 5.35);
+  const spot = gantrySpot(ground);
   const group = new THREE.Group();
   const b = builder(kit);
   b.box(1.1, 0.2, 1.1, c.dark, [spot.x, spot.y + 0.08, spot.z]);
@@ -338,9 +363,9 @@ export function gantryArm(tint: string, kit: Kit, ground: Ground): Piece {
 }
 
 /** A control tower rising from the lower deck: a glass cab with a turning radar. */
-export function controlTower(tint: string, kit: Kit, ground: Ground): Piece {
+export function controlTower(tint: string, kit: Kit, ground: Ground, size = 1): Piece {
   const c = palette(tint, kit);
-  const spot = polar(122, lowerInner(ground) + LOWER_WIDTH / 2, LOWER_Y);
+  const spot = towerSpot(ground, size);
   const cab = LOWER_Y + 5.2;
   const group = new THREE.Group();
   const b = builder(kit);
@@ -386,7 +411,8 @@ export function shipLaunch(tint: string, kit: Kit): Piece {
   const trailGeo = kit.keep(new THREE.ConeGeometry(0.35, 3.4, 14, 1, true));
   const trail = new THREE.Mesh(trailGeo, c.beam(0.5));
   trail.rotation.x = -Math.PI / 2;
-  trail.position.z = -3.4;
+  trail.scale.setScalar(K);
+  trail.position.z = -3.4 * K;
   flyer.add(trail);
   flyer.visible = false;
   flyer.traverse((o) => (o.userData.reaches = true));
@@ -406,7 +432,7 @@ export function shipLaunch(tint: string, kit: Kit): Piece {
     const u = (s - LAUNCH.climb) / (LAUNCH.flight - LAUNCH.climb * 2);
     const eased = u * u * (3 - 2 * u);
     world.copy(high);
-    group.parent?.localToWorld(world);
+    flyer.parent?.localToWorld(world);
     const radius = Math.hypot(world.x, world.z);
     const angle = Math.atan2(world.z, world.x) + eased * Math.PI * 2;
     out.set(
@@ -414,7 +440,7 @@ export function shipLaunch(tint: string, kit: Kit): Piece {
       world.y + Math.sin(Math.PI * u) * 4,
       Math.sin(angle) * radius,
     );
-    return group.parent ? group.parent.worldToLocal(out) : out;
+    return flyer.parent ? flyer.parent.worldToLocal(out) : out;
   };
   const forward = new THREE.Vector3(0, 0, 1);
   let away = false;
@@ -426,7 +452,7 @@ export function shipLaunch(tint: string, kit: Kit): Piece {
       away = s >= 0 && s <= LAUNCH.flight;
       flyer.visible = away;
       if (!away) return;
-      group.parent?.updateWorldMatrix(true, false);
+      flyer.parent?.updateWorldMatrix(true, false);
       at(s, flyer.position);
       const cruising = s > LAUNCH.climb && s < LAUNCH.flight - LAUNCH.climb;
       trail.visible = cruising;

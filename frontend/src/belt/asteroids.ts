@@ -12,6 +12,7 @@ import { DECK_CENTRE_Y, DECK_R, DECK_Y, ROCK_SCALE } from "./growth/deck";
 import { rockGround } from "./growth/ground";
 import { createHoloBanner, makeHologram } from "./hologram";
 import { createLandmark } from "./landmarks";
+import { createSurfaceFeatures } from "./surfaceFeatures";
 import { detailFor } from "./lod";
 import { LOOK, motionScale } from "./look";
 import { PROJECTOR_LENS, workToDeck } from "../interior/workspace";
@@ -32,7 +33,7 @@ export type AsteroidBuilding = {
   holder: THREE.Group;
   /** Upgrades: tier 0 until set. Only built buildings grow. */
   growth: GrowthHandle;
-  /** Size the rock, deck and what stands on it (a level-up grows it gradually). */
+  /** Size the rock and what grows with it; the deck, robot and desk keep their size (a level-up grows it gradually). */
   setScale(scale: number): void;
   /** The solid "under construction" sign for beside the robot's desk (made once), or null if built. */
   deskSign: THREE.Group | null;
@@ -55,9 +56,10 @@ export function createAsteroids(
     const group = new THREE.Group(); // follows the orbit
     const spin = new THREE.Group(); // turns with the asteroid
     group.add(spin);
-    // What an upgrade makes bigger: the rock, the deck and what stands on it. It
-    // scales about the deck's top (`grown` holds it there), so the deck stays at
-    // the same height and the desk, camera and flights don't move.
+    // What an upgrade makes bigger: the rock, its haze, its surface features and the
+    // upgrade pieces. The deck (with its rim and windows), the robot and the desk keep
+    // their size. It scales about the deck's top (`grown` holds it there), so the deck
+    // stays at the same height and the desk, camera and flights don't move.
     const grown = new THREE.Group();
     grown.position.y = DECK_Y;
     const body = new THREE.Group();
@@ -85,7 +87,18 @@ export function createAsteroids(
     );
     rim.rotation.x = Math.PI / 2;
     rim.position.y = DECK_Y;
-    body.add(rock, deck, rim);
+    body.add(rock);
+    // The deck keeps its size at every level: it, its rim and its windows stay outside what grows.
+    const fixed = new THREE.Group();
+    spin.add(fixed);
+    // The rock's flat top scales about the deck's top, so at the level-up limit it sits a little
+    // under the deck's underside; this skirt under the deck hides that thin gap.
+    const skirt = new THREE.Mesh(
+      keep(new THREE.CylinderGeometry(DECK_R + 0.2, DECK_R + 0.2, 0.16, 56)),
+      mats.darkMetal,
+    );
+    skirt.position.y = DECK_CENTRE_Y - 0.16 - 0.08;
+    fixed.add(deck, rim, skirt);
     // Hangs under the rock (so it never shows in the desk view) and grows with it.
     const haze = createHaze(kit, def.tint, i * 2.3 + 0.7);
     body.add(haze.group);
@@ -96,7 +109,7 @@ export function createAsteroids(
       const r = DECK_R + 0.12;
       w.position.set(Math.cos(a) * r, DECK_CENTRE_Y - 0.03, Math.sin(a) * r);
       w.lookAt(Math.cos(a) * 9, DECK_CENTRE_Y - 0.03, Math.sin(a) * 9);
-      body.add(w);
+      fixed.add(w);
     }
     addBlinker(body, new THREE.Vector3(3.5, 0.8, 0.9), def.tint, 2.4 + i * 0.13, i * 0.37, {
       size: 0.1,
@@ -110,11 +123,24 @@ export function createAsteroids(
     deskMount.position.y = DECK_Y;
     spin.add(deskMount);
 
-    const updates: ((t: number, motion: number) => void)[] = [haze.update];
+    // Surface features and the landing pad, standing on the rock (deck coordinates).
+    const features = createSurfaceFeatures(
+      def.id,
+      kit,
+      rockGround(rock.geometry, ROCK_SCALE, DECK_Y),
+    );
+    features.group.position.y = DECK_Y;
+    body.add(features.group);
+
+    const updates: ((t: number, motion: number) => void)[] = [haze.update, features.update];
     let signFace: THREE.Group | null = null;
     const lm = createLandmark(def.id as Parameters<typeof createLandmark>[0], def.tint, kit);
     holder.add(lm.group);
-    const setScale = (scale: number) => grown.scale.setScalar(scale);
+    const setScale = (scale: number) => {
+      grown.scale.setScalar(scale);
+      growthRef?.setScale(scale);
+    };
+    let growthRef: ReturnType<typeof createGrowth> | undefined;
     const growth = createGrowth({
       id: def.id,
       tint: def.tint,
@@ -124,8 +150,9 @@ export function createAsteroids(
       desk: deskMount,
       landmark: lm,
       ground: rockGround(rock.geometry, ROCK_SCALE, DECK_Y),
-      onScale: setScale,
+      onScale: (scale) => grown.scale.setScalar(scale),
     });
+    growthRef = growth;
     // A built asteroid's landmark animates through its growth (it can change stage).
     if (!BUILT.has(def.id)) {
       updates.push(lm.update);
@@ -140,7 +167,10 @@ export function createAsteroids(
       updates.push(beam.update);
       const site = createWorksite(kit, def.tint);
       site.group.scale.setScalar(0.7);
-      site.group.position.set(-1.3, 0, -2.4); // out of the building view, seen from the belt
+      // Out of the building view, seen from the belt, and the same distance in from the deck's edge
+      // as it was on the old deck (its centre was 0.27 inside it).
+      const at = new THREE.Vector2(-1.3, -2.4).setLength(DECK_R - 0.27);
+      site.group.position.set(at.x, 0, at.y);
       holder.add(site.group);
       updates.push(site.update);
       // ...and "UNDER CONSTRUCTION" floating over it. Hangs from the holder (so it

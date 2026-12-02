@@ -205,6 +205,21 @@ export const LOOK = {
     nightFill: 0.3,
     /** Extra light on warm rocks' shaded side by day, so Shipyard reads orange, not brown (0 = off). */
     warmDayLift: 0.22,
+    /** Surface features and landing pads (src/belt/surfaceLayout.ts). */
+    features: {
+      /** false = no surface features or pads at all. */
+      enabled: true,
+      /** Brightness of their lights (0 = unlit, 1 = as designed). */
+      lights: 1,
+      /** Speed of what moves on them: spinning dishes, pulses, blinks (0 = still). */
+      motion: 1,
+      /** Extra brightness on their glowing parts, on top of `lights` (they must read from the belt). */
+      glow: 1.9,
+      /** Size of their lamps (1 = as first drawn). */
+      lampSize: 1.5,
+      /** A model may grow to this times its drawn size to fill its footprint, never past its caps. */
+      fill: 1.3,
+    },
     /** The holographic haze hanging under each asteroid. */
     haze: {
       /** false = no haze at all. */
@@ -226,6 +241,8 @@ export const LOOK = {
     maxAsteroidScale: 1.3,
     /** A lower limit for one asteroid, such as { jobs: 1.1 }, if it looks fine smaller. */
     scaleByBuilding: { jobs: 1.18, career: 1.18 } as Partial<Record<BuildingId, number>>,
+    /** How big an upgrade piece is drawn, as a fraction of its full size (the owner wants them a little smaller). */
+    pieceSize: 0.9,
     /** Glow of the growth pieces' lights (0 = off, 1 = full). */
     pieceGlow: 1.0,
     /** How much the growth pieces move: drones, satellites, moonlets (0 = still). */

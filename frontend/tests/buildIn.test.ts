@@ -178,7 +178,7 @@ test("a tier measured mid-build is wrong; ending the build-in first gets it righ
   });
   effect.apply(0);
   growth.setTier(3);
-  assert.ok(full > 5, `the grown dish lifts the label: ${full}`);
+  assert.ok(full > 4.62, `the grown dish lifts the label: ${full}`); // the dish is 0.9 size now
   assert.equal(growth.labelHeight(), 4.6, "measured from the shrunken dish, it stays down");
   effect.dispose();
   growth.setTier(3);

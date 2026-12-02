@@ -14,6 +14,11 @@ export type Piece = {
   aim?: () => void;
   /** True while a flying copy is away, so what it copies should hide (the ship launch). */
   away?: () => boolean;
+  /**
+   * Set when the piece is anchored to the deck (see pieces.ts): everything in it sits in this
+   * group, which the asteroid's growth scale is divided out of, so it stays at the fixed deck.
+   */
+  anchor?: THREE.Group;
 };
 
 export type Palette = ReturnType<typeof makePalette>;

@@ -6,7 +6,7 @@ import * as THREE from "three";
 import { asteroidDock } from "../src/belt/cargoRoute.ts";
 import { createCargoShuttle } from "../src/belt/CargoShuttle.ts";
 
-const dock = asteroidDock("jobs", 55, 1.6, 1);
+const dock = asteroidDock("jobs", 55, 1.6);
 const made = () => createCargoShuttle(dock, "#41c9d6", new THREE.Texture());
 const docked = { arrive: 1, tether: 1, unload: 0.5, depart: 0 };
 

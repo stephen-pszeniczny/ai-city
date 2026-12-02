@@ -5,6 +5,7 @@ import * as THREE from "three";
 
 import { mulberry32 } from "../../interior/robotBrain.ts";
 import type { Kit } from "../materials.ts";
+import { LOOK } from "../look.ts";
 import { DECK_R } from "./deck.ts";
 import type { Ground } from "./ground.ts";
 import {
@@ -32,15 +33,20 @@ export const LANDMARK_SPOT = polar(137, 2.5);
 /**
  * Where Opportunity Office's radar dish stands, at every stage: on a platform of its
  * own, well out past the deck and a little below it, to the back left of the building
- * view. That keeps the turning dish clear of the robot, desk and screen.
+ * view. That keeps the turning dish clear of the robot, desk and screen. The radius keeps
+ * the platforms just outside the lower deck, which follows the rock's width.
  */
-export const DISH_SPOT = polar(82, 9.1, -0.9);
+export const DISH_RADIUS = 9.3;
+export const DISH_SPOT = polar(82, DISH_RADIUS, -0.9);
 /** The grown radar dish's head height over its platform at each landmark stage. */
-export const DISH_HEIGHT = { 2: 1.9, 3: 2.2, 4: 2.55 } as const;
-export const RING2_OUTER = 4.3;
+/** The grown dishes are drawn at the upgrade size (look.ts), like every other upgrade. */
+const K = LOOK.growth.pieceSize;
+export const DISH_HEIGHT = { 2: 1.9 * K, 3: 2.2 * K, 4: 2.55 * K } as const;
+export const RING2_OUTER = 4.1;
 
 /** The rock's top at a spot, never so low that a building would hang off the side. */
-const footing = (ground: Ground, at: THREE.Vector3) => Math.max(-0.9, ground.top(at.x, at.z));
+export const footing = (ground: Ground, at: THREE.Vector3) =>
+  Math.max(-0.9, ground.top(at.x, at.z));
 
 export function deckEdgeLights(tint: string, kit: Kit): Piece {
   const c = palette(tint, kit);
@@ -73,9 +79,10 @@ function craterRim(b: Builder, c: Palette, at: THREE.Vector3, r: number): void {
 }
 
 /** A crater lit from inside in the building's colour, with a shaft of light. */
+export const LIT_CRATER_SPOT = polar(205, 4.8);
 export function litCrater(tint: string, kit: Kit, ground: Ground): Piece {
   const c = palette(tint, kit);
-  const spot = polar(205, 4.8);
+  const spot = LIT_CRATER_SPOT.clone();
   spot.y = footing(ground, spot) + 0.14;
   const piece = still(kit, (b) => {
     craterRim(b, c, spot, 0.95);
@@ -135,7 +142,8 @@ export function signalRings(tint: string, kit: Kit): Piece {
       rings.forEach(({ ring, material }, i) => {
         const k = (t * 0.28 + i / 3) % 1;
         // Rising and widening above the dishes.
-        ring.position.y = DISH_HEIGHT[3] + 0.4 + k * 3.2;
+        // DISH_HEIGHT is already at the upgrade size and the fit shrinks the rings again, so go back to full size here.
+        ring.position.y = DISH_HEIGHT[3] / K + 0.4 + k * 3.2;
         ring.scale.setScalar(0.5 + k * 1.9);
         material.opacity = 0.85 * (1 - k);
       });
@@ -144,9 +152,10 @@ export function signalRings(tint: string, kit: Kit): Piece {
 }
 
 /** A glass habitat dome built into a crater, its windows glowing, with an entrance tube. */
+export const HABITAT_SPOT = polar(163, 5.5);
 export function habitatDome(tint: string, kit: Kit, ground: Ground): Piece {
   const c = palette(tint, kit);
-  const spot = polar(163, 5.5);
+  const spot = HABITAT_SPOT.clone();
   spot.y = footing(ground, spot) + 0.08;
   return still(kit, (b) => {
     craterRim(b, c, spot, 1.38);
@@ -181,7 +190,7 @@ export function habitatDome(tint: string, kit: Kit, ground: Ground): Piece {
   });
 }
 
-const RIG_SPOT = polar(331, 5.2);
+export const RIG_SPOT = polar(331, 5.2);
 
 /** A drilling rig on the rock's shoulder, its drill turning in a glowing cut. */
 export function miningRig(tint: string, kit: Kit, ground: Ground): Piece {
@@ -226,7 +235,7 @@ export function miningRig(tint: string, kit: Kit, ground: Ground): Piece {
 }
 
 /** Glowing mineral seams cut open down the rock's sides. */
-export function minedSeams(tint: string, kit: Kit, ground: Ground): Piece {
+export function minedSeams(tint: string, kit: Kit, ground: Ground, size = 1): Piece {
   const c = palette(tint, kit);
   return still(kit, (b) => {
     const rng = mulberry32(5150);
@@ -241,14 +250,14 @@ export function minedSeams(tint: string, kit: Kit, ground: Ground): Piece {
           a += (k % 2 ? -1 : 1) * (4 + rng() * 7) + 2.5;
           h -= 0.24 + rng() * 0.14;
         }
-        b.pipe(points, thick, c.lit);
+        b.pipe(points, thick * size, c.lit);
         return points;
       };
       const main = walk(start, -0.55, 6, 0.075);
       walk(start + 6, main[2]!.y, 3, 0.045);
       // Crystals broken open along the seam.
       for (const point of [main[1]!, main[3]!, main[5]!]) {
-        b.add(new THREE.OctahedronGeometry(0.2, 0), c.lamp, point, {
+        b.add(new THREE.OctahedronGeometry(0.2 * size, 0), c.lamp, point, {
           turn: [rng() * 3, rng() * 3, rng() * 3],
           size: [0.6, 1.3, 0.6],
         });
@@ -258,49 +267,49 @@ export function minedSeams(tint: string, kit: Kit, ground: Ground): Piece {
 }
 
 /** A truss arm reaching past the asteroid's edge to a round landing pad. */
-export function outrigger(tint: string, kit: Kit, ground: Ground): Piece {
+export function outrigger(tint: string, kit: Kit, ground: Ground, size = 1): Piece {
   const c = palette(tint, kit);
   const group = new THREE.Group();
   const b = builder(kit);
-  const across = polar(REACH_DEGREES + 90, 0.38);
+  const across = polar(REACH_DEGREES + 90, 0.38 * size);
   const from = RING2_OUTER - 0.1;
   const to = PAD_AT.length() - 1.3;
   const bays = 6;
   const chord = (k: number, side: number, y: number) =>
-    polar(REACH_DEGREES, from + ((to - from) * k) / bays, y).addScaledVector(across, side);
+    polar(REACH_DEGREES, from + ((to - from) * k) / bays, y * size).addScaledVector(across, side);
   for (let k = 0; k < bays; k++) {
     for (const side of [-1, 1]) {
-      b.rod(chord(k, side, 0), chord(k + 1, side, 0), 0.07, c.steel);
-      b.rod(chord(k, side, -0.55), chord(k + 1, side, -0.55), 0.05, c.steel);
-      b.rod(chord(k, side, -0.55), chord(k, side, 0), 0.035, c.steel);
-      b.rod(chord(k, side, -0.55), chord(k + 1, side, 0), 0.025, c.steel, { near: true });
+      b.rod(chord(k, side, 0), chord(k + 1, side, 0), 0.07 * size, c.steel);
+      b.rod(chord(k, side, -0.55), chord(k + 1, side, -0.55), 0.05 * size, c.steel);
+      b.rod(chord(k, side, -0.55), chord(k, side, 0), 0.035 * size, c.steel);
+      b.rod(chord(k, side, -0.55), chord(k + 1, side, 0), 0.025 * size, c.steel, { near: true });
     }
-    b.rod(chord(k + 1, -1, 0), chord(k + 1, 1, 0), 0.04, c.steel);
+    b.rod(chord(k + 1, -1, 0), chord(k + 1, 1, 0), 0.04 * size, c.steel);
   }
-  b.box(to - from, 0.07, 0.6, c.deep, polar(REACH_DEGREES, (from + to) / 2, 0.04), {
+  b.box(to - from, 0.07 * size, 0.6 * size, c.deep, polar(REACH_DEGREES, (from + to) / 2, 0.04), {
     turn: [0, (-REACH_DEGREES * Math.PI) / 180, 0],
   });
-  b.cylinder(1.4, 1.2, 0.2, c.dark, [PAD_AT.x, 0, PAD_AT.z], { sides: 32 });
-  b.hoop(1.4, 0.07, c.lit, [PAD_AT.x, 0.1, PAD_AT.z]);
-  b.hoop(0.9, 0.035, c.soft, [PAD_AT.x, 0.12, PAD_AT.z]);
+  b.cylinder(1.4 * size, 1.2 * size, 0.2 * size, c.dark, [PAD_AT.x, 0, PAD_AT.z], { sides: 32 });
+  b.hoop(1.4 * size, 0.07 * size, c.lit, [PAD_AT.x, 0.1, PAD_AT.z]);
+  b.hoop(0.9 * size, 0.035 * size, c.soft, [PAD_AT.x, 0.12, PAD_AT.z]);
   // A brace from the pad down to the rock.
   const hold = polar(
     REACH_DEGREES,
     ground.radius((REACH_DEGREES * Math.PI) / 180, -1.8) - 0.2,
     -1.8,
   );
-  b.rod(hold, PAD_AT.clone().setY(-0.2), 0.11, c.paint);
+  b.rod(hold, PAD_AT.clone().setY(-0.2), 0.11 * size, c.paint);
   b.into(group);
   const lamps = Array.from({ length: 12 }, (_, k) =>
-    polar(k * 30, 1.28, 0.16).add(PAD_AT.clone().setY(0)),
+    polar(k * 30, 1.28 * size, 0.16 * size).add(PAD_AT.clone().setY(0)),
   );
-  return { group, update: chaseLamps(kit, group, lamps, 0.08, c.lamp, 4) };
+  return { group, update: chaseLamps(kit, group, lamps, 0.08 * size, c.lamp, 4) };
 }
 
 /** Lit footbridges arching from the upper deck down to the lower one. */
-export function walkwayBridges(tint: string, kit: Kit, ground: Ground): Piece {
+export function walkwayBridges(tint: string, kit: Kit, ground: Ground, size = 1): Piece {
   const c = palette(tint, kit);
-  const reach = lowerInner(ground) + LOWER_WIDTH * 0.35;
+  const reach = lowerInner(ground) + LOWER_WIDTH * size * 0.35;
   return still(kit, (b) => {
     for (const degrees of [48, 104, 232, 292]) {
       const curve = new THREE.QuadraticBezierCurve3(
@@ -308,7 +317,7 @@ export function walkwayBridges(tint: string, kit: Kit, ground: Ground): Piece {
         polar(degrees, (RING2_OUTER + reach) / 2 + 0.5, 0.35),
         polar(degrees, reach, LOWER_Y + 0.06),
       );
-      const across = polar(degrees + 90, 0.28);
+      const across = polar(degrees + 90, 0.28 * size);
       const points = curve.getPoints(12);
       for (let k = 0; k < 12; k++) {
         const [p, q] = [points[k]!, points[k + 1]!];
@@ -317,19 +326,21 @@ export function walkwayBridges(tint: string, kit: Kit, ground: Ground): Piece {
           new THREE.Vector3(1, 0, 0),
           q.clone().sub(p).normalize(),
         );
-        b.box(p.distanceTo(q) + 0.03, 0.08, 0.56, c.dark, mid, { turn: slope });
+        b.box(p.distanceTo(q) + 0.03, 0.08 * size, 0.56 * size, c.dark, mid, { turn: slope });
         for (const side of [-1, 1]) {
-          const lift = new THREE.Vector3(0, 0.24, 0);
+          const lift = new THREE.Vector3(0, 0.24 * size, 0);
           const edge = across.clone().multiplyScalar(side);
-          b.rod(p.clone().add(edge).add(lift), q.clone().add(edge).add(lift), 0.035, c.lit);
-          b.rod(p.clone().add(edge), p.clone().add(edge).add(lift), 0.02, c.steel, { near: true });
+          b.rod(p.clone().add(edge).add(lift), q.clone().add(edge).add(lift), 0.035 * size, c.lit);
+          b.rod(p.clone().add(edge), p.clone().add(edge).add(lift), 0.02 * size, c.steel, {
+            near: true,
+          });
         }
       }
     }
   });
 }
 
-const ARRAY_SPOT = polar(238, 5.2);
+export const ARRAY_SPOT = polar(238, 5.2);
 
 /** A deep-space array: a tall emitter ringed by small dishes, beaming to the station. */
 export function deepSpaceArray(tint: string, kit: Kit, ground: Ground): Piece {
@@ -394,11 +405,13 @@ export function deepSpaceArray(tint: string, kit: Kit, ground: Ground): Piece {
       run();
     },
     aim() {
-      if (!group.parent) return;
-      group.parent.updateWorldMatrix(true, false);
+      // The core and beam sit in the fit wrapper (scaled), so aim in the beam's own frame.
+      const frame = beam.parent;
+      if (!frame) return;
+      frame.updateWorldMatrix(true, false);
       // The station is at the world's middle; aim level with the emitter.
-      const height = group.parent.localToWorld(station.copy(core.position)).y;
-      group.parent.worldToLocal(station.set(0, height, 0));
+      const height = frame.localToWorld(station.copy(core.position)).y;
+      frame.worldToLocal(station.set(0, height, 0));
       station.sub(core.position).setY(0);
       // Stop well short, so the beam never pierces the station.
       length = Math.max(4, station.length() * 0.68);

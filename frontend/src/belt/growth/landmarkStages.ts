@@ -3,14 +3,18 @@
 // ship on a pad at the back of the deck.
 import * as THREE from "three";
 
+import { LOOK } from "../look.ts";
 import type { Kit } from "../materials.ts";
-import { DISH_HEIGHT, DISH_SPOT, LANDMARK_SPOT } from "./jobsPieces.ts";
+import { DISH_HEIGHT, DISH_RADIUS, DISH_SPOT, LANDMARK_SPOT } from "./jobsPieces.ts";
 import { builder, chaseLamps, palette, polar, type Builder, type Palette } from "./parts.ts";
 
 /** Where a dish boom's two chords start, out from the middle and down: inside the rock. */
 export const BOOM_ROOT = { upper: [3.2, -1.75], lower: [3.4, -2.45] } as const;
 /** The heights the chords reach under the platform. */
 const BOOM_END = { upper: -1.72, lower: -1.86 } as const;
+
+/** The grown dishes are upgrades, drawn at the upgrade size (look.ts). */
+const K = LOOK.growth.pieceSize;
 
 type Model = { group: THREE.Group; update(t: number): void };
 type Stage = 2 | 3 | 4;
@@ -132,8 +136,8 @@ type Footing = { at: THREE.Vector3; root: number };
 const MAIN_DISH: Footing = { at: DISH_SPOT, root: 68 };
 /** The side dishes at stages 3 and 4: one back to the right, one far round to the left. */
 const SIDE_DISHES: Footing[] = [
-  { at: polar(138, 9.1, DISH_SPOT.y), root: 150 },
-  { at: polar(60, 9.1, DISH_SPOT.y), root: 52 },
+  { at: polar(138, DISH_RADIUS, DISH_SPOT.y), root: 150 },
+  { at: polar(60, DISH_RADIUS, DISH_SPOT.y), root: 52 },
 ];
 
 function radar(stage: Stage, tint: string, kit: Kit): Model {
@@ -146,7 +150,7 @@ function radar(stage: Stage, tint: string, kit: Kit): Model {
     b,
     MAIN_DISH,
     DISH_HEIGHT[stage],
-    { 2: 1.12, 3: 1.18, 4: 1.34 }[stage],
+    { 2: 1.12 * K, 3: 1.18 * K, 4: 1.34 * K }[stage],
     stage === 4,
   );
   const heads = [main.head];
@@ -154,8 +158,8 @@ function radar(stage: Stage, tint: string, kit: Kit): Model {
   const updates: ((t: number) => void)[] = [(t) => (main.head.rotation.y = t * 0.45)];
   if (stage >= 3) {
     // Two more dishes on raised towers, linked to the first by glowing cables.
-    const size = stage === 4 ? 0.82 : 0.68;
-    const height = stage === 4 ? 1.9 : 1.65;
+    const size = (stage === 4 ? 0.82 : 0.68) * K;
+    const height = (stage === 4 ? 1.9 : 1.65) * K;
     for (const [i, side] of SIDE_DISHES.entries()) {
       const foot = side.at;
       const { head, boom } = dishTower(c, kit, b, side, height, size, false);
@@ -182,11 +186,11 @@ function radar(stage: Stage, tint: string, kit: Kit): Model {
 
 // --- Flight School: the ship ---------------------------------------------------
 
-/** Each stage's ship: how big, and how high it hovers. */
+/** Each stage's ship: how big, and how high it hovers (the grown stages are upgrades, at the upgrade size). */
 export const SHIP_REST = {
-  2: { size: 1.35, y: 3.0 },
-  3: { size: 1.8, y: 3.4 },
-  4: { size: 2.15, y: 3.9 },
+  2: { size: 1.35 * K, y: 3.0 * K },
+  3: { size: 1.8 * K, y: 3.4 * K },
+  4: { size: 2.15 * K, y: 3.9 * K },
 } as const;
 
 /** A solid ship, nose along +z, at its stage's size. */
@@ -275,7 +279,7 @@ function hangarShip(stage: Stage, tint: string, kit: Kit): Model {
   const c = palette(tint, kit);
   const group = new THREE.Group();
   const spot = LANDMARK_SPOT;
-  const wide = { 2: 0.95, 3: 1.25, 4: 1.5 }[stage];
+  const wide = { 2: 0.95 * K, 3: 1.25 * K, 4: 1.5 * K }[stage];
   const b = builder(kit);
   b.cylinder(wide, wide + 0.15, 0.2, c.dark, [spot.x, 0.08, spot.z], { sides: 32 });
   b.hoop(wide, 0.06, c.lit, [spot.x, 0.19, spot.z]);

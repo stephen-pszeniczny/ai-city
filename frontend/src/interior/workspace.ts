@@ -8,7 +8,7 @@ import * as THREE from "three";
 /** Workspace origin (the robot's chair) on the deck. */
 export const WORK_AT = new THREE.Vector3(0.3, 0, -0.2);
 /** Workspace scale on the deck. */
-export const WORK_SCALE = 0.65;
+export const WORK_SCALE = 0.6825;
 
 /** The monitor: centre and turn (yawed toward the camera, tilted back), workspace coordinates. */
 export const MONITOR_AT = new THREE.Vector3(0, 1.36, 0.95);

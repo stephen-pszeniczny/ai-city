@@ -1,0 +1,340 @@
+// Tests for where each asteroid's surface features and landing pads stand, against the
+// real built rock, the desk view, the landmark, the worksite and the highest growth tier.
+// Run: npm test.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import * as THREE from "three";
+
+import { DECK_R, DECK_Y, ROCK_SCALE } from "../src/belt/growth/deck.ts";
+import { rockGround } from "../src/belt/growth/ground.ts";
+import { createLandmark } from "../src/belt/landmarks.ts";
+import { asteroidApproach, type Pose } from "../src/belt/flightPath.ts";
+import { LOOK } from "../src/belt/look.ts";
+import { ASTEROIDS } from "../src/belt/space/orbit.ts";
+import { rockGeometry } from "../src/belt/space/rock.ts";
+import { featureLayout, SIDE_Y, type FeatureSpot } from "../src/belt/surfaceLayout.ts";
+import { DESK_SPOT } from "../src/interior/workspace.ts";
+import { solidOf } from "./collide.ts";
+import { make, shown, stubKit } from "./growthStub.ts";
+
+type Id = (typeof ASTEROIDS)[number]["id"];
+const IDS = ASTEROIDS.map((a) => a.id);
+const GROWN: Id[] = ["jobs", "career"];
+
+const all = (id: Id): FeatureSpot[] => {
+  const { features, pad } = featureLayout(id);
+  return [...features, pad];
+};
+const radians = (d: number) => (d * Math.PI) / 180;
+const at = (s: FeatureSpot) => ({
+  x: s.radialOffset * Math.cos(radians(s.angleDeg)),
+  z: s.radialOffset * Math.sin(radians(s.angleDeg)),
+});
+
+/** The real rock of each asteroid, built as asteroids.ts builds it (seed and tint by ring order). */
+const grounds = new Map<Id, ReturnType<typeof rockGround>>();
+function groundOf(id: Id) {
+  let g = grounds.get(id);
+  if (!g) {
+    const i = ASTEROIDS.findIndex((a) => a.id === id);
+    g = rockGround(rockGeometry(i * 3.7 + 1.3, ASTEROIDS[i]!.tint), ROCK_SCALE, DECK_Y);
+    grounds.set(id, g);
+  }
+  return g;
+}
+
+/** A spot's height: on the rock for top spots, SIDE_Y for the flank. */
+const heightOf = (id: Id, s: FeatureSpot) => {
+  const p = at(s);
+  return s.onSide ? SIDE_Y : groundOf(id).top(p.x, p.z);
+};
+
+test("featureLayout is deterministic and covers all seven asteroids", () => {
+  assert.equal(IDS.length, 7);
+  for (const id of IDS) {
+    assert.deepEqual(featureLayout(id), featureLayout(id));
+    assert.ok(featureLayout(id).features.length >= 2, id);
+    assert.ok(featureLayout(id).pad, id);
+  }
+  assert.throws(() => featureLayout("planner"));
+});
+
+test("no number in any layout is NaN or infinite, and sizes are positive", () => {
+  for (const id of IDS) {
+    for (const s of all(id)) {
+      for (const v of [s.angleDeg, s.radialOffset, s.yaw, s.size, s.height])
+        assert.ok(Number.isFinite(v));
+      assert.ok(s.size > 0 && s.height > 0 && s.kind.length > 0, `${id} ${s.kind}`);
+    }
+  }
+});
+
+test("every feature and pad is outside the deck circle plus a margin of 0.5", () => {
+  for (const id of IDS) {
+    for (const s of all(id)) {
+      assert.ok(s.radialOffset - s.size >= DECK_R + 0.5, `${id} ${s.kind} at ${s.radialOffset}`);
+    }
+  }
+});
+
+test("top spots sit on the rock's rounded surface, side spots on its flank", () => {
+  for (const id of IDS) {
+    const g = groundOf(id);
+    for (const s of all(id)) {
+      const p = at(s);
+      const az = radians(s.angleDeg);
+      if (s.onSide) {
+        // On the flank: centre within 0.35 of the rock's reach at SIDE_Y, and that height is
+        // well below the shoulder (at least 1.0 under the rock's top at the same azimuth).
+        const reach = g.radius(az, SIDE_Y);
+        assert.ok(Math.abs(s.radialOffset - reach) <= 0.35, `${id} ${s.kind} reach ${reach}`);
+        const shoulder = g.top(4.5 * Math.cos(az), 4.5 * Math.sin(az));
+        assert.ok(SIDE_Y <= shoulder - 1.0, `${id} ${s.kind} shoulder ${shoulder}`);
+      } else {
+        // Rock under the whole footprint, and no cliff or drop under it (flat within 0.6).
+        const tops = [[0, 0]]
+          .concat([0, 1, 2, 3, 4, 5, 6, 7].map((k) => [Math.cos(k * 0.7854), Math.sin(k * 0.7854)]))
+          .map(([c, n]) => g.top(p.x + c! * s.size, p.z + n! * s.size));
+        assert.ok(Math.min(...tops) > -1.3, `${id} ${s.kind} min top ${Math.min(...tops)}`);
+        assert.ok(Math.max(...tops) - Math.min(...tops) < 0.6, `${id} ${s.kind} uneven`);
+      }
+    }
+  }
+});
+
+test("none is in the robot's desk view cone", () => {
+  // The desk camera looks from DESK_SPOT.camera at the screen. Its vertical field of view is
+  // 55 degrees, so a 16:9 window sees 42.8 degrees either side and a 21:9 one 50.5; the cone is
+  // 55 degrees either side plus the angle the footprint itself fills. Checked at the rest size and at
+  // the biggest growth size (the desk keeps its size while the rock and features grow).
+  const cam = DESK_SPOT.camera;
+  const look = Math.atan2(DESK_SPOT.screen.z - cam.z, DESK_SPOT.screen.x - cam.x);
+  for (const id of IDS) {
+    for (const k of [1, LOOK.growth.maxAsteroidScale]) {
+      for (const s of all(id)) {
+        const p = at(s);
+        const [dx, dz] = [p.x * k - cam.x, p.z * k - cam.z];
+        const d = Math.hypot(dx, dz);
+        const turn = Math.atan2(dz, dx) - look;
+        const off = Math.abs(Math.atan2(Math.sin(turn), Math.cos(turn)));
+        assert.ok(off > radians(55) + Math.asin(Math.min(1, (s.size * k) / d)), `${id} ${s.kind}`);
+      }
+    }
+  }
+});
+
+/**
+ * Worksite: centre and radius (deck units) covering createWorksite's parts (rig at -0.9, 0.4; scaffold 1.5 by 1.3 at 0.8, -0.3) at scale 0.7.
+ * Placed as asteroids.ts places it: the bearing of (-1.3, -2.4), 0.27 inside the deck's edge; the farthest corner is 1.23 from the centre.
+ */
+const WORKSITE_AT = new THREE.Vector2(-1.3, -2.4).setLength(DECK_R - 0.27);
+const WORKSITE = { x: WORKSITE_AT.x, z: WORKSITE_AT.y, r: 1.25 };
+
+/** The landmark's horizontal footprint: triangles of its parts that reach down near the ground. */
+type Tri = { t: THREE.Triangle; lo: number; hi: number };
+const flat = new THREE.Triangle();
+const probe = new THREE.Vector3();
+const nearest = new THREE.Vector3();
+/** Horizontal distance from (x, z) to a triangle (flattened), when its height range touches [y0, y1]. */
+function gap(tri: Tri, x: number, z: number, y0: number, y1: number): number {
+  if (tri.hi < y0 || tri.lo > y1) return Infinity;
+  flat.a.set(tri.t.a.x, 0, tri.t.a.z);
+  flat.b.set(tri.t.b.x, 0, tri.t.b.z);
+  flat.c.set(tri.t.c.x, 0, tri.t.c.z);
+  probe.set(x, 0, z);
+  flat.closestPointToPoint(probe, nearest);
+  return nearest.distanceTo(probe);
+}
+
+/** Solid triangles of what is shown under `roots`, in deck coordinates (undoing the growth scale). */
+function trianglesOf(roots: THREE.Object3D[], scale: number): Tri[] {
+  const out: Tri[] = [];
+  for (const root of roots) {
+    root.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh || !shown(mesh)) return;
+      if ((mesh.material as THREE.Material).blending === THREE.AdditiveBlending) return; // light
+      for (const { t } of solidOf(mesh).triangles) {
+        const q = new THREE.Triangle(
+          t.a.clone().divideScalar(scale),
+          t.b.clone().divideScalar(scale),
+          t.c.clone().divideScalar(scale),
+        );
+        out.push({ t: q, lo: Math.min(q.a.y, q.b.y, q.c.y), hi: Math.max(q.a.y, q.b.y, q.c.y) });
+      }
+    });
+  }
+  return out;
+}
+
+/** The landmark's parts at every tier (it changes stage), and every growth piece at the top tier. */
+function growthOf(id: Id) {
+  const landmark: Tri[] = [];
+  for (let tier = 0; tier <= 10; tier++) {
+    const a = make(id as "jobs" | "career");
+    a.growth.setTier(tier);
+    a.growth.update(0);
+    a.world.updateMatrixWorld(true);
+    landmark.push(...trianglesOf([a.growth.landmark()], a.body.scale.x));
+  }
+  const top = make(id as "jobs" | "career");
+  top.growth.setTier(10);
+  top.growth.update(0);
+  top.world.updateMatrixWorld(true);
+  const pieces = trianglesOf([...top.growth.pieces.children], top.body.scale.x);
+  return { landmark, pieces };
+}
+
+test("none is within 1.0 of the landmark's footprint or the construction worksite", () => {
+  const { kit } = stubKit();
+  for (const id of IDS) {
+    // Built asteroids: the real landmark at every stage. The rest: the hologram over the centre.
+    // The hologram is drawn LOOK.hologramHeight above the deck, so it is tested there, and its
+    // 1.0 clearance counts at any height (it floats over whatever stands below it).
+    const hologram = createLandmark(id as never, "#ffffff", kit).group;
+    hologram.position.y = LOOK.hologramHeight;
+    hologram.updateMatrixWorld(true);
+    const built = GROWN.includes(id);
+    const tris = built ? growthOf(id).landmark : trianglesOf([hologram], 1);
+    for (const s of all(id)) {
+      const p = at(s);
+      const y = heightOf(id, s);
+      // Whatever stands from just under the ground up to a head's height above it.
+      for (const tri of tris) {
+        const [lo, hi] = built ? [y - 0.3, y + s.height] : [-Infinity, Infinity];
+        assert.ok(gap(tri, p.x, p.z, lo, hi) >= s.size + 1.0, `${id} ${s.kind} landmark`);
+      }
+      const apart = Math.hypot(p.x - WORKSITE.x, p.z - WORKSITE.z);
+      assert.ok(apart >= WORKSITE.r + 1.0 + s.size, `${id} ${s.kind} worksite`);
+    }
+  }
+});
+
+/** Belt camera spots all round an asteroid, in deck coordinates (as in growthClearance). */
+function beltSpots(): Pose[] {
+  const out: Pose[] = [];
+  for (const elevation of [5, 20, 35, 60]) {
+    for (let degrees = 0; degrees < 360; degrees += 15) {
+      const [e, a] = [radians(elevation), radians(degrees)];
+      out.push({
+        position: new THREE.Vector3(
+          45 * Math.cos(e) * Math.cos(a),
+          45 * Math.sin(e) - DECK_Y,
+          45 * Math.cos(e) * Math.sin(a),
+        ),
+        target: new THREE.Vector3(0, -DECK_Y, 38),
+      });
+    }
+  }
+  return out;
+}
+
+/** How near the flight to the desk comes to each feature's capped shape, at one growth scale. */
+function closestApproach(id: Id, k: number): { spot: string; gap: number } {
+  const goal: Pose = { position: DESK_SPOT.camera.clone(), target: DESK_SPOT.screen.clone() };
+  // Each feature is a cylinder: its footprint, from a little under its base to its height cap.
+  // (A side spot is modelled upright from SIDE_Y; the builder really tilts it along the flank normal.)
+  const shapes = all(id).map((s) => {
+    const p = at(s);
+    const base = heightOf(id, s);
+    return {
+      s,
+      x: p.x * k,
+      z: p.z * k,
+      r: s.size * k,
+      lo: (base - 0.3) * k,
+      hi: (base + s.height) * k,
+    };
+  });
+  let worst = { spot: "none", gap: Infinity };
+  for (const from of beltSpots()) {
+    const turn = {};
+    for (let i = 0; i <= 100; i++) {
+      // The swing round the asteroid is checked too, from half way to the desk.
+      const at = asteroidApproach(from, goal, 0.5 + i / 200, turn).position;
+      for (const c of shapes) {
+        const across = Math.max(0, Math.hypot(at.x - c.x, at.z - c.z) - c.r);
+        const up = Math.max(0, at.y - c.hi, c.lo - at.y);
+        const d = Math.hypot(across, up);
+        if (d < worst.gap) worst = { spot: `${id} ${c.s.kind}`, gap: d };
+      }
+    }
+  }
+  return worst;
+}
+
+test("the flight to the desk stays 0.5 clear of every feature, at its capped height", () => {
+  for (const id of IDS) {
+    for (const k of [1, LOOK.growth.maxAsteroidScale]) {
+      const w = closestApproach(id, k);
+      assert.ok(w.gap >= 0.5, `${w.spot} at scale ${k}: ${w.gap.toFixed(2)}`);
+    }
+  }
+});
+
+test("at the highest level-up tier none collides with any growth piece", () => {
+  for (const id of GROWN) {
+    const { pieces } = growthOf(id);
+    for (const s of all(id)) {
+      const p = at(s);
+      const y = heightOf(id, s);
+      // The feature fills a cylinder: its footprint, from a little under the ground to its height cap.
+      for (const tri of pieces) {
+        assert.ok(gap(tri, p.x, p.z, y - 0.3, y + s.height) >= s.size, `${id} ${s.kind}`);
+      }
+    }
+  }
+});
+
+test("no two features on an asteroid overlap", () => {
+  for (const id of IDS) {
+    const spots = all(id);
+    for (let i = 0; i < spots.length; i++) {
+      for (let k = i + 1; k < spots.length; k++) {
+        const [a, b] = [spots[i]!, spots[k]!];
+        const [pa, pb] = [at(a), at(b)];
+        const apart = Math.hypot(pa.x - pb.x, pa.z - pb.z);
+        const dy = Math.abs(heightOf(id, a) - heightOf(id, b));
+        // Spots on different levels (a top spot and a flank spot) can share a bearing.
+        assert.ok(apart > a.size + b.size || dy > 1.0, `${id} ${a.kind} / ${b.kind}`);
+      }
+    }
+  }
+});
+
+test("at least three asteroids have a pad on the side, and Post Office has two", () => {
+  assert.ok(IDS.filter((id) => featureLayout(id).pad.onSide).length >= 3);
+  const mail = all("mail").filter((s) => s.kind === "pad");
+  assert.equal(mail.length, 2);
+  assert.ok(mail.every((s) => s.onSide));
+});
+
+test("the seven layouts are pairwise different in kinds and in angles", () => {
+  const kinds = (id: Id) =>
+    all(id)
+      .map((s) => s.kind)
+      .sort()
+      .join();
+  const angles = (id: Id) =>
+    all(id)
+      .map((s) => Math.round(s.angleDeg))
+      .sort((a, b) => a - b)
+      .join();
+  for (let i = 0; i < IDS.length; i++) {
+    for (let k = i + 1; k < IDS.length; k++) {
+      assert.notEqual(kinds(IDS[i]!), kinds(IDS[k]!), `${IDS[i]} / ${IDS[k]} kinds`);
+      assert.notEqual(angles(IDS[i]!), angles(IDS[k]!), `${IDS[i]} / ${IDS[k]} angles`);
+    }
+  }
+});
+
+test("surface features are on by default", () => {
+  assert.deepEqual(LOOK.asteroids.features, {
+    enabled: true,
+    lights: 1,
+    motion: 1,
+    glow: 1.9,
+    lampSize: 1.5,
+    fill: 1.3,
+  });
+});

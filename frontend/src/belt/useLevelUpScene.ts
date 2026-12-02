@@ -121,8 +121,10 @@ export function useLevelUpScene({
       for (const [key, list] of groups) {
         // The station's outside is hidden while the camera is in a control room.
         const hidden = list.some((g) => g.parent === outside);
-        // The holder sits on the deck's top and grows with it.
-        const deck = a ? { frame: a.holder, radius: DECK_R } : undefined;
+        // The holder sits on the deck's top and grows with the rock; the deck stays one size.
+        const deck = a
+          ? { frame: a.holder, radius: DECK_R / a.holder.getWorldScale(new THREE.Vector3()).x }
+          : undefined;
         const share = hidden || !camera ? 0 : shareInView(list, camera, deck);
         if (share < SEEN_SHARE) keys.push(key);
       }
@@ -175,12 +177,7 @@ export function useLevelUpScene({
         // In deck coordinates, turning with the asteroid, as the camera does.
         root.position.y = DECK_Y;
         a.spin.add(root);
-        dock = asteroidDock(
-          a.id,
-          FOV.inside,
-          aspect,
-          asteroidScaleAt(m.fromTier, a.id as GrowthId),
-        );
+        dock = asteroidDock(a.id, FOV.inside, aspect);
       } else {
         // In the world: the station's outside is hidden while the camera is inside.
         scene.add(root);
