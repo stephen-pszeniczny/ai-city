@@ -60,6 +60,10 @@ export const LOOK = {
     nightSunStrength: 0.3,
     /** Soft fill light from the viewer's side at night (day is 0.55); keeps asteroid colours readable. */
     nightFillStrength: 1.5,
+    /** Earth's blue glow on the station at night (day is 0.75). Same as day keeps the look unchanged. */
+    earthshineNightStrength: 0.75,
+    /** The least light night may have, as a share of day's total light (0.45 = never below 45%). */
+    minNightReadability: 0.45,
     /** How much brighter the stars are at night (1 = same as day). */
     nightStarBrightness: 1.6,
     /** How much brighter the station's windows glow at night (1 = same as day). */
