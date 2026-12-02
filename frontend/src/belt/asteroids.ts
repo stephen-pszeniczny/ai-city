@@ -33,7 +33,7 @@ export type AsteroidBuilding = {
   holder: THREE.Group;
   /** Upgrades: tier 0 until set. Only built buildings grow. */
   growth: GrowthHandle;
-  /** Size the rock, deck and what stands on it (a level-up grows it gradually). */
+  /** Size the rock and what grows with it; the deck, robot and desk keep their size (a level-up grows it gradually). */
   setScale(scale: number): void;
   /** The solid "under construction" sign for beside the robot's desk (made once), or null if built. */
   deskSign: THREE.Group | null;

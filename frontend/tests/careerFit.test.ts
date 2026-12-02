@@ -150,11 +150,9 @@ test("the control tower stands in the middle of the narrower lower deck", () => 
   const { kit } = stubKit();
   const ground = groundOf("career");
   const tower = createPiece("controlTower", "#ffffff", kit, ground, "career").group;
-  const deck = twoLevelDeck("#ffffff", kit, ground, SIZE).group;
   const box = new THREE.Box3().setFromObject(tower).getCenter(new THREE.Vector3());
   const middle = lowerInner(ground) + (LOWER_WIDTH * SIZE) / 2;
   assert.ok(Math.abs(Math.hypot(box.x, box.z) - middle) < 0.02, `${Math.hypot(box.x, box.z)}`);
-  assert.ok(new THREE.Box3().setFromObject(deck).max.x > 0);
 });
 
 test("the fuel farm's feed pipe ends at the deck's edge from the tier it arrives to the top", () => {
@@ -210,7 +208,7 @@ test("Flight School's ladder pieces are drawn at the upgrade size, but the deck-
   const ground = groundOf("career");
   const anchored = new Set(["runwayLights", "runwayStrip", "shipLaunch"]);
   // These wrap the rock or are set by their own model, so only "smaller, never bigger" holds.
-  const own = new Set(["twoLevelDeck", "fuelFarm"]);
+  const own = new Set(["twoLevelDeck"]);
   const box = (g: THREE.Object3D) => new THREE.Box3().setFromObject(g).getSize(new THREE.Vector3());
   for (const id of new Set(LADDERS.career.flatMap((step) => step.pieces))) {
     const full = box(createPiece(id, "#ffffff", kit, ground).group);

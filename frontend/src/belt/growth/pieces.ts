@@ -136,14 +136,13 @@ const anchoredOf = (building: string): ReadonlySet<PieceId> =>
   );
 export const JOBS_ANCHORED: ReadonlySet<PieceId> = anchoredOf("jobs");
 export const CAREER_ANCHORED: ReadonlySet<PieceId> = anchoredOf("career");
-const ANCHORED: Record<string, ReadonlySet<PieceId>> = {
-  jobs: JOBS_ANCHORED,
-  career: CAREER_ANCHORED,
-};
+/** Buildings whose landmark stands on the fixed deck while the rock grows (applyGrowth.ts holds it there). */
+const DECK_HELD_LANDMARKS: ReadonlySet<string> = new Set(["career"]);
+export const holdsLandmarkOnDeck = (building: string): boolean => DECK_HELD_LANDMARKS.has(building);
 
 /** The size a building's piece is drawn at: upgrades at the upgrade size for a building with a fit table, but not the deck-anchored. */
 export function pieceSizeOf(id: PieceId, building?: string): number {
-  return building && building in FITS && !ANCHORED[building]?.has(id) ? LOOK.growth.pieceSize : 1;
+  return building && building in FITS && !anchoredOf(building).has(id) ? LOOK.growth.pieceSize : 1;
 }
 
 export function createPiece(

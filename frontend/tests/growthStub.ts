@@ -65,7 +65,7 @@ export function groundOf(id: Asteroid) {
 export function make(id: Asteroid, built = true) {
   const { kit, kept } = stubKit();
   const world = new THREE.Group(); // where the asteroid is
-  const body = new THREE.Group(); // what grows (rock, deck, holder)
+  const body = new THREE.Group(); // what grows (rock and holder; the deck keeps its size)
   const holder = new THREE.Group();
   const desk = new THREE.Group(); // keeps its size
   world.add(body, desk);

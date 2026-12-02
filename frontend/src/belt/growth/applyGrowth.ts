@@ -26,7 +26,7 @@ import {
 } from "./ladders.ts";
 import { FLYING, MODULE_PLACE } from "./modulePieces.ts";
 import type { Piece } from "./parts.ts";
-import { createPiece, DESK_PIECES } from "./pieces.ts";
+import { createPiece, DESK_PIECES, holdsLandmarkOnDeck } from "./pieces.ts";
 
 /** The label's height over the deck before any growth. */
 const LABEL_HEIGHT = 4.6;
@@ -211,7 +211,7 @@ export function createGrowth({
   let landmark = first;
   // Flight School's ship pad stands on the fixed deck, so its landmark (every stage) is held there
   // while the rock grows: scaled by 1/s about the deck's centre (the holder grows by s).
-  const deckHeld = ladder === "career";
+  const deckHeld = holdsLandmarkOnDeck(id);
   const homes = new Map<THREE.Group, THREE.Vector3>();
   let growth = 1;
   const holdOnDeck = (model: Model) => {

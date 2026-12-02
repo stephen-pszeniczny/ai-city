@@ -78,7 +78,7 @@ export function twoLevelDeck(tint: string, kit: Kit, ground: Ground, size = 1): 
   }
   b.into(group);
   const lamps = Array.from({ length: 24 }, (_, k) => polar(k * 15, outer - 0.08, LOWER_Y + 0.12));
-  return { group, update: chaseLamps(kit, group, lamps, 0.07, c.lamp) };
+  return { group, update: chaseLamps(kit, group, lamps, 0.07 * size, c.lamp) };
 }
 
 /** A flat ring-shaped slab with its top at `y`. */

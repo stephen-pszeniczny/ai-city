@@ -23,6 +23,7 @@
 
 - Never laggy: about 60 fps on High (average at least 55 via `window.__aicityPerf()`), at least 30 on Balanced; everything built once and cached; rocks are cached between app opens (`belt/space/stored.ts`), so a changed rock builder must change its fingerprint; counts and texture sizes scale on Balanced (`qualityPreset`).
 - Stylised with a thin layer of realism; night is slightly darker but never hides detail; glowing accents stay; text stays readable.
+- Superseded by the owner's proportions (2026-12-02): rock 5.28, deck 2.7, fixed at every tier (the deck no longer grows with the tier). The `ROCK_SCALE` 4.8 and `DECK_R` 3.0 below are the old values.
 - Shared geometry facts (`belt/growth/deck.ts`): `ROCK_SCALE` 4.8, `DECK_R` 3.0, `DECK_CENTRE_Y` 1.92, `DECK_Y` top of the deck; the rock is built unit-sized and scaled by `ROCK_SCALE`; the whole asteroid scales about the deck top during a level-up (`grown`), so the deck, desk and camera never move. The robot's desk, its projector, the landmark (or the under-construction hologram, worksite and banner), the level-up pieces and the camera's approach to the desk (`asteroidApproach`, `DESK_SPOT`) must stay clear of anything new.
 - All "how much" settings in `frontend/src/belt/look.ts`. No new dependencies. No personal data in tracked files.
 - Existing tests keep passing, including the growth clearance tests (`moduleClearance`, `growthClearance`, `moduleGrowth`) and the flight tests.

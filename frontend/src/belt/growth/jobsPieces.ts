@@ -405,11 +405,13 @@ export function deepSpaceArray(tint: string, kit: Kit, ground: Ground): Piece {
       run();
     },
     aim() {
-      if (!group.parent) return;
-      group.parent.updateWorldMatrix(true, false);
+      // The core and beam sit in the fit wrapper (scaled), so aim in the beam's own frame.
+      const frame = beam.parent;
+      if (!frame) return;
+      frame.updateWorldMatrix(true, false);
       // The station is at the world's middle; aim level with the emitter.
-      const height = group.parent.localToWorld(station.copy(core.position)).y;
-      group.parent.worldToLocal(station.set(0, height, 0));
+      const height = frame.localToWorld(station.copy(core.position)).y;
+      frame.worldToLocal(station.set(0, height, 0));
       station.sub(core.position).setY(0);
       // Stop well short, so the beam never pierces the station.
       length = Math.max(4, station.length() * 0.68);
