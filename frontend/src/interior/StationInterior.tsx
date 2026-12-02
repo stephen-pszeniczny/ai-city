@@ -24,6 +24,7 @@ import {
   SIDE,
   STEP,
   WALL_FACES,
+  WALL_PANEL_BANDS,
 } from "./hubLayout";
 import { FLOOR_Y, HALL, HATCH, HUB, MODULE_X } from "./stationLayout";
 import { VaultDoor } from "./VaultDoor";
@@ -374,11 +375,7 @@ function Hub({ plannerTint }: { plannerTint: string }) {
 
     // Raised panels with seams between them: low, behind the screens, and high.
     const panelParts: THREE.BufferGeometry[] = [];
-    const bands: [number, number][] = [
-      [0.4, 0.98],
-      [1.02, 1.94],
-      [1.98, 2.38],
-    ];
+    const bands = WALL_PANEL_BANDS;
     for (const face of WALL_FACES)
       for (const [y0, y1] of bands)
         panelParts.push(

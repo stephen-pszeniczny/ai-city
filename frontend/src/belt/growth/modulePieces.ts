@@ -459,7 +459,8 @@ export function armourPlates(tint: string, kit: Kit): Piece {
     };
     for (const degrees of [45, 135, 180, 225, 315, 270]) {
       for (const x of [-2.42, 0, 2.42]) {
-        // The Vault's door frame stands where the middle plates of the front-top and front-bottom faces would be.
+        // The Vault's door frame stands where the middle plates of the front-top and
+        // front-bottom faces would be.
         if (x === 0 && (degrees === 45 || degrees === 315)) continue;
         plate(x, 2.05, degrees);
       }

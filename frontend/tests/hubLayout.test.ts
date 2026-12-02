@@ -8,7 +8,15 @@ import * as THREE from "three";
 
 import type { Pose } from "../src/belt/flightPath.ts";
 import { roomPose, routeBetween, routeIn, routeOut, type Route } from "../src/belt/stationRoute.ts";
-import { HUB_FEATURES, hubClearance, hubOpenings, hubSolids } from "../src/interior/hubLayout.ts";
+import { DOOR } from "../src/belt/hatchDoorMesh.ts";
+import {
+  HUB_FEATURES,
+  hubClearance,
+  hubOpenings,
+  hubSolids,
+  WALL_FACES,
+  WALL_PANEL_BANDS,
+} from "../src/interior/hubLayout.ts";
 import { FLOOR_Y, HALL, HATCH, HUB } from "../src/interior/stationLayout.ts";
 
 const views: Pose[] = [
@@ -68,9 +76,10 @@ test("every route through the hub keeps at least 0.35 from every solid part", ()
   assert.ok(checked > 500, "the routes really pass through the hub");
 });
 
-test("the hub has eight wall panels with ribs at the octagon's corners", () => {
-  const { count, ribAngles } = HUB_FEATURES.panels;
-  assert.equal(count, 8);
+test("the hub draws wall panels on its solid faces, with a rib at each octagon corner", () => {
+  const { ribAngles } = HUB_FEATURES.panels;
+  // The renderer builds one panel per band on each solid face (StationInterior.tsx).
+  assert.equal(WALL_FACES.length * WALL_PANEL_BANDS.length, 15);
   assert.equal(ribAngles.length, 8);
   // Face i is centred on angle i·π/4 (0 = the hatch, +z); corners sit half a step round.
   ribAngles.forEach((a, i) => {
@@ -89,7 +98,7 @@ test("the hub has eight wall panels with ribs at the octagon's corners", () => {
 
 test("no solid part blocks the hatch or either hallway opening", () => {
   const { hatch, hallways } = hubOpenings();
-  assert.ok(hatch.radius >= 0.75, "the hatch opening is at least the outside door's size");
+  assert.ok(hatch.radius >= DOOR.radius, "the hatch opening is at least the outside door's size");
   for (const s of hubSolids()) {
     for (const h of hallways) {
       assert.ok(!s.box.intersectsBox(h), `${s.name} intersects a hallway opening`);

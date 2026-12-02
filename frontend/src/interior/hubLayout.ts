@@ -24,6 +24,13 @@ export const HALL_FACES = [2, 6] as const;
 /** Faces with a solid wall. */
 export const WALL_FACES = [1, 3, 4, 5, 7] as const;
 
+/** The raised wall panels the renderer draws on each solid face: [bottom, top] heights. */
+export const WALL_PANEL_BANDS: readonly (readonly [number, number])[] = [
+  [0.4, 0.98],
+  [1.02, 1.94],
+  [1.98, 2.38],
+];
+
 export type HubScreen = {
   face: number;
   kind: "bars" | "wave";
@@ -56,7 +63,10 @@ export const HUB_FEATURES = {
   },
   /** Recessed light strips along the solid walls (heights above the floor). */
   lightStrips: { heights: [0.3, 2.45], thickness: 0.035 },
-  /** Wall screens (moving bars or waveform panels). Face 4 faces the hatch, so it is seen from the dock. */
+  /**
+   * Wall screens (moving bars or waveform panels). Face 4 faces the hatch, so it is seen
+   * from the dock.
+   */
   screens: [
     { face: 4, kind: "bars", along: 0, y: 1.45, width: 0.62, height: 0.93 },
     { face: 4, kind: "wave", along: -0.8, y: 1.4, width: 0.42, height: 0.63 },
@@ -68,7 +78,10 @@ export const HUB_FEATURES = {
   ] as readonly HubScreen[],
   /** Screens stand this far in front of the wall's inner face, and are this deep. */
   screenInset: { gap: 0.02, depth: 0.05 },
-  /** Hallway doorway frames: jamb width, frame depth through the wall, gap left round the opening. */
+  /**
+   * Hallway doorway frames: jamb width, frame depth through the wall, gap left round the
+   * opening.
+   */
   doorFrame: { jamb: 0.18, lintel: 0.3, depth: 0.26, gap: 0.01 },
   /** The hatch: a round opening in the +z bulkhead, a heavy frame and a lit ring round it. */
   hatch: {
@@ -142,7 +155,10 @@ export function doorFramePieces() {
   ] as { name: string; u: [number, number]; y: [number, number]; w: [number, number] }[];
 }
 
-/** Every solid piece small enough to bump into, as station-space boxes (walls are handled apart). */
+/**
+ * Every solid piece small enough to bump into, as station-space boxes (walls are handled
+ * apart).
+ */
 export function hubSolids(): HubSolid[] {
   const F = HUB_FEATURES;
   const out: HubSolid[] = [];

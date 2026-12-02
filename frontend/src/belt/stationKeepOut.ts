@@ -1,5 +1,6 @@
 // Zones no new exterior part may enter, because a camera route or the hatch door uses them.
-// Pure: three.js Box3 and Vector3 only. Station coordinates: hub at the origin, +z is the hatch side.
+// Pure: three.js Box3 and Vector3 only. Station coordinates: hub at the origin,
+// +z is the hatch side.
 import * as THREE from "three";
 
 import { HATCH, HATCH_DOCK, HUB } from "../interior/stationLayout.ts";

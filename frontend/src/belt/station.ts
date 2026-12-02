@@ -24,6 +24,8 @@ export type Station = {
   pickables: THREE.Object3D[];
   /** The hatch's sliding door and its doorway mask. */
   door: HatchDoor;
+  /** The glow ring round the hatch: faded out as the camera nears (see hatchRingFade). */
+  hatchRing: THREE.Mesh;
   update(t: number): void;
 };
 
@@ -93,7 +95,7 @@ function pulseTexture(n: number, vertical: boolean): THREE.DataTexture {
 }
 
 export function createStation(kit: Kit): Station {
-  const { mats, glow, addBlinker } = kit;
+  const { mats, addBlinker } = kit;
   const ex = LOOK.station.exterior;
   const quality = qualityPreset(LOOK.quality.level).particleScale;
   const group = new THREE.Group();
@@ -339,6 +341,17 @@ export function createStation(kit: Kit): Station {
     }
   }
 
+  // The hatch's glow ring: its own transparent material, so it can fade out near the camera.
+  const hatchRing = new THREE.Mesh(
+    new THREE.TorusGeometry(0.62, 0.05, 8, 40),
+    kit.keep(
+      new THREE.MeshBasicMaterial({
+        color: new THREE.Color(0x4169e1).multiplyScalar(2.2),
+        transparent: true,
+      }),
+    ),
+  );
+
   // Pressurised hallways joining the hub to both modules, with a row of lit
   // windows behind, travelling light strips in front, and a glowing ring round the
   // hub's hatch (where you fly in).
@@ -378,9 +391,8 @@ export function createStation(kit: Kit): Station {
         }
       }
     }
-    const hatch = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.05, 8, 40), glow(0x4169e1, 2.2));
-    hatch.position.set(0, 0, 2.97);
-    group.add(exempt(named(hatch, "hatch-glow"), "hatch assembly"));
+    hatchRing.position.set(0, 0, 2.97);
+    group.add(exempt(named(hatchRing, "hatch-glow"), "hatch assembly"));
   }
   const door = createHatchDoor(kit);
   group.add(exempt(door.group, "hatch assembly"));
@@ -518,6 +530,7 @@ export function createStation(kit: Kit): Station {
     moduleAnchors: { planner, finance },
     pickables: [planner, finance],
     door,
+    hatchRing,
     update(t) {
       // The ring holds still at an angle where its pylons stand upright, clear of the
       // hatch's line of approach (a spinning ring could put a pylon in the camera's way).

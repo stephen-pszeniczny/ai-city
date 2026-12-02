@@ -36,7 +36,10 @@ const WHEEL_Z = 2.46;
 const EMBLEM_RADIUS = 0.72;
 const EMBLEM_Z = 2.56;
 
-/** Radians per second the wheel turns at LOOK.station.vault.wheelSpin = 1 (a full turn takes about a minute). */
+/**
+ * Radians per second the wheel turns at LOOK.station.vault.wheelSpin = 1 (a full turn
+ * takes about a minute).
+ */
 const WHEEL_SPEED = 0.1;
 
 const HOLO_Y = 4.3;

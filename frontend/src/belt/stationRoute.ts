@@ -207,7 +207,10 @@ type PlanOptions = {
    * STRAIGHT_UNTIL_Z, the camera looks straight along the hatch's axis.
    */
   throughHatch?: boolean;
-  /** Turn from the start view to the end view evenly over the leg (a short leg that is mostly a turn). */
+  /**
+   * Turn from the start view to the end view evenly over the leg (a short leg that is
+   * mostly a turn).
+   */
   turnEvenly?: boolean;
   /** Slow to this speed (units per second) when passing this point, without stopping. */
   slowAt?: { point: THREE.Vector3; speed: number };
@@ -646,7 +649,10 @@ function aheadOf(start: THREE.Vector3, points: THREE.Vector3[]): THREE.Vector3[]
   return points.slice(closestSegment(start, points) + 1);
 }
 
-/** The route points up to a point partway along them; those past it are dropped (fromPartway reversed). */
+/**
+ * The route points up to a point partway along them; those past it are dropped
+ * (fromPartway reversed).
+ */
 function upTo(end: THREE.Vector3, points: THREE.Vector3[]): THREE.Vector3[] {
   return fromPartway(end, [...points].reverse()).reverse();
 }
