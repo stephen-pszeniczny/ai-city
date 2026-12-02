@@ -20,6 +20,17 @@ export const LOOK = {
     funActions: 0.15,
   },
 
+  /** The small rocks between the asteroids (counts drop on Balanced). */
+  belt: {
+    rocks: 900,
+    /** Different pebble shapes. */
+    shapes: 8,
+    /** Share of rocks that glow and pulse slowly (0 = none). */
+    glowShare: 0.08,
+    /** Scales every rock's size (1 = as designed). */
+    sizeSpread: 1,
+  },
+
   /** Desk gadgets: the toy rocket, mail drone, radar and so on. */
   gadgets: { enabled: true, speed: 1.0 },
   /** How high the hologram floats above the asteroid's deck. */
