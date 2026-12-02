@@ -205,6 +205,15 @@ export const LOOK = {
     nightFill: 0.3,
     /** Extra light on warm rocks' shaded side by day, so Shipyard reads orange, not brown (0 = off). */
     warmDayLift: 0.22,
+    /** Surface features and landing pads (src/belt/surfaceLayout.ts). */
+    features: {
+      /** false = no surface features or pads at all. */
+      enabled: true,
+      /** Brightness of their lights (0 = unlit, 1 = as designed). */
+      lights: 1,
+      /** Speed of what moves on them: spinning dishes, pulses, blinks (0 = still). */
+      motion: 1,
+    },
     /** The holographic haze hanging under each asteroid. */
     haze: {
       /** false = no haze at all. */
