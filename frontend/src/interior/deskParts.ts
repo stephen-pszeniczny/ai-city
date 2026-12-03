@@ -125,6 +125,15 @@ const KEY_COLS = 14;
  * The keyboard: a base, the keys as one instanced mesh (near only) and a thin tint backlight.
  * Centred on its own origin, lying flat (the base's top 0.009 above it).
  */
+/** Frees what a built group owns on the GPU: every geometry, and the instance buffer of each InstancedMesh. */
+export function disposeParts(root: THREE.Object3D) {
+  root.traverse((o) => {
+    const m = o as THREE.Mesh | THREE.InstancedMesh;
+    m.geometry?.dispose();
+    if ((m as THREE.InstancedMesh).isInstancedMesh) (m as THREE.InstancedMesh).dispose();
+  });
+}
+
 export function buildKeyboard(mats: DeskMats, near: boolean): THREE.Group {
   const g = named(new THREE.Group(), "keyboard");
   const base = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.018, 0.25), mats.frame);

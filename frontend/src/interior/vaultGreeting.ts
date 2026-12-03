@@ -85,12 +85,11 @@ export function greetingPoints(): GreetingPoints {
 /** The yaw that faces from `from` toward `to` (horizontal). */
 const yawTo = (from: THREE.Vector3, to: THREE.Vector3) => Math.atan2(to.x - from.x, to.z - from.z);
 
-/** A point in the robot's frame, as seen from its body standing at `at` facing `yaw`. */
-function toBody(p: THREE.Vector3, at: THREE.Vector3, yaw: number) {
-  return p
-    .clone()
-    .sub(at.clone().setY(at.y + ROBOT_HOVER))
-    .applyAxisAngle(new THREE.Vector3(0, 1, 0), -yaw);
+const Y_AXIS = new THREE.Vector3(0, 1, 0);
+
+/** Writes `p` into `out` as seen in the robot's body frame, standing at `at` facing `yaw`. */
+function toBody(out: THREE.Vector3, p: THREE.Vector3, at: THREE.Vector3, yaw: number) {
+  return out.set(p.x - at.x, p.y - (at.y + ROBOT_HOVER), p.z - at.z).applyAxisAngle(Y_AXIS, -yaw);
 }
 
 const glidePath = (pts: GreetingPoints) =>
@@ -107,75 +106,127 @@ const glidePath = (pts: GreetingPoints) =>
   );
 let cachedPath: { pts: GreetingPoints; curve: THREE.CatmullRomCurve3 } | null = null;
 
-/** The greeting at `s` seconds after it starts (negative: still waiting on the seat). */
-export function greetingAt(s: number, pts: GreetingPoints): GreetingFrame {
+// Each frame's hand vectors, kept per frame object so a reused frame allocates nothing.
+const handStore = new WeakMap<GreetingFrame, [THREE.Vector3, THREE.Vector3]>();
+
+/** A frame to pass to `greetingAt` again and again (it is overwritten on each call). */
+export function newGreetingFrame(): GreetingFrame {
+  const frame: GreetingFrame = {
+    wheel: 0,
+    bolts: 0,
+    door: 0,
+    robot: { position: new THREE.Vector3(), yaw: 0, hands: null, onChair: false },
+  };
+  handStore.set(frame, [new THREE.Vector3(), new THREE.Vector3()]);
+  return frame;
+}
+
+const scratch = {
+  from: new THREE.Vector3(),
+  rim: new THREE.Vector3(),
+  grip: [new THREE.Vector3(), new THREE.Vector3()] as const,
+};
+
+/**
+ * The greeting at `s` seconds after it starts (negative: still waiting on the seat). It is
+ * written into `out` and returned (pass one frame each time to allocate nothing, as the room
+ * does every frame); without `out` a fresh frame comes back.
+ */
+export function greetingAt(
+  s: number,
+  pts: GreetingPoints,
+  out: GreetingFrame = newGreetingFrame(),
+): GreetingFrame {
   const FACE_DOOR = yawTo(pts.wheel, pts.wheelCentre);
   const crackU = phase(s, G.toWheel, G.crack);
   const wheel = WHEEL_TURN * crackU * crackU; // stiff at first, then turning freer
   const bolts = clamp01((crackU - 0.6) / 0.4);
   const door = smooth(phase(s, G.crack, G.swing));
-  const frame = (
-    position: THREE.Vector3,
-    yaw: number,
-    hands: GreetingFrame["robot"]["hands"] = null,
-    onChair = false,
-  ): GreetingFrame => ({ wheel, bolts, door, robot: { position, yaw, hands, onChair } });
+  const hands = handStore.get(out)!;
+  const position = out.robot.position;
+  out.wheel = wheel;
+  out.bolts = bolts;
+  out.door = door;
+  out.robot.hands = null;
+  out.robot.onChair = false;
+  const done = (yaw: number, holding: boolean, onChair = false) => {
+    out.robot.yaw = yaw;
+    out.robot.hands = holding ? hands : null;
+    out.robot.onChair = onChair;
+    return out;
+  };
 
   // Waiting beside the wall, the hands rest in the lap (hanging arms would poke into the wall);
-  // they open to the hovering pose through the second half of the rise.
-  const lap = (open: number): GreetingFrame["robot"]["hands"] => [
-    LAP_HANDS[0].clone().lerp(HOVER_HANDS[0], open),
-    LAP_HANDS[1].clone().lerp(HOVER_HANDS[1], open),
-  ];
-  if (s < 0) return frame(pts.seat.clone(), FACE_HALL, lap(0));
+  // they open to the hovering pose through the second half of the rise, and stay that way until
+  // they take the wheel (so the hand the brain's action takes over from is never a jump away).
+  const lap = (open: number) => {
+    hands[0].lerpVectors(LAP_HANDS[0], HOVER_HANDS[0], open);
+    hands[1].lerpVectors(LAP_HANDS[1], HOVER_HANDS[1], open);
+  };
+  if (s < 0) {
+    position.copy(pts.seat);
+    lap(0);
+    return done(FACE_HALL, true);
+  }
   if (s < G.rise) {
     // Rise off the seat and turn from the hallway toward the desk side.
     const u = smooth(s / G.rise);
-    return frame(
-      pts.seat.clone().setY(THREE.MathUtils.lerp(pts.seat.y, 0, u)),
-      FACE_HALL * (1 - u),
-      lap(smooth(phase(s, G.rise * 0.5, G.rise))),
-    );
+    position.copy(pts.seat).setY(THREE.MathUtils.lerp(pts.seat.y, 0, u));
+    lap(smooth(phase(s, G.rise * 0.5, G.rise)));
+    return done(FACE_HALL * (1 - u), true);
   }
   if (s < G.toWheel) {
     const u = smooth(phase(s, G.rise, G.toWheel));
-    const from = pts.seat.clone().setY(0);
-    return frame(from.lerp(pts.wheel, u), FACE_DOOR * u);
+    position.copy(pts.seat).setY(0).lerp(pts.wheel, u);
+    lap(1);
+    return done(FACE_DOOR * u, true);
   }
   if (s < G.swing) {
     // At the wheel: grip the rim and turn it, then stand back a touch as the door swings.
     const back = smooth(phase(s, G.crack, G.swing)) * 0.12;
-    const position = pts.wheel.clone().add(new THREE.Vector3(-back, 0, 0));
-    if (s >= G.crack) return frame(position, FACE_DOOR);
+    position.copy(pts.wheel);
+    position.x -= back;
+    if (s >= G.crack) return done(FACE_DOOR, false);
     // Hands on opposite sides of the rim, turning with it. The wheel faces -x, so the
     // rim runs round in y and z; "a" is measured from +z toward +y.
-    const at = (a: number) =>
+    const at = (a: number, into: THREE.Vector3) =>
       toBody(
-        pts.wheelCentre
-          .clone()
-          .add(new THREE.Vector3(0, Math.sin(a) * WHEEL_RIM, Math.cos(a) * WHEEL_RIM)),
+        into,
+        scratch.rim.set(
+          pts.wheelCentre.x,
+          pts.wheelCentre.y + Math.sin(a) * WHEEL_RIM,
+          pts.wheelCentre.z + Math.cos(a) * WHEEL_RIM,
+        ),
         position,
         FACE_DOOR,
       );
-    return frame(position, FACE_DOOR, [at(Math.PI + wheel), at(wheel)]);
+    // The hands come up from the hovering pose to the rim as it starts to turn.
+    const grab = smooth(phase(s, G.toWheel, G.toWheel + 0.9));
+    hands[0].lerpVectors(HOVER_HANDS[0], at(Math.PI + wheel, scratch.grip[0]), grab);
+    hands[1].lerpVectors(HOVER_HANDS[1], at(wheel, scratch.grip[1]), grab);
+    return done(FACE_DOOR, true);
   }
   if (s < G.glide) {
     if (cachedPath?.pts !== pts) cachedPath = { pts, curve: glidePath(pts) };
     const u = smooth(phase(s, G.swing, G.glide));
-    const start = pts.wheel.clone().add(new THREE.Vector3(-0.12, 0, 0));
-    const position = cachedPath.curve.getPointAt(u);
-    if (u < 0.05) position.lerp(start, 1 - u / 0.05); // ease off the stand-back spot
-    return frame(position, FACE_DOOR * (1 - u));
+    cachedPath.curve.getPointAt(u, position);
+    if (u < 0.05) {
+      // ease off the stand-back spot
+      const start = scratch.from.copy(pts.wheel);
+      start.x -= 0.12;
+      position.lerp(start, 1 - u / 0.05);
+    }
+    return done(FACE_DOOR * (1 - u), false);
   }
   if (s < G.seated) {
     // Hop: up and over into the chair.
     const u = phase(s, G.glide, G.seated);
-    const from = new THREE.Vector3(pts.chair.x, 0.05, pts.chair.z - 0.3);
-    const position = from.lerp(pts.chair, smooth(u));
+    position.set(pts.chair.x, 0.05, pts.chair.z - 0.3).lerp(pts.chair, smooth(u));
     position.y += 4 * HOP * u * (1 - u);
-    return frame(position, 0);
+    return done(0, false);
   }
-  return frame(pts.chair.clone(), 0, null, true);
+  position.copy(pts.chair);
+  return done(0, false, true);
 }
 
 /**

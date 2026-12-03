@@ -4,7 +4,7 @@ import { useEffect, useMemo } from "react";
 import * as THREE from "three";
 
 import type { Detail } from "../belt/lod";
-import { buildKeyboard, type DeskMats } from "./deskParts";
+import { buildKeyboard, disposeParts, type DeskMats } from "./deskParts";
 
 export function Keyboard({
   mats,
@@ -17,12 +17,6 @@ export function Keyboard({
   position: THREE.Vector3;
 }) {
   const keyboard = useMemo(() => buildKeyboard(mats, detail === "near"), [mats, detail]);
-  useEffect(
-    () => () =>
-      keyboard.traverse((o) => {
-        (o as THREE.Mesh).geometry?.dispose();
-      }),
-    [keyboard],
-  );
+  useEffect(() => () => disposeParts(keyboard), [keyboard]);
   return <primitive object={keyboard} position={position} />;
 }

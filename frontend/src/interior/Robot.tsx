@@ -24,6 +24,7 @@ import { BODY_BOB, BODY_HOP, chairBackTilt } from "./chairLean";
 import {
   ARM,
   armPose,
+  type ArmOut,
   BODY_AXIS,
   BODY_PIVOT_Y,
   HOVER_HANDS,
@@ -82,19 +83,17 @@ const window01 = (p: number, a: number, b: number, w = 0.18) =>
 /** Cheap two-bone arm: elbow bends outward and down so the arm keeps its length. */
 function placeArm(
   shoulder: THREE.Vector3,
-  hand: THREE.Vector3,
   side: number,
   upper: THREE.Object3D,
   lower: THREE.Object3D,
   handObj: THREE.Object3D,
-  tmp: { elbow: THREE.Vector3; dir: THREE.Vector3; bend: THREE.Vector3 },
+  pose: ArmOut,
 ) {
-  const { elbow, hand: reached } = armPose(shoulder, hand, side);
-  hand.copy(reached);
-  tmp.elbow.copy(elbow);
-  orient(upper, shoulder, elbow);
-  orient(lower, elbow, hand);
-  handObj.position.copy(hand);
+  // The target is the hand vector itself: it comes back clamped to the arm's reach.
+  armPose(shoulder, pose.hand, side, pose);
+  orient(upper, shoulder, pose.elbow);
+  orient(lower, pose.elbow, pose.hand);
+  handObj.position.copy(pose.hand);
 }
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -134,23 +133,22 @@ export function Robot({
     { upper: null, lower: null, hand: null },
   ]);
   const glass = useRef<THREE.Group>(null);
-  const tmp = useMemo(
-    () => ({
-      elbow: new THREE.Vector3(),
-      dir: new THREE.Vector3(),
-      bend: new THREE.Vector3(),
-      hands: [new THREE.Vector3(), new THREE.Vector3()] as [THREE.Vector3, THREE.Vector3],
+  const tmp = useMemo(() => {
+    const hands = [new THREE.Vector3(), new THREE.Vector3()] as [THREE.Vector3, THREE.Vector3];
+    return {
+      hands,
       shoulders: [SHOULDER.clone().setX(-SHOULDER.x), SHOULDER.clone()] as [
         THREE.Vector3,
         THREE.Vector3,
       ],
+      /** Each arm's armPose output (its hand is the arm's `hands` vector), so no frame allocates. */
+      poses: hands.map((hand) => ({ elbow: new THREE.Vector3(), hand })) as [ArmOut, ArmOut],
       glassAt: new THREE.Vector3(),
       mouth: new THREE.Vector3(0.12, HEAD_Y - 0.02, 0.3),
       cheerHand: new THREE.Vector3(),
       camera: new THREE.Vector3(),
-    }),
-    [],
-  );
+    };
+  }, []);
 
   const mats = useMemo(() => {
     const t = new THREE.Color(tint);
@@ -379,15 +377,7 @@ export function Robot({
     ([0, 1] as const).forEach((i) => {
       const arm = arms.current[i];
       if (!arm.upper || !arm.lower || !arm.hand) return;
-      placeArm(
-        tmp.shoulders[i],
-        tmp.hands[i],
-        i === 0 ? -1 : 1,
-        arm.upper,
-        arm.lower,
-        arm.hand,
-        tmp,
-      );
+      placeArm(tmp.shoulders[i], i === 0 ? -1 : 1, arm.upper, arm.lower, arm.hand, tmp.poses[i]);
     });
     // The glass rides in the right hand while sipping, otherwise stands on the desk.
     if (glass.current) {

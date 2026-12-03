@@ -16,12 +16,16 @@ import {
   disposeConsoleMaterials,
   LED_COLOUR,
 } from "./consoleParts";
-import { stampBuilding } from "./deskParts";
+import { disposeParts, stampBuilding } from "./deskParts";
 import { useWorkScreen } from "./Monitor";
 import type { RobotBrain, RobotAction } from "./robotBrain";
 
 const WORKING: RobotAction[] = ["type", "switchTab"];
 const REACTING: RobotAction[] = ["wave", "cheer", "spin"];
+
+/** An LED's colour: lit (bright) or dim. */
+const setLed = (m: THREE.MeshBasicMaterial, hex: number, on: boolean) =>
+  m.color.set(hex).multiplyScalar(on ? 1.5 : 0.18);
 
 export function ConsoleDesk({
   id,
@@ -50,13 +54,7 @@ export function ConsoleDesk({
     stampBuilding(g, id);
     return g;
   }, [mats, screenMat, view, id]);
-  useEffect(
-    () => () =>
-      desk.traverse((o) => {
-        (o as THREE.Mesh).geometry?.dispose();
-      }),
-    [desk],
-  );
+  useEffect(() => () => disposeParts(desk), [desk]);
   useLayoutEffect(() => {
     const screen = desk.getObjectByName("consoleHood");
     if (screen) screen.visible = !atScreen;
@@ -66,12 +64,10 @@ export function ConsoleDesk({
   useFrame(() => {
     if (!shouldAnimate({ hold, inView: true, keepMoving: false })) return;
     const a = brain.last.action;
-    const set = (m: THREE.MeshBasicMaterial, hex: number, on: boolean) =>
-      m.color.set(hex).multiplyScalar(on ? 1.5 : 0.18);
-    set(mats.led.work, LED_COLOUR.work, WORKING.includes(a));
-    set(mats.led.read, LED_COLOUR.read, a === "read");
-    set(mats.led.idle, LED_COLOUR.idle, !WORKING.includes(a) && a !== "read");
-    set(mats.led.call, LED_COLOUR.call, REACTING.includes(a));
+    setLed(mats.led.work, LED_COLOUR.work, WORKING.includes(a));
+    setLed(mats.led.read, LED_COLOUR.read, a === "read");
+    setLed(mats.led.idle, LED_COLOUR.idle, !WORKING.includes(a) && a !== "read");
+    setLed(mats.led.call, LED_COLOUR.call, REACTING.includes(a));
   });
   return <primitive object={desk} />;
 }

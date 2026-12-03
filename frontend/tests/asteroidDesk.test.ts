@@ -11,6 +11,8 @@ import { LOOK } from "../src/belt/look.ts";
 import { qualityPreset } from "../src/belt/quality.ts";
 import {
   buildCurvedDesk,
+  buildKeyboard,
+  disposeParts,
   buildPad,
   buildSideMonitor,
   deskMaterials,
@@ -392,4 +394,27 @@ test("at every tier what stands on the desk top keeps clear of the monitors, pro
         assert.ok(onDesk3.length > 0, "the desk rocket is on the desk");
     }
   }
+});
+
+test("disposing a rebuilt keyboard frees the keys' instance buffer as well as its geometry", () => {
+  const mats = deskMaterials("#64d2ff", "high");
+  for (const near of [true, false]) {
+    const keyboard = buildKeyboard(mats, near);
+    let instanced = 0;
+    let freed = 0;
+    let geometries = 0;
+    keyboard.traverse((o) => {
+      const mesh = o as THREE.Mesh | THREE.InstancedMesh;
+      if ((mesh as THREE.InstancedMesh).isInstancedMesh) {
+        instanced++;
+        mesh.addEventListener("dispose", () => freed++);
+      }
+      mesh.geometry?.addEventListener("dispose", () => geometries++);
+    });
+    disposeParts(keyboard);
+    assert.equal(instanced, near ? 1 : 0);
+    assert.equal(freed, instanced, "every InstancedMesh is disposed");
+    assert.ok(geometries >= 2);
+  }
+  disposeDeskMaterials(mats);
 });

@@ -1,13 +1,15 @@
 // Moving wall panels for the station: flush, framed status displays (labelled level bars and
-// dials, a slow telemetry trace and a grid of subsystem lamps) under faint scan lines. Two shared
-// textures are redrawn about twelve times a second (slowly, scaled by LOOK.station.wallPanelMotion)
-// and used by every panel, so many panels cost the same as two. The canvases are half size on
-// Balanced.
+// dials, a slow telemetry trace and a grid of subsystem lamps, a route map, lock states and so on)
+// under faint scan lines. One shared texture per kind, made when the first panel of that kind
+// mounts, is redrawn about twelve times a second (slowly, scaled by LOOK.station.wallPanelMotion)
+// and used by every panel of that kind, so a kind costs one canvas however many panels show it. The
+// redraw stops while the interior is hidden (the camera is outside the station). The canvases are
+// half size on Balanced.
 import { useFrame, type ThreeElements } from "@react-three/fiber";
 import { createContext, useContext, useEffect, useMemo, useRef, type ReactNode } from "react";
 import * as THREE from "three";
 
-import { shouldAnimate } from "../belt/hold";
+import { shouldAnimate, visibleUp } from "../belt/hold";
 import { useHold } from "../belt/HoldContext";
 
 import { LOOK, motionScale } from "../belt/look";
@@ -400,7 +402,7 @@ const DRAWERS: Record<PanelKind, Drawer> = {
   access: drawAccess,
 };
 
-/** Provides the two shared, moving panel textures to every <WallPanel> inside. */
+/** Provides the shared, moving panel textures (one per kind) to every <WallPanel> inside. */
 export function PanelTexturesProvider({ children }: { children: ReactNode }) {
   const reducedMotion = useMemo(() => matchMedia("(prefers-reduced-motion: reduce)").matches, []);
   // One texture per kind, made when the first panel of that kind mounts and drawn only then.
@@ -414,8 +416,10 @@ export function PanelTexturesProvider({ children }: { children: ReactNode }) {
   );
   const next = useRef(0);
   const hold = useHold();
+  const root = useRef<THREE.Group>(null);
   useFrame((state) => {
-    if (!shouldAnimate({ hold, inView: true, keepMoving: false })) return;
+    // The interior is always mounted: a hidden parent (camera outside the station) stops the redraw.
+    if (!shouldAnimate({ hold, inView: visibleUp(root.current), keepMoving: false })) return;
     const now = state.clock.elapsedTime;
     if (now < next.current) return;
     next.current = now + 0.08;
@@ -440,10 +444,14 @@ export function PanelTexturesProvider({ children }: { children: ReactNode }) {
     }),
     [parts],
   );
-  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+  return (
+    <Ctx.Provider value={value}>
+      <group ref={root}>{children}</group>
+    </Ctx.Provider>
+  );
 }
 
-/** One flush display showing the bars or wave texture: a slim dark bezel, a thin light edge. Faces +z. */
+/** One flush display showing one of the shared panel textures: a slim dark bezel, a thin light edge. Faces +z. */
 export function WallPanel({
   kind,
   width = 0.6,

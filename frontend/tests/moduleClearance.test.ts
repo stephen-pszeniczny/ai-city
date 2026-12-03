@@ -18,6 +18,7 @@ import {
   ROBOT_HOVER,
   ROOM_OFFSET,
   insideStation,
+  onConsoleDesk,
   ROOM_SIZE,
   roomSpanX,
   roomView,
@@ -415,8 +416,9 @@ for (const id of MODULES) {
         for (const eye of path) camera = Math.min(camera, box.distanceToPoint(eye));
         for (let k = 0; k < p.count; k++) {
           v.fromBufferAttribute(p, k).applyMatrix4(mesh.matrixWorld).sub(origin);
-          // The console, and the space the robot and its chair turn in.
-          const atConsole = Math.abs(v.x) < 0.98 && v.y < 1.5 && v.z > 0.25 && v.z < 1.2;
+          // The console desk (its sector, from roomClear's own test), and the space the robot and
+          // its chair turn in.
+          const atConsole = v.y < 1.5 && onConsoleDesk(v);
           const atChair = Math.hypot(v.x, v.z) < 0.7 && v.y < 1.6;
           if (atConsole || atChair) desk++;
         }

@@ -17,7 +17,7 @@ import { ConsoleDesk } from "./ConsoleDesk";
 import { Gadget } from "./Gadget";
 import { SCREEN } from "./deskSize";
 import { Robot, useRegisteredBrain, type RobotAway } from "./Robot";
-import { greetingAt, greetingClock, greetingPoints } from "./vaultGreeting";
+import { greetingAt, greetingClock, greetingPoints, newGreetingFrame } from "./vaultGreeting";
 import { ROOM_BACK_BOXES, ROOM_OFFSET, roomMidX, roomView, ROOM_SIZE } from "./stationLayout";
 import { RoomWalls } from "./RoomWalls";
 import { openOnClick, robotOnClick } from "./stationClicks";
@@ -41,7 +41,7 @@ export function ControlStation({
   title: string;
   tint: string;
   built: boolean;
-  /** Zoomed into the screen: the desktop overlay takes the monitor's place, so it and the robot hide. */
+  /** Zoomed into the screen: the desktop overlay takes the screen's place, so the screen and the robot hide. */
   atScreen: boolean;
   onOpenScreen: () => void;
   /** This room's upgrades (the wall screens, map table, gold shelf and so on). */
@@ -103,9 +103,10 @@ export function ControlStation({
     [],
   );
   const greetPts = useMemo(() => greetingPoints(), []);
+  const greetFrame = useMemo(newGreetingFrame, []);
   useFrame(() => {
     if (!vault) return;
-    const f = greetingAt(greetingClock(performance.now()), greetPts);
+    const f = greetingAt(greetingClock(performance.now()), greetPts, greetFrame);
     away.active = !f.robot.onChair;
     away.position.copy(f.robot.position);
     away.yaw = f.robot.yaw;

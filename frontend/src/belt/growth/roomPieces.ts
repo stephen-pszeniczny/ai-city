@@ -55,8 +55,8 @@ const smoothGold = (kit: Kit) =>
  * Many little animated parts in one draw call: one instance each, all the same shape, set each
  * frame by `place`. (`mesh` is the one mesh to add to a group.)
  */
-function swarm(shape: THREE.BufferGeometry, material: THREE.Material, count: number) {
-  const mesh = new THREE.InstancedMesh(shape, material, Math.max(1, count));
+function swarm(kit: Kit, shape: THREE.BufferGeometry, material: THREE.Material, count: number) {
+  const mesh = kit.keep(new THREE.InstancedMesh(shape, material, Math.max(1, count)));
   mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   mesh.frustumCulled = false;
   const m = new THREE.Matrix4();
@@ -119,16 +119,16 @@ export function wallScreens(tint: string, kit: Kit): Piece {
   };
   // The first bay is behind the camera's view, so the screens go in the two it sees.
   FAR_BAYS.zs.slice(1).forEach((z, i) => {
-    screen(z, 0.52, 1.0, 0.42, i);
-    screen(z, 2.295, 1.0, 0.1, i + 1, true);
+    screen(z, 0.52, FAR_BAYS.panelWidth, 0.42, i);
+    screen(z, 2.285, FAR_BAYS.panelWidth, 0.08, i + 1, true);
   });
   b.into(group);
   const swarms = colours.map((m, k) => {
-    const bank = swarm(barGeo, m, counts[k]!);
+    const bank = swarm(kit, barGeo, m, counts[k]!);
     group.add(bank.mesh);
     return bank;
   });
-  const lamps = swarm(kit.keep(new THREE.SphereGeometry(0.018, 8, 6)), c.lamp, dots.length);
+  const lamps = swarm(kit, kit.keep(new THREE.SphereGeometry(0.018, 8, 6)), c.lamp, dots.length);
   group.add(lamps.mesh);
   const size = new THREE.Vector3();
   const lampSize = new THREE.Vector3();
@@ -242,7 +242,12 @@ export function depositBoxes(tint: string, kit: Kit): Piece {
     for (const y of [0.29, 0.6]) for (const k of [-1, 0, 1]) box(y, z + k * 0.37);
   }
   b.into(group);
-  const lamps = swarm(kit.keep(new THREE.BoxGeometry(0.012, 0.03, 0.05)), c.lamp, blinks.length);
+  const lamps = swarm(
+    kit,
+    kit.keep(new THREE.BoxGeometry(0.012, 0.03, 0.05)),
+    c.lamp,
+    blinks.length,
+  );
   group.add(lamps.mesh);
   const size = new THREE.Vector3();
   const update = (t: number) =>

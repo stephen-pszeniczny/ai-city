@@ -21,6 +21,7 @@ import {
   VAULT_GREETING as G,
 } from "../src/interior/stationLayout.ts";
 
+type GreetingHands = [THREE.Vector3, THREE.Vector3] | null;
 const pts = greetingPoints();
 const near = (a: { distanceTo(b: unknown): number }, b: unknown, eps = 1e-6) =>
   a.distanceTo(b) < eps;
@@ -202,5 +203,43 @@ test("while it waits and rises, its arms keep 0.3 from the camera's hallway path
       const d = Math.min(...path.map((p) => Math.hypot(p.x - a.x, p.z - a.z)));
       assert.ok(d >= 0.3, `s ${s.toFixed(2)}: ${d.toFixed(2)}`);
     }
+  }
+});
+
+test("the hands are continuous through the rise and the walk to the wheel", () => {
+  // Hand targets are in the robot's own frame, so a jump here is a jump of the hand on screen.
+  const MAX_STEP = 0.03; // metres per 1/60 s
+  let prev: GreetingHands = null;
+  for (const s of frames(-0.5, G.crack - 0.01)) {
+    const hands = greetingAt(s, pts).robot.hands;
+    assert.ok(hands, `hands are held at ${s.toFixed(2)}s`);
+    // (Later the hands turn with the wheel, which is fast by design: only the hand-overs count.)
+    if (prev && s < G.toWheel + 1) {
+      for (const i of [0, 1])
+        assert.ok(
+          hands[i]!.distanceTo(prev[i]!) < MAX_STEP,
+          `hand ${i} jumps ${hands[i]!.distanceTo(prev[i]!).toFixed(3)} at ${s.toFixed(2)}s`,
+        );
+    }
+    prev = [hands[0]!.clone(), hands[1]!.clone()];
+  }
+});
+
+test("greetingAt with a scratch frame reuses it and agrees with the allocating form", () => {
+  const out = greetingAt(0, pts);
+  const { position } = out.robot;
+  for (const s of [-1, 0.4, 1, 2.5, 4, 6, 7.3, 9]) {
+    const r = greetingAt(s, pts, out);
+    assert.equal(r, out);
+    assert.equal(r.robot.position, position);
+    const fresh = greetingAt(s, pts);
+    assert.ok(r.robot.position.distanceTo(fresh.robot.position) < 1e-9, `position ${s}`);
+    assert.equal(r.robot.yaw, fresh.robot.yaw);
+    assert.equal(r.robot.onChair, fresh.robot.onChair);
+    assert.equal(r.wheel, fresh.wheel);
+    assert.equal(!!r.robot.hands, !!fresh.robot.hands);
+    if (r.robot.hands && fresh.robot.hands)
+      for (const i of [0, 1])
+        assert.ok(r.robot.hands[i]!.distanceTo(fresh.robot.hands[i]!) < 1e-9, `hand ${i} ${s}`);
   }
 });

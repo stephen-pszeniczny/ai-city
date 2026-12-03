@@ -34,8 +34,8 @@ export function RoomWalls({ id, tint }: { id: "planner" | "finance"; tint: strin
         <WallPanel
           key={z}
           kind={panels.far[i] ?? "bars"}
-          width={1.0}
-          height={1.35}
+          width={FAR_BAYS.panelWidth}
+          height={FAR_BAYS.panelTop - FAR_BAYS.panelBottom}
           position={[farFace + side * 0.03, (FAR_BAYS.panelBottom + FAR_BAYS.panelTop) / 2, z]}
           rotation={[0, (side * Math.PI) / 2, 0]}
         />

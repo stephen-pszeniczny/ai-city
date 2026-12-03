@@ -6,3 +6,9 @@ export function shouldAnimate(o: { hold: boolean; inView: boolean; keepMoving: b
   if (o.keepMoving) return true;
   return !o.hold && o.inView;
 }
+
+/** Is `o` visible, and so is every group above it? (A hidden parent hides what it holds.) */
+export function visibleUp(o: { visible: boolean; parent: unknown } | null): boolean {
+  for (let n = o; n; n = n.parent as typeof o) if (!n.visible) return false;
+  return !!o;
+}

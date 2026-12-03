@@ -176,6 +176,15 @@ test("far-wall pieces sit in the wall's bays or its end strip: between the ribs,
         `${name} part y ${part.min.y.toFixed(2)}..${part.max.y.toFixed(2)} off the display`,
       );
     }
+    // and none of it touches the wall's light strip (0.03 tall, 0.42 below the ceiling)
+    for (const part of parts(id, group)) {
+      const stripLo = ROOM_SIZE.height - 0.42 - 0.015;
+      const stripHi = ROOM_SIZE.height - 0.42 + 0.015;
+      assert.ok(
+        part.max.y < stripLo - 0.005 || part.min.y > stripHi + 0.005,
+        `${name} part y ${part.min.y.toFixed(3)}..${part.max.y.toFixed(3)} touches the light strip`,
+      );
+    }
     // nothing stands out from the wall more than 0.6
     const nearest = side > 0 ? box.min.x : box.max.x;
     assert.ok(Math.abs(nearest - wallX) < 0.6, `${name} near the wall`);
@@ -223,7 +232,7 @@ test("no level-up piece stands near the console desk, in the walkway or across t
   }
 });
 
-test("the room at tier 10 stays inside the draw-call budget (tier 0 plus 40)", () => {
+test("the room at tier 10 stays inside the draw-call budget (at most 40 more than tier 0)", () => {
   const numbers: Record<string, string> = {};
   for (const id of ROOMS) {
     const walls = buildRoomWalls(id, roomMaterials(id, "#64d2ff", "high"), "high");
@@ -236,7 +245,7 @@ test("the room at tier 10 stays inside the draw-call budget (tier 0 plus 40)", (
     const full = roomAt(id, 10);
     const added = meshes(full.interior.pieces) + meshes(full.interior.door);
     numbers[id] = `tier0 ${tier0}, tier10 adds ${added}`;
-    assert.ok(tier0 + added <= tier0 + 40, `${id} adds ${added} draw calls`);
+    assert.ok(added <= 40, `${id} adds ${added} draw calls on top of ${tier0}`);
   }
   console.log(JSON.stringify(numbers));
 });

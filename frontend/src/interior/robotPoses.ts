@@ -49,21 +49,32 @@ export function reachedHand(shoulder: THREE.Vector3, target: THREE.Vector3): THR
   return shoulder.clone().add(dir.setLength(reach));
 }
 
+const armDir = new THREE.Vector3();
+const armBend = new THREE.Vector3();
+/** Where `armPose` writes when the caller passes its own vectors (so a frame allocates nothing). */
+export type ArmOut = { elbow: THREE.Vector3; hand: THREE.Vector3 };
+
 /**
  * A two-bone arm's elbow and clamped hand for a hand target: the elbow bends outward (`side` -1
  * left, 1 right) and down, keeping the arm's length. The robot draws its arms with this, and tests
- * use it to see where the elbows go.
+ * use it to see where the elbows go. With `out` it writes into those vectors (the target may be
+ * `out.hand`) and returns `out`; without, it returns fresh ones.
  */
-export function armPose(shoulder: THREE.Vector3, target: THREE.Vector3, side: number) {
-  const dir = target.clone().sub(shoulder);
+export function armPose(
+  shoulder: THREE.Vector3,
+  target: THREE.Vector3,
+  side: number,
+  out: ArmOut = { elbow: new THREE.Vector3(), hand: new THREE.Vector3() },
+): ArmOut {
+  const dir = armDir.subVectors(target, shoulder);
   const reach = Math.min(dir.length(), ARM.upper + ARM.lower - 0.001);
   dir.setLength(reach);
-  const hand = shoulder.clone().add(dir);
+  out.hand.copy(shoulder).add(dir);
   const sag = Math.sqrt(Math.max(0, ARM.upper * ARM.upper - (reach / 2) * (reach / 2)));
-  const bend = new THREE.Vector3(side * 0.6, -0.8, 0).normalize();
+  const bend = armBend.set(side * 0.6, -0.8, 0).normalize();
   bend.addScaledVector(dir, -bend.dot(dir) / dir.lengthSq()).normalize();
-  const elbow = shoulder.clone().addScaledVector(dir, 0.5).addScaledVector(bend, sag);
-  return { elbow, hand };
+  out.elbow.copy(shoulder).addScaledVector(dir, 0.5).addScaledVector(bend, sag);
+  return out;
 }
 
 /** Hands while hovering with the arms hanging at its sides (left, right), robot-local. */

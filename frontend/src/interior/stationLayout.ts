@@ -124,9 +124,18 @@ export const FAR_BAYS = {
   half: 0.58,
   panelBottom: 0.825,
   panelTop: 2.175,
+  /** A display's width: the clear width between ribs (2 x half) less 0.08 of wall each side. */
+  panelWidth: 1.0,
   /** The plain strip of wall between the last rib and the window wall: no display, 0.5 wide. */
   end: { z: 1.885, half: 0.25 },
 } as const;
+
+/** The far wall's four ribs (room z): one between each pair of bays and one at each end. */
+export const FAR_RIBS: readonly number[] = (() => {
+  const [a, b, c] = FAR_BAYS.zs;
+  const mid = (x: number, y: number) => (x + y) / 2;
+  return [a - (b - a) / 2, mid(a, b), mid(b, c), c + (c - b) / 2];
+})();
 
 /**
  * The rounded control desk: a sector of a ring round the chair (the robot, at x = 0),
@@ -162,12 +171,17 @@ export function roomClear(m: Module, p: { x: number; z: number }): boolean {
   const edge = 0.1;
   if (p.x < lo + edge || p.x > hi - edge) return false;
   if (p.z < ROOM_SIZE.back + edge || p.z > ROOM_SIZE.front - edge) return false;
+  return !onConsoleDesk(p);
+}
+
+/** Is a floor point (room coordinates) under the console desk's sector, with 0.02 to spare? */
+export function onConsoleDesk(p: { x: number; z: number }): boolean {
   const dz = p.z - CONSOLE_DESK.z;
   const r = Math.hypot(p.x, dz);
   const inRing =
     r > CONSOLE_DESK.innerR - 0.02 && r < CONSOLE_DESK.innerR + CONSOLE_DESK.depth + 0.02;
   const inSweep = Math.abs(Math.atan2(p.x, dz)) <= (CONSOLE_DESK.sweepDeg / 2) * (Math.PI / 180);
-  return !(inRing && inSweep);
+  return inRing && inSweep;
 }
 
 /** Doorway in each room's hallway-side wall (room coordinates: half width in z, top above the floor). */

@@ -9,6 +9,7 @@ import { LOOK } from "../belt/look.ts";
 import { qualityPreset, type QualityLevel } from "../belt/quality.ts";
 import {
   doorSide,
+  FAR_RIBS,
   ROOM_DOOR as DOOR,
   ROOM_SIZE,
   roomMidX,
@@ -377,11 +378,12 @@ export function buildRoomWalls(id: Module, mats: RoomMats, level: QualityLevel):
   const farX = -side * ROOM_SIZE.far;
   box(g, "wall", mats.wall, [WALL_T, H, depth], [farX, H / 2, midZ]);
   const inFar = farX + side * (WALL_T / 2);
-  for (const z of [-1.95, -0.65, 0.65, 1.95]) {
-    box(g, "wallRib", mats.rib, [0.05, H - 0.1, 0.14], [inFar + side * 0.025, H / 2, midZ + z]);
+  for (const z of FAR_RIBS) {
+    box(g, "wallRib", mats.rib, [0.05, H - 0.1, 0.14], [inFar + side * 0.025, H / 2, z]);
   }
-  for (const z of [-2.35, 2.35]) {
-    box(g, "wallSeam", mats.seam, [0.008, H - 0.3, 0.012], [inFar + side * 0.004, H / 2, midZ + z]);
+  // A seam 0.4 beyond each end rib.
+  for (const z of [FAR_RIBS[0]! - 0.4, FAR_RIBS[FAR_RIBS.length - 1]! + 0.4]) {
+    box(g, "wallSeam", mats.seam, [0.008, H - 0.3, 0.012], [inFar + side * 0.004, H / 2, z]);
   }
   box(
     g,
