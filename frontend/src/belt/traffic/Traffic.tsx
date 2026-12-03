@@ -191,8 +191,9 @@ export function Traffic({
   );
 
   // Warm-up, in the mount effect while the app is still loading: the first real path draw
-  // costs about 600 ms (it builds the pads' and rocks' models), so one tick runs here and the
-  // first path is ready before any rocket is wanted. The rockets' and trails' shaders are
+  // costs about 600 ms (it builds the pads' and rocks' models), so one tick runs here: it makes
+  // the first path try (a path is drawn one try a tick), which builds those models while the
+  // app is still loading, so no frame has to. The rockets' and trails' shaders are
   // compiled here too (with the scene's lights: compile is given the scene as its third
   // argument), so nothing stalls at the first launch.
   useEffect(() => {

@@ -293,7 +293,7 @@ export function createSchedule(opts: ScheduleOpts): Schedule {
       const patient = forced && t - emptySince < T.emptyLaunchSec;
       if (!crosses(p, inView) && (patient || !forced)) {
         ambient.path = null;
-        ambientAt = Math.min(ambientAt, t + 2);
+        ambientAt = t + 2;
         return;
       }
       const style = AMBIENT_STYLES[Math.floor(rng() * AMBIENT_STYLES.length)]!;
