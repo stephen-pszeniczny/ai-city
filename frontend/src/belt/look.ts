@@ -326,8 +326,29 @@ export const LOOK = {
     staleSec: 15,
     /** Data routes that can wait for a free slot. */
     dataQueueMax: 32,
-    /** How long a rocket hovers at its asteroid before it leaves. */
+    /** How long a rocket's hover label stays up after the pointer is on it. */
     hoverSeconds: 2.5,
+    /** Hover checks run every this many frames. */
+    hoverEveryFrames: 3,
+    /** Hover hit sphere: this share of the rocket's length, and at least this share of its distance from the camera (so a far rocket can still be found). */
+    hoverRadiusLengths: 0.6,
+    hoverScreenShare: 0.03,
+    /** How far above the rocket the hover label sits (pixels). */
+    hoverLabelLift: 22,
+    /** How strongly a flight eases in and out (0 = steady speed, 1 = starts and ends at rest). */
+    easeEnds: 0.7,
+    /** Seconds a rocket takes to lift off a pad (and to settle onto one): it follows the moving pad and stands on it. */
+    padLiftSec: 2.5,
+    /** Seconds before touchdown a landing rocket turns tail-first, and seconds it stays on its pad before it hides. */
+    flipSec: 2.4,
+    settleSec: 1.2,
+    /** Seconds a rocket takes to grow in at a far end or shrink away there (there is no pad). */
+    fadeSec: 1.2,
+    /** Trail particles for every rocket together (halved on Balanced), and puffs a second from each nozzle. */
+    trailCapacity: 480,
+    emitPerSec: 26,
+    /** How hot the flame is in cruise (1 at lift-off and touchdown). */
+    cruiseHeat: 0.55,
     /** Least gap kept between a rocket's path and any asteroid's rock. */
     rockClear: 2.0,
     /** Least gap kept between a rocket and the camera. */
@@ -344,15 +365,15 @@ export const LOOK = {
     /** Fire brightness (bloom picks it up; scaled by the quality level's glow). */
     fireBrightness: 2.2,
     /** Peak opacity of a smoke puff. */
-    smokeAlpha: 0.3,
+    smokeAlpha: 0.55,
     /** How fast fire and smoke drift back from the nozzle, in scene units per second. */
     fireSpeed: 0.6,
     smokeSpeed: 0.25,
     /** Random sideways wobble of smoke. */
     smokeWobble: 0.12,
     /** Particle sizes: fire starts at fireSize (more when hot) and shrinks; smoke grows to smokeSize. */
-    fireSize: 0.22,
-    smokeSize: 0.55,
+    fireSize: 0.32,
+    smokeSize: 0.8,
     /** Paths (traffic/trafficPaths.ts). */
     paths: {
       /** How far from the station an ambient rocket's far end is (scene units). */

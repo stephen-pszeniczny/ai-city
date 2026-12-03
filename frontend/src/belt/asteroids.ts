@@ -42,6 +42,8 @@ export type AsteroidBuilding = {
   growth: GrowthHandle;
   /** Size the rock and what grows with it; the deck, robot and desk keep their size (a level-up grows it gradually). */
   setScale(scale: number): void;
+  /** The size now (1 at tier 0; a level-up grows it), for the traffic's clearance. */
+  scale(): number;
   /** The solid "under construction" sign for beside the robot's desk (made once), or null if built. */
   deskSign: THREE.Group | null;
   /** `hold`: the computer screen is open, so upgrade pieces stop moving. */
@@ -209,6 +211,7 @@ export function createAsteroids(
       holder,
       growth,
       setScale,
+      scale: () => grown.scale.x,
       deskSign,
       update(t, speed, camera, hold = false) {
         const [x, y, z] = orbitPosition(def.angleDeg, t, speed);
