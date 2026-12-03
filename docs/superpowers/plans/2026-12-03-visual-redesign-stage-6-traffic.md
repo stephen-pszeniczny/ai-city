@@ -225,6 +225,45 @@ Screenshots go to the owner after each part.
   The script may force a flight (a dev-only hook, gated like `?growthPreview`) so every phase can be captured on cue.
 - [ ] **Step 6: Commit**: `feat: rocket traffic in the belt, hover says where each is going`
 
+### Task 4b: Intentional rockets and built-in launch pads (owner, after the first traffic shots)
+
+Owner feedback (2026-12-03), verbatim essentials:
+- Most flights pass through the main belt view so a rocket is usually visible crossing the scene (done in the Task 4 fix round).
+- Rockets about **1.25x** bigger and **much more detailed**: "they look way too basic right now ... make these rockets look intentional".
+- Landing pads built into the asteroids properly: "either an elevated platform, or for the ones in the side of the asteroid, create a hole in the asteroid where a proper launch and hub can be located".
+- Rockets fly past the station room windows (done in the Task 4 fix round).
+- Desk view: "have the rocket pads sitting in view in front of the desk so the robot can see it launch away. I want the pad to be kind of behind the flat deck so it doesn't obstruct the view of the desk."
+
+**Files:**
+- Modify: `frontend/src/belt/traffic/rocketStyles.ts`, `rocketKit.ts` (detail pass and the 1.25 scale)
+- Modify: `frontend/src/belt/surfaceLayout.ts` (each asteroid's own pad moves to the far side of the deck, inside the desk camera's view, beyond the deck rim and lower than the deck top)
+- Create: `frontend/src/belt/traffic/launchPads.ts` (builders: a raised launch platform for rim pads, a recessed launch bay with a hub for flank pads)
+- Modify: `frontend/src/belt/surfaceFeatures.ts` (draw the new pads; the old flat pad discs go)
+- Modify: `frontend/src/belt/traffic/trafficPaths.ts` and `padPoints.ts` (pad points follow the new pads; the home-window camera rule allows the take-off and landing inside the desk view as long as the rocket never passes in front of the robot, desk or screen)
+- Test: `frontend/tests/rocketStyles.test.ts`, `launchPads.test.ts`, `surfaceLayout.test.ts`, `trafficPaths.test.ts`
+
+**Interfaces:**
+- Produces: `buildLaunchPad(spot: FeatureSpot, kit: Kit): THREE.Group`; for flank spots the group includes the recess (a dark inset bay set into the rock, with lit walls, gantry and hub), for rim spots a raised platform (legs or pylon, deck, lights, gantry).
+
+- [ ] **Step 1: Write the failing tests**
+  - Every rocket length is the old length × 1.25 (± 0.01), still shorter than the notification shuttle (3.5).
+  - Detail: each rocket has at least 12 distinct parts. Count the meshes: panel lines or bands, windows, fins, engine bells, a landing-leg set or a gantry clamp, and lights. No two asteroid rockets share a silhouette.
+  - Pad placement (pure):
+    - each asteroid's own pad projects inside the desk camera's view (`DESK_SPOT.camera` looking at its target), beyond the deck rim
+    - the pad's top is below the deck top in screen space and never overlaps the screen-space rectangle of the robot, the desk or the main screen at the desk view
+    - the pads stay clear of the landmark, the level-up pieces (growth clearance tests stay green), surface features and the approach path
+  - A rocket taking off from that pad is in the desk camera's frustum for at least 2 s of its climb, and never passes between the camera and the robot, desk or screen.
+  - The flank bays sit inside the rock with their mouth on the surface: the raycast surface check from Task 2 still finds every path clear outside the bay.
+- [ ] **Step 2: Run them and confirm they fail.**
+- [ ] **Step 3: Implement the detail pass, the pads and the moved pad spots.** One kit and one material set, with each asteroid's pad styled to match its rocket.
+- [ ] **Step 4: Run the tests and confirm they pass,** along with the full frontend checks.
+- [ ] **Step 5: Live check.** Re-shoot the owner's list, a set by day and a set by night:
+  - starting points, in flight, landing and landed
+  - the desk view with the asteroid's rocket launching away, with no camera turn
+  - the belt view showing a rocket crossing
+  - a room window with a rocket passing
+- [ ] **Step 6: Commit**: `feat: detailed rockets and launch pads built into the asteroids, visible from the desk`
+
 **Part A ends:** whole-part review, then fresh verification (frontend tests, typecheck, build, prettier, pytest, ruff, gitleaks). Screenshots go to the owner, then the pull request.
 
 ---
