@@ -325,10 +325,24 @@ export const LOOK = {
     /** Colour and glow of the data rocket. */
     dataColor: "#7cf4ff",
     dataGlow: 1.6,
-    /** Seconds the fire lasts is a fifth of this; the hot core stays near the nozzle. */
+    /** Seconds the fire trail lasts, scaled by fireShare. */
     trailLife: 1.4,
     /** Seconds a smoke puff grows and fades. */
     smokeLife: 3.0,
+    /** Fire lasts this share of trailLife, so the hot core stays near the nozzle. */
+    fireShare: 0.2,
+    /** Fire brightness (bloom picks it up; scaled by the quality level's glow). */
+    fireBrightness: 2.2,
+    /** Peak opacity of a smoke puff. */
+    smokeAlpha: 0.3,
+    /** How fast fire and smoke drift back from the nozzle, in scene units per second. */
+    fireSpeed: 0.6,
+    smokeSpeed: 0.25,
+    /** Random sideways wobble of smoke. */
+    smokeWobble: 0.12,
+    /** Particle sizes: fire starts at fireSize (more when hot) and shrinks; smoke grows to smokeSize. */
+    fireSize: 0.22,
+    smokeSize: 0.55,
   },
 } as const;
 

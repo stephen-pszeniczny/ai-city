@@ -13,8 +13,6 @@ type Vec3 = { x: number; y: number; z: number };
 
 const FIRE = 0;
 const SMOKE = 1;
-/** Fire lasts this share of LOOK.traffic.trailLife, so it stays near the nozzle. */
-const FIRE_SHARE = 0.2;
 
 export class TrailPool {
   readonly capacity: number;
@@ -113,27 +111,27 @@ export class TrailPool {
       at.x,
       at.y,
       at.z,
-      back.x * 0.6,
-      back.y * 0.6,
-      back.z * 0.6,
+      back.x * t.fireSpeed,
+      back.y * t.fireSpeed,
+      back.z * t.fireSpeed,
       h,
-      t.trailLife * FIRE_SHARE,
-      0.22 + 0.16 * h,
-      0.04,
+      t.trailLife * t.fireShare,
+      t.fireSize * (0.7 + 0.7 * h),
+      t.fireSize * 0.18,
     );
-    const j = 0.12;
+    const j = t.smokeWobble;
     this.spawn(
       SMOKE,
       at.x + back.x * 0.15,
       at.y + back.y * 0.15,
       at.z + back.z * 0.15,
-      back.x * 0.25 + this.jitter() * j,
-      back.y * 0.25 + this.jitter() * j,
-      back.z * 0.25 + this.jitter() * j,
+      back.x * t.smokeSpeed + this.jitter() * j,
+      back.y * t.smokeSpeed + this.jitter() * j,
+      back.z * t.smokeSpeed + this.jitter() * j,
       h,
       t.smokeLife,
-      0.12,
-      0.55,
+      t.smokeSize * 0.22,
+      t.smokeSize,
     );
   }
 
@@ -210,6 +208,7 @@ export function createTrails(capacity: number, kit: Kit) {
   const colorAttr = geometry.getAttribute("aColor") as THREE.InstancedBufferAttribute;
   colorAttr.setUsage(THREE.DynamicDrawUsage);
 
+  const fireBright = LOOK.traffic.fireBrightness * qualityPreset(LOOK.quality.level).effectScale;
   const write = () => {
     for (let i = 0; i < n; i++) {
       const o = i * 16;
@@ -224,13 +223,13 @@ export function createTrails(capacity: number, kit: Kit) {
         if (pool.kind[i]! === FIRE) {
           // Orange at the edge of the flame, white-hot near the nozzle.
           const hot = (1 - k) * (0.5 + 0.5 * pool.heat[i]!);
-          const bright = 2.2 * (1 - k) * (0.4 + 0.6 * pool.heat[i]!);
+          const bright = fireBright * (1 - k) * (0.4 + 0.6 * pool.heat[i]!);
           r = bright;
           g = bright * (0.45 + 0.5 * hot);
           b = bright * (0.12 + 0.7 * hot);
         } else {
           // Grey puff: fades in fast, then out; premultiplied by its alpha.
-          a = 0.3 * Math.min(1, k * 8) * (1 - k) * (1 - k);
+          a = LOOK.traffic.smokeAlpha * Math.min(1, k * 8) * (1 - k) * (1 - k);
           r = g = 0.62 * a;
           b = 0.66 * a;
         }

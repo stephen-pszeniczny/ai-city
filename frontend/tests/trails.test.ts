@@ -61,3 +61,13 @@ test("the instanced mesh keeps its buffer size and takes no clicks", () => {
   trails.dispose();
   owned.forEach((o) => o.dispose());
 });
+
+test("trail settings come from LOOK.traffic", () => {
+  const pool = new TrailPool(4);
+  pool.emit(at, back, 1);
+  const t = LOOK.traffic;
+  assert.ok(Math.abs(pool.life[0]! - t.trailLife * t.fireShare) < 1e-6);
+  assert.ok(Math.abs(pool.life[1]! - t.smokeLife) < 1e-6);
+  assert.ok(Math.abs(pool.vz[0]! - -t.fireSpeed) < 1e-6);
+  assert.ok(Math.abs(pool.size1[1]! - t.smokeSize) < 1e-6);
+});

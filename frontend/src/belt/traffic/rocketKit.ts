@@ -7,7 +7,7 @@ import * as THREE from "three";
 
 import type { Kit } from "../materials.ts";
 import { LOOK } from "../look.ts";
-import type { RocketStyle } from "./rocketStyles.ts";
+import { hasSkirt, type RocketStyle } from "./rocketStyles.ts";
 
 /** Body radius as a share of the length. */
 const RADIUS: Record<RocketStyle["body"], number> = {
@@ -70,9 +70,12 @@ function noseProfile(
     let rr: number;
     if (kind === "cone") rr = r * (1 - t);
     else if (kind === "ogive") rr = r * Math.sqrt(Math.max(0, 1 - t * t)) * (1 - 0.35 * t);
-    else rr = r * Math.sqrt(Math.max(0, 1 - t * t)); // blunt and dome: an ellipse
+    else if (kind === "blunt")
+      rr = r * (1 - 0.45 * t * t * t); // squared-off, flat face
+    else rr = r * Math.sqrt(Math.max(0, 1 - t * t)); // dome: a half ellipse
     out.push([z0 + len * t, Math.max(rr, 0)]);
   }
+  if (kind === "blunt") out.push([z0 + len, 0]);
   return out;
 }
 
@@ -98,13 +101,12 @@ function build(kit: Kit, s: RocketStyle): Built {
   );
   const tint = material(kit, `tint:${s.tint}`, () => {
     const c = new THREE.Color(s.tint);
-    const isData = s.tint === LOOK.traffic.dataColor;
     return new THREE.MeshStandardMaterial({
       color: c,
       roughness: 0.4,
       metalness: 0.25,
       emissive: c,
-      emissiveIntensity: isData ? LOOK.traffic.dataGlow * 0.6 : 0.18,
+      emissiveIntensity: s.glow ? LOOK.traffic.dataGlow * 0.6 : 0.18,
     });
   });
   const stripeMat = material(
@@ -119,16 +121,8 @@ function build(kit: Kit, s: RocketStyle): Built {
         emissiveIntensity: 0.25,
       }),
   );
-  const metal = material(
-    kit,
-    "metal",
-    () => new THREE.MeshStandardMaterial({ color: 0x7c8598, roughness: 0.3, metalness: 0.9 }),
-  );
-  const mouth = material(
-    kit,
-    "mouth",
-    () => new THREE.MeshBasicMaterial({ color: new THREE.Color(1, 0.55, 0.2).multiplyScalar(1.8) }),
-  );
+  const metal = kit.mats.steel;
+  const mouth = kit.glow(new THREE.Color(1, 0.55, 0.2), 1.8);
 
   // Hulls: one, or two side by side for the twin.
   const hullX = s.body === "twin" ? [-L * TWIN_GAP, L * TWIN_GAP] : [0];
@@ -160,7 +154,8 @@ function build(kit: Kit, s: RocketStyle): Built {
     });
   }
 
-  // A capsule or lifter gets a second, tinted band at the tail; a stubby gets a window.
+  // A capsule or stubby gets a window; a lifter gets a tinted band at the tail; a finless
+  // capsule flares into a skirt.
   if (s.body === "capsule" || s.body === "stubby") {
     const win = kit.keep(new THREE.SphereGeometry(R * 0.32, 12, 8));
     const glass = material(
@@ -196,6 +191,12 @@ function build(kit: Kit, s: RocketStyle): Built {
     });
     const rim = kit.keep(new THREE.TorusGeometry(R * 2.4, R * 0.07, 6, 28));
     parts.push({ geo: rim, mat: stripeMat, pos: [0, 0, back + hullLen * 0.42] });
+  }
+
+  if (hasSkirt(s)) {
+    const skirt = kit.keep(new THREE.CylinderGeometry(R, R * 1.7, hullLen * 0.28, 20, 1, true));
+    skirt.rotateX(Math.PI / 2); // wide end at the back
+    parts.push({ geo: skirt, mat: tint, pos: [0, 0, back + hullLen * 0.14] });
   }
 
   // Fins around the tail, evenly spread, the first pointing up.

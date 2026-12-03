@@ -8,7 +8,11 @@ import { buildRocket } from "../src/belt/traffic/rocketKit.ts";
 import { AMBIENT_STYLES, DATA_STYLE, ROCKET_STYLES } from "../src/belt/traffic/rocketStyles.ts";
 
 const owned: { dispose(): void }[] = [];
-const kit = { keep: <T extends { dispose(): void }>(x: T) => (owned.push(x), x) } as unknown as Kit;
+const kit = {
+  keep: <T extends { dispose(): void }>(x: T) => (owned.push(x), x),
+  mats: { steel: new THREE.MeshStandardMaterial() },
+  glow: () => new THREE.MeshBasicMaterial(),
+} as unknown as Kit;
 const all = [...Object.values(ROCKET_STYLES), ...AMBIENT_STYLES, DATA_STYLE];
 
 test("each rocket is about its style's length along z, nose forward", () => {

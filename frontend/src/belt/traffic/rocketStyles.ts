@@ -14,8 +14,23 @@ export type RocketStyle = {
   length: number;
   tint: string;
   stripe: string;
+  /**
+   * Engines per hull (the twin has two hulls, so it shows twice as many nozzles).
+   */
   engines: 1 | 2 | 3;
+  /** Glows brightly (the data rocket). */
+  glow: boolean;
 };
+
+/** A capsule with no fins gets a flared skirt round its tail. */
+export const hasSkirt = (s: RocketStyle): boolean => s.body === "capsule" && s.fins === 0;
+
+/**
+ * What a rocket looks like from far away: hull, nose, fin count and the skirt. Colour,
+ * length, stripe and engines do not change the outline enough to count.
+ */
+export const silhouetteKey = (s: RocketStyle): string =>
+  `${s.body}|${s.nose}|${s.fins}|${hasSkirt(s) ? "skirt" : "-"}`;
 
 const tintOf = (id: AsteroidId): string => {
   const a = ASTEROIDS.find((x) => x.id === id);
@@ -23,8 +38,9 @@ const tintOf = (id: AsteroidId): string => {
   return a.tint;
 };
 
-const make = (id: AsteroidId, rest: Omit<RocketStyle, "tint">): RocketStyle => ({
+const make = (id: AsteroidId, rest: Omit<RocketStyle, "tint" | "glow">): RocketStyle => ({
   ...rest,
+  glow: false,
   tint: tintOf(id),
 });
 
@@ -65,10 +81,10 @@ export const ROCKET_STYLES: Record<AsteroidId, RocketStyle> = {
     stripe: "#fff0e6",
     engines: 3,
   }),
-  // Relationships: a soft capsule with a dome nose and no sharp edges.
+  // Relationships: a soft capsule with a dome nose, no fins and a flared skirt.
   relationships: make("relationships", {
     body: "capsule",
-    fins: 2,
+    fins: 0,
     nose: "dome",
     length: 1.6,
     stripe: "#fff0f7",
@@ -104,6 +120,7 @@ export const AMBIENT_STYLES: RocketStyle[] = [
     tint: "#8d96a6",
     stripe: "#d8dde6",
     engines: 1,
+    glow: false,
   },
   {
     body: "stubby",
@@ -113,6 +130,7 @@ export const AMBIENT_STYLES: RocketStyle[] = [
     tint: "#a3a8b3",
     stripe: "#e7eaf0",
     engines: 2,
+    glow: false,
   },
   {
     body: "capsule",
@@ -122,6 +140,7 @@ export const AMBIENT_STYLES: RocketStyle[] = [
     tint: "#7f8898",
     stripe: "#cfd5df",
     engines: 1,
+    glow: false,
   },
   {
     body: "lifter",
@@ -131,6 +150,7 @@ export const AMBIENT_STYLES: RocketStyle[] = [
     tint: "#98a0ae",
     stripe: "#dfe3ea",
     engines: 2,
+    glow: false,
   },
 ];
 
@@ -143,4 +163,5 @@ export const DATA_STYLE: RocketStyle = {
   tint: LOOK.traffic.dataColor,
   stripe: "#ffffff",
   engines: 1,
+  glow: true,
 };
