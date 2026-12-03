@@ -82,7 +82,8 @@ test("every model fits its spot's footprint and height cap, and stands on the ro
         });
         assert.ok(radius <= s.size + TOL, `${label} t=${t}: radius ${radius} > ${s.size}`);
         assert.ok(top <= s.height + TOL, `${label} t=${t}: height ${top} > ${s.height}`);
-        assert.ok(bottom >= -0.4, `${label}: sinks ${bottom}`);
+        // (A launch hangar's struts and anchors reach down into the rock under its deck.)
+        assert.ok(bottom >= (s.kind === "pad" ? -1.6 : -0.4), `${label}: sinks ${bottom}`);
         assert.ok(top > 0.04, `${label}: has no height`);
       }
       // The base sits on the rock.
@@ -90,7 +91,13 @@ test("every model fits its spot's footprint and height cap, and stands on the ro
       const { x, z } = placed.position;
       if (s.onSide) {
         // Seating on the flank is checked by its own test (rim against the rock).
-        assert.ok(Math.abs(placed.position.y - SIDE_Y) <= 0.6, `${label}: wrong height`);
+        if (s.kind === "pad") {
+          // A launch hangar picks its own level on the flank (the least ragged stretch).
+          assert.ok(
+            placed.position.y <= -1.2 && placed.position.y >= -3.1,
+            `${label}: wrong height`,
+          );
+        } else assert.ok(Math.abs(placed.position.y - SIDE_Y) <= 0.6, `${label}: wrong height`);
       } else {
         assert.ok(Math.abs(placed.position.y - ground.top(x, z)) <= 0.1, `${label}: off the top`);
         assert.ok(
@@ -233,7 +240,8 @@ test("side models sit flat on the flank: the footprint rim meets the rock (mean 
     const fx = build(id);
     const ground = groundOf(id);
     spotsOf(id).forEach((s, i) => {
-      if (!s.onSide) return;
+      // (Launch hangars are seated level, and tested in launchPads.test.ts.)
+      if (!s.onSide || s.kind === "pad") return;
       const placed = fx.group.children[i]!;
       placed.updateMatrixWorld(true);
       const u = new THREE.Vector3(1, 0, 0).applyQuaternion(placed.quaternion);
@@ -256,8 +264,9 @@ test("side models sit flat on the flank: the footprint rim meets the rock (mean 
       }
       // rockGround reads reach in 5 degree by 0.25 bins, which jump by 0.3 or more, so the
       // average gap is held to 0.1 and the worst single sample to 0.3.
-      assert.ok(total <= 0.1, `${id} ${s.kind}: mean rim gap ${total.toFixed(2)}`);
-      assert.ok(worst <= 0.3, `${id} ${s.kind}: rim ${worst.toFixed(2)} off the rock`);
+      const [meanMax, worstMax] = [0.1, 0.3];
+      assert.ok(total <= meanMax, `${id} ${s.kind}: mean rim gap ${total.toFixed(2)}`);
+      assert.ok(worst <= worstMax, `${id} ${s.kind}: rim ${worst.toFixed(2)} off the rock`);
     });
   }
 });

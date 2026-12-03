@@ -47,6 +47,7 @@ import { createStation, type StationModule } from "./station";
 import type { DayNight } from "./useDayNight";
 import { useXp } from "./useXp";
 import { HATCH, insideStation, MODULE_X } from "../interior/stationLayout";
+import { Traffic } from "./traffic/Traffic";
 
 /** Pointer movement (px) below which a press counts as a click, not a drag. */
 const CLICK_SLOP = 5;
@@ -70,6 +71,7 @@ export function BeltScene({
   api,
   sky,
   shuttle,
+  trafficLabel,
 }: {
   view: View;
   onOpen: (id: BuildingId) => void;
@@ -80,6 +82,8 @@ export function BeltScene({
   sky: Pick<DayNight, "night" | "moonPhase" | "ready" | "choice">;
   /** A notification shuttle to fly now (belt level only), with the banner it carries. */
   shuttle: { key: string; banner: RefObject<HTMLDivElement | null>; onDone: () => void } | null;
+  /** The rocket hover label's element (TrafficHoverLabel). */
+  trafficLabel: RefObject<HTMLDivElement | null>;
 }) {
   const { scene, gl, camera } = useThree();
   const reducedMotion = useMemo(() => matchMedia("(prefers-reduced-motion: reduce)").matches, []);
@@ -247,6 +251,15 @@ export function BeltScene({
     staleTime: Infinity,
   });
   const titleOf = (id: BuildingId) => buildings.data?.find((b) => b.id === id)?.name ?? "";
+  // The same display names the labels show, for the rocket hover text.
+  const names = useMemo(
+    () =>
+      Object.fromEntries((buildings.data ?? []).map((b) => [b.id, b.name])) as Record<
+        BuildingId,
+        string
+      >,
+    [buildings.data],
+  );
 
   // Mission Control's screen shows the live open tasks; other screens show the
   // robot's (generic) work.
@@ -402,6 +415,17 @@ export function BeltScene({
     <>
       {shuttle && <Shuttle key={shuttle.key} banner={shuttle.banner} onDone={shuttle.onDone} />}
       <primitive object={world.station.group} {...events} />
+      {space && (
+        <Traffic
+          kit={world.kit}
+          asteroids={world.asteroids}
+          orbitSpeed={space.orbitSpeed}
+          reducedMotion={reducedMotion}
+          names={names}
+          label={trafficLabel}
+          hoverOn={view.level === "belt"}
+        />
+      )}
       <DeskLightPool />
       <group ref={interior} visible={false}>
         <StationInterior

@@ -17,6 +17,7 @@ import type { View } from "./levels";
 import { Labels, type LabelElements } from "./Labels";
 import { levelUp } from "./levelUpRun";
 import { ModeSwitch } from "./ModeSwitch";
+import { TrafficHoverLabel } from "./traffic/TrafficHoverLabel";
 import { prepareStoredScene } from "./space/stored";
 import { useDayNight } from "./useDayNight";
 import { bannerText, shortTitle, type ShuttleTrip } from "../notifications/rules";
@@ -46,6 +47,7 @@ export function BeltCanvas({
   const hidden = usePageHidden();
   const labels = useRef<LabelElements>(new Map());
   const api = useRef<SceneApi | null>(null);
+  const trafficLabel = useRef<HTMLDivElement>(null);
   const [reducedMotion] = useState(() => matchMedia("(prefers-reduced-motion: reduce)").matches);
   const sceneReady = useStoredScene();
   const banner = useRef<HTMLDivElement>(null);
@@ -89,6 +91,7 @@ export function BeltCanvas({
               labels={labels}
               api={api}
               sky={sky}
+              trafficLabel={trafficLabel}
               shuttle={flying ? { key: trip.ids.join(","), banner, onDone: tripDone } : null}
             />
             <CameraRig view={view} api={api} reducedMotion={reducedMotion} />
@@ -104,6 +107,7 @@ export function BeltCanvas({
           </Canvas>
         )}
         {/* Inside the boundary: if 3D fails, the labels go with it. */}
+        <TrafficHoverLabel elRef={trafficLabel} />
         <Labels elements={labels} onOpen={onOpen} hidden={view.level !== "belt"} />
         {(flying || still) && (
           <div

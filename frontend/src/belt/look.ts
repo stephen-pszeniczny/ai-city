@@ -306,6 +306,239 @@ export const LOOK = {
 
   /** Gap between shooting stars, in seconds. */
   shootingStars: { minSeconds: 20, maxSeconds: 60 },
+
+  /** Calm rocket traffic between the asteroids. */
+  traffic: {
+    /** Fewest and most rockets in the air at once. */
+    minInAir: 1,
+    maxInAir: 3,
+    /** Cruise speed, in scene units per second. */
+    speed: 7,
+    /** Seconds between data rockets coming back to the station (random in this range). */
+    returnEverySec: [70, 160],
+    /** Least seconds between two launches, unless the sky would otherwise be empty. */
+    launchGapSec: 1.5,
+    /** Seconds between ambient rockets launched (random in this range); the sky may be empty between them. */
+    ambientEverySec: [12, 30],
+    /** A path is drawn (one per tick) this many seconds before its flight is due. */
+    prepSec: 8,
+    /** A path drawn this long ago is drawn again before it flies (the world has moved on). */
+    staleSec: 15,
+    /** An ambient rocket whose path crosses nobody's view is drawn again; after this long with the sky empty the next one flies anyway. */
+    emptyLaunchSec: 4,
+    /** An ambient path is kept only if at least this many of five points along it (20% to 80%) are inside the camera's view. */
+    crossMinSeen: 3,
+    /** The last rocket in the sky is replaced this many seconds before it lands. */
+    overlapSec: 5,
+    /** Data routes that can wait for a free slot. */
+    dataQueueMax: 32,
+    /** How long a rocket's hover label stays up after the pointer is on it. */
+    hoverSeconds: 2.5,
+    /** Hover checks run every this many frames. */
+    hoverEveryFrames: 3,
+    /** Hover hit sphere: this share of the rocket's length, and at least this share of its distance from the camera (so a far rocket can still be found). */
+    hoverRadiusLengths: 0.6,
+    hoverScreenShare: 0.03,
+    /** How far above the rocket the hover label sits (pixels). */
+    hoverLabelLift: 22,
+    /** How strongly a flight eases in and out (0 = steady speed, 1 = starts and ends at rest). */
+    easeEnds: 0.7,
+    /** Seconds a rocket takes to lift off a pad (and to settle onto one): it follows the moving pad and stands on it. */
+    padLiftSec: 2.5,
+    /** Seconds a rocket idles on its pad with its engines lit before it climbs (so a desk view sees it go). */
+    holdSec: 1.6,
+    /**
+     * A rocket leaving its own asteroid's pad starts the climb slowly: for this many seconds after the
+     * pause the climb's clock runs up from rest (it would otherwise be out of the desk picture too soon).
+     */
+    startEaseSec: 4.0,
+    /**
+     * The Post Office's launch hangars (a level half-circle deck with a rectangle running back into the
+     * rock). Sizes are deck units, times seconds. The cradle holds a rocket leaning `lean` radians
+     * outward, so its take-off follows that axis.
+     */
+    hangar: {
+      /** Deck radius (the half circle) and half width of the rectangle behind it; deck thickness. */
+      deckR: 1.4,
+      deckThick: 0.14,
+      /** How far the rectangle runs back into the rock, the opening's height above the deck, the portal frame's width. */
+      depth: 1.5,
+      mouthH: 1.3,
+      frame: 0.16,
+      /** The cradle: centre outward of the mouth and above the deck, plate radius, lean (radians). */
+      cradleZ: 0.95,
+      cradleH: 0.32,
+      cradleR: 0.55,
+      lean: 0.3,
+      /** Supports: how far a strut or chain end sinks into the rock; chain anchor height above the deck and how far beside the deck's edge it is. */
+      anchorSink: 0.15,
+      strutDrop: 1.1,
+      chainRise: 0.8,
+      chainOut: 0.7,
+      /** Seconds a loop of the overhead crane, the cargo cart and the worker takes; the beacon's turn and the work lights' blink. */
+      craneSec: 9,
+      cartSec: 6.5,
+      workerSec: 11,
+      beaconSec: 1.6,
+      blinkSec: 0.9,
+      /** The room beyond the portal runs at least this far (deck units) before the back wall. */
+      roomMin: 0.9,
+      /** The worker's stride (half the walk's span), bob speed (rad/s) and bob height; a work light's scale lit and unlit and the share of its blink cycle it is lit; the cart lamp's scale at its low. */
+      workerStride: 0.5,
+      workerBobSpeed: 7,
+      workerBobHeight: 0.012,
+      blinkOn: 1.3,
+      blinkOff: 0.35,
+      blinkDuty: 0.4,
+      cartLampLow: 0.5,
+      /** Brightness of the glow spilling out of the mouth, and its reach over the deck. */
+      glow: 0.55,
+      glowReach: 1.7,
+    },
+    /** Seconds before touchdown a landing rocket turns tail-first, and seconds it stays on its pad before it hides. */
+    flipSec: 2.4,
+    settleSec: 1.2,
+    /** Seconds a rocket takes to grow in at a far end or shrink away there (there is no pad). */
+    fadeSec: 1.2,
+    /** Landing legs: seconds before touchdown they start to unfold, how long they take, how long after lift-off they stay out, and how long they take to fold. */
+    legOutBeforeSec: 3.4,
+    legOutSec: 1.2,
+    legHoldSec: 0.6,
+    legInSec: 1.4,
+    /** Trail particles for every rocket together (halved on Balanced), and puffs a second from each nozzle. */
+    trailCapacity: 480,
+    emitPerSec: 26,
+    /** How hot the flame is in cruise (1 at lift-off and touchdown). */
+    cruiseHeat: 0.55,
+    /** Least gap kept between a rocket's path and any asteroid's rock. */
+    rockClear: 2.0,
+    /** Least gap kept between a rocket and the camera. */
+    cameraGap: 4.0,
+    /** Colour and glow of the data rocket. */
+    dataColor: "#7cf4ff",
+    dataGlow: 1.6,
+    /** Seconds the fire trail lasts, scaled by fireShare. */
+    trailLife: 1.4,
+    /** Seconds a smoke puff grows and fades. */
+    smokeLife: 3.0,
+    /** Fire lasts this share of trailLife, so the hot core stays near the nozzle. */
+    fireShare: 0.2,
+    /** Fire brightness (bloom picks it up; scaled by the quality level's glow). */
+    fireBrightness: 2.8,
+    /** Peak opacity of a smoke puff. */
+    smokeAlpha: 0.65,
+    /** How fast fire and smoke drift back from the nozzle, in scene units per second. */
+    fireSpeed: 0.6,
+    smokeSpeed: 0.25,
+    /** Random sideways wobble of smoke. */
+    smokeWobble: 0.12,
+    /** Particle sizes: fire starts at fireSize (more when hot) and shrinks; smoke grows to smokeSize. */
+    fireSize: 0.32,
+    smokeSize: 0.8,
+    /** Paths (traffic/trafficPaths.ts). */
+    paths: {
+      /** How far from the station an ambient rocket's far end is (scene units). */
+      farRange: [78, 105],
+      /** A return loop reaches this far out from the rock's surface and back. */
+      returnReach: [18, 26],
+      /** A return loop cruises this long (seconds); the slow start of the climb adds half of startEaseSec to its flight. */
+      returnSeconds: [12, 22],
+      /** Paths drawn before the safest one is used. */
+      tries: 8,
+      /** A return loop is drawn up to this many times (its cone-limited arms leave less room than an ambient path's). */
+      returnTries: 40,
+      /** Path points checked per path. */
+      samples: 100,
+      /** The first and last share of a path: the lift-off and landing windows. */
+      ends: 0.08,
+      /** Paths are drawn clear of the rock and camera limits by this much more, so a later check at a slightly different moment still passes. */
+      margin: 0.3,
+      /** Inside the lift-off and landing windows the station clearance may be this much less (the pad itself is only 1.35 from the pylon). */
+      homeSlack: 0.1,
+      /** The largest turn between two samples a path is drawn to (the tests allow 6). */
+      headingLimit: 5.2,
+      /**
+       * A return loop's: its two arms leave straight up the pad's axis (within the cone), and at reduced motion the pad barely
+       * moves between take-off and landing, so the loop's top is a near U-turn. The turn is scale-free (longer loops do not ease
+       * it) and the best of 120 tries is still 6.13 degrees, so 6 cannot be held: the tests allow 6.5 (worst drawn 6.4).
+       */
+      returnHeadingLimit: 6.4,
+      /** An ambient far end's height above or below the ring plane: base plus up to range. */
+      heightBase: 8,
+      heightRange: 16,
+      /** The share of the pad-to-far-end distance each control arm is: first plus up to extra. */
+      armBase: 0.26,
+      armExtra: 0.14,
+      /** A Post Office pad whose take-off direction (level) is less than this much toward the far end is swapped for a better-facing pad; facingLook is how far ahead (seconds) its turn is read. */
+      facingMin: 0.6,
+      facingLook: 8,
+      /** Later tries may turn an ambient path's far end this many degrees either way. Consecutive seeds start 137 degrees apart, so the 20 degree rule still holds. */
+      bearingSwing: 40,
+      /** A Post Office take-off on an odd try uses a longer arm (share of the chord): base plus up to extra. */
+      shortArmBase: 0.5,
+      shortArmExtra: 0.5,
+      /** How far a take-off leans toward where it is going: base plus up to range. */
+      leadBase: 0.5,
+      leadRange: 0.8,
+      /** Later tries climb higher: base, per try, and random extra. */
+      climbBase: 4,
+      climbPerTry: 3.5,
+      climbRandom: 6,
+      /** Control-point jitter: random size, plus per try. */
+      jitterRandom: 20,
+      jitterPerTry: 3,
+      /** A return loop: arm spread base plus range, the sideways swirl, and the tilt (base, per try, random). */
+      loopLeanBase: 0.35,
+      loopLeanRange: 0.8,
+      swirl: 3,
+      tiltBase: 0.1,
+      tiltPerTry: 0.22,
+      tiltRandom: 0.25,
+      /** How strongly a take-off beside a desk camera leans away from it, per try. */
+      awayPerTry: 1.6,
+      /** ...up to this much (a pad in front of the desk would otherwise lean every arm the same way and tighten the loop). */
+      awayMax: 0.6,
+      /** A pad within this much more than cameraGap of its desk camera leans away from it. */
+      awayReach: 5,
+      /** A rocket leaves and lands within this many degrees of straight out of its pad (the tests allow 20). */
+      coneDeg: 19,
+      /**
+       * Each rocket's real reach from its axis at seven stations from tail to nose (legs out): the
+       * pad checks use the shape, not one radius. A test ties each to the built rocket.
+       */
+      rocketProfile: {
+        jobs: [0.7, 0.69, 0.68, 0.26, 0.25, 0.19, 0.11],
+        mail: [0.69, 0.73, 0.46, 0.44, 0.37, 0.38, 0.33],
+        gym: [0.59, 0.58, 0.21, 0.24, 0.24, 0.09, 0.03],
+        projects: [0.94, 1.04, 0.77, 0.68, 0.38, 0.25, 0.09],
+        relationships: [0.72, 0.68, 0.4, 0.34, 0.34, 0.35, 0.31],
+        career: [0.73, 0.7, 0.66, 0.65, 0.28, 0.28, 0.25],
+        library: [0.76, 0.75, 0.43, 0.42, 0.43, 0.39, 0.33],
+        ambient: [0.76, 0.84, 0.62, 0.55, 0.35, 0.35, 0.31],
+      },
+      /**
+       * How far each rocket reaches from its axis (fins, wings, boosters, legs out), kept clear of
+       * the home rock's surface on the way off and on: a return flight uses its own asteroid's
+       * rocket, every other flight the widest ambient or data rocket. A test ties each value to
+       * the built rocket (at or just above its true reach).
+       */
+      rocketRadius: {
+        jobs: 0.72,
+        mail: 0.75,
+        gym: 0.62,
+        projects: 1.06,
+        relationships: 0.74,
+        career: 0.75,
+        library: 0.78,
+        ambient: 0.86,
+      },
+      /** The tallest thing standing on a deck (banner, hologram, landmark): its height above the deck and its radius. */
+      standingHeight: 8,
+      standingRadius: 3,
+      /** Inside the home window a point may be nearer a desk camera than cameraGap if it is more than this many degrees off the camera's view axis. */
+      viewHalfAngle: 60,
+    },
+  },
 } as const;
 
 /** How fast small motions run: calmer when the person asked for reduced motion. */

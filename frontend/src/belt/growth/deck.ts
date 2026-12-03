@@ -9,3 +9,8 @@ export const DECK_CENTRE_Y = 1.92;
 export const DECK_Y = DECK_CENTRE_Y + 0.16;
 /** The deck's underside (the deck is 0.32 thick, centred on DECK_CENTRE_Y): the rock's flat circle meets it. */
 export const DECK_BOTTOM_Y = DECK_CENTRE_Y - 0.16;
+
+/** The seed of the i-th asteroid's rock shape (asteroids.ts builds the rock from it; the traffic paths read the same rock). */
+export const rockSeed = (i: number): number => i * 3.7 + 1.3;
+/** How fast the i-th asteroid turns on its own axis, radians per second (alternating direction). */
+export const spinRate = (i: number): number => (i % 2 ? -1 : 1) * (0.03 + i * 0.006);

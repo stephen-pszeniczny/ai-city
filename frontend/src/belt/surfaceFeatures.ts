@@ -15,6 +15,7 @@ import type { Kit } from "./materials.ts";
 import { qualityPreset } from "./quality.ts";
 import { ASTEROIDS } from "./space/orbit.ts";
 import { featureLayout, SIDE_Y, type FeatureSpot } from "./surfaceLayout.ts";
+import { buildLaunchPad, hangarSeat, isPadKind, type HangarSeat } from "./traffic/launchPads.ts";
 
 type At = [number, number, number];
 type Anim = (t: number) => void;
@@ -147,16 +148,6 @@ function blinker(
   m.position.set(...at);
   c.root.add(m);
   c.anim.push((t) => m.scale.setScalar(((t + offset) % period) / period < 0.5 ? r : r * 0.4));
-}
-
-/** Small lamps in a ring, lit in turns (alternate ones swell). One instanced mesh. */
-function lampRing(c: Ctx, n: number, radius: number, y: number, r: number, period = 1.2) {
-  const spots: At[] = [];
-  for (let i = 0; i < n; i++) {
-    const a = (i / n) * TAU;
-    spots.push([Math.cos(a) * radius, y, Math.sin(a) * radius]);
-  }
-  chase(c, spots, r, c.lit(c.P.tint, 3), period, 2);
 }
 
 /** Instanced lamps that chase: every `phases`-th lamp swells in turn. */
@@ -345,36 +336,6 @@ const MODELS: Record<string, (c: Ctx) => void> = {
     c.b.cylinder(0.018, 0.03, 0.3, c.P.steel, [0, 0.15, 0], { sides: 6 });
     blinker(c, [0, 0.37, 0], 0.06, 2.2, c.variant * 0.9);
   },
-  pad(c) {
-    const { b, P } = c;
-    foot(c, 0.55);
-    b.box(0.8, 0.05, 0.8, P.dark, [0, 0.025, 0]);
-    b.box(0.5, 0.012, 0.05, c.lit(P.tint, 1.5), [0, 0.056, -0.1]);
-    b.box(0.5, 0.012, 0.05, c.lit(P.tint, 1.5), [0, 0.056, 0.1]);
-    if (!c.lite) b.box(0.04, 0.012, 0.3, c.lit(WHITE, 1.2), [0, 0.056, 0]);
-    chase(
-      c,
-      [
-        [-0.36, 0.07, -0.36],
-        [0.36, 0.07, -0.36],
-        [0.36, 0.07, 0.36],
-        [-0.36, 0.07, 0.36],
-      ],
-      0.03,
-      c.lit(P.tint, 3),
-      1.2,
-      2,
-    );
-  },
-
-  roundPad(c) {
-    const { b, P } = c;
-    foot(c, 0.48);
-    b.cylinder(0.48, 0.5, 0.06, P.dark, [0, 0.03, 0], { sides: 24 });
-    b.hoop(0.36, 0.018, c.lit(P.tint, 1.6), [0, 0.065, 0]);
-    b.cylinder(0.2, 0.2, 0.012, P.white, [0, 0.066, 0], { sides: 20 });
-    lampRing(c, c.lite ? 4 : 6, 0.43, 0.075, 0.028);
-  },
 
   // gym
   hoopTrack(c) {
@@ -424,27 +385,6 @@ const MODELS: Record<string, (c: Ctx) => void> = {
     });
   },
   pennantRover: (c) => rover(c, "pennant"),
-  hexPad(c) {
-    const { b, P } = c;
-    foot(c, 0.5);
-    b.cylinder(0.56, 0.56, 0.06, P.dark, [0, 0.03, 0], { sides: 6 });
-    b.add(new THREE.TorusGeometry(0.46, 0.02, 4, 6), c.lit(P.tint, 1.6), [0, 0.065, 0], {
-      turn: [Math.PI / 2, 0, 0],
-    });
-    b.cylinder(0.2, 0.2, 0.012, P.white, [0, 0.066, 0], { sides: 6 });
-    const n = c.lite ? 3 : 6;
-    chase(
-      c,
-      Array.from({ length: n }, (_, i): At => {
-        const a = (i / n) * TAU;
-        return [Math.cos(a) * 0.5, 0.075, Math.sin(a) * 0.5];
-      }),
-      0.03,
-      c.lit(P.tint, 3),
-      1.2,
-      2,
-    );
-  },
 
   // projects
   drillPit(c) {
@@ -505,27 +445,6 @@ const MODELS: Record<string, (c: Ctx) => void> = {
     blinker(c, [0, 1.94, 0], 0.045, 1.5, 0.3);
   },
   haulRover: (c) => rover(c, "haul"),
-  crossPad(c) {
-    const { b, P } = c;
-    foot(c, 0.5);
-    b.box(1.0, 0.05, 0.3, P.dark, [0, 0.025, 0]);
-    b.box(0.3, 0.05, 1.0, P.dark, [0, 0.025, 0]);
-    b.box(0.8, 0.012, 0.03, c.lit(P.tint, 1.5), [0, 0.056, 0]);
-    b.box(0.03, 0.012, 0.8, c.lit(P.tint, 1.5), [0, 0.056, 0]);
-    chase(
-      c,
-      [
-        [0.44, 0.07, 0],
-        [-0.44, 0.07, 0],
-        [0, 0.07, 0.44],
-        [0, 0.07, -0.44],
-      ],
-      0.035,
-      c.lit(P.tint, 3),
-      1.2,
-      2,
-    );
-  },
 
   // relationships
   cabin(c) {
@@ -575,18 +494,6 @@ const MODELS: Record<string, (c: Ctx) => void> = {
     blinker(c, [0, 0.76, 0], 0.04, 1.7, 0.2);
     b.add(new THREE.SphereGeometry(0.5, 22, 8, 0, TAU, 0, Math.PI / 2), P.glass, [0, 0.08, 0]);
   },
-  ringPad(c) {
-    const { b, P } = c;
-    foot(c, 0.5);
-    b.add(new THREE.TorusGeometry(0.42, 0.07, 8, 28), P.deep, [0, 0.06, 0], {
-      turn: [Math.PI / 2, 0, 0],
-      size: [1, 1, 0.5],
-    });
-    b.cylinder(0.36, 0.36, 0.03, P.white, [0, 0.015, 0], { sides: 24 });
-    b.hoop(0.35, 0.015, c.lit(P.tint, 1.6), [0, 0.04, 0]);
-    b.cylinder(0.1, 0.1, 0.012, c.lit(WARM, 1.4), [0, 0.036, 0], { sides: 14 });
-    lampRing(c, c.lite ? 4 : 8, 0.42, 0.1, 0.025);
-  },
 
   // career
   runway(c) {
@@ -629,34 +536,6 @@ const MODELS: Record<string, (c: Ctx) => void> = {
     c.anim.push((t) => {
       s.g.rotation.y = Math.sin(t * 0.9) * 0.5 + Math.sin(t * 2.3) * 0.12;
     });
-  },
-  rocketPad(c) {
-    const { b, P } = c;
-    foot(c, 0.55);
-    b.cylinder(0.55, 0.58, 0.05, P.dark, [0, 0.025, 0], { sides: 24 });
-    b.hoop(0.45, 0.015, c.lit(P.tint, 1.6), [0, 0.055, 0]);
-    b.cylinder(0.115, 0.12, 0.5, P.white, [0, 0.38, 0], { sides: 12 });
-    b.cylinder(0, 0.115, 0.24, P.paint, [0, 0.75, 0], { sides: 12 });
-    b.cylinder(0.122, 0.122, 0.06, P.paint, [0, 0.5, 0], { sides: 12 });
-    b.ball(0.035, c.lit(WARM, 2.2) as THREE.Material, [0, 0.58, 0.105]);
-    b.cylinder(0.05, 0.08, 0.06, P.dark, [0, 0.1, 0], { sides: 8 });
-    for (let i = 0; i < 3; i++) {
-      const a = (i / 3) * TAU + 0.5;
-      const [ca, sa] = [Math.cos(a), Math.sin(a)];
-      b.rod(
-        new THREE.Vector3(ca * 0.1, 0.18, sa * 0.1),
-        new THREE.Vector3(ca * 0.27, 0.05, sa * 0.27),
-        0.012,
-        P.steel,
-      );
-      b.box(0.02, 0.16, 0.1, P.paint, [ca * 0.14, 0.24, sa * 0.14], {
-        turn: [0, -a + Math.PI / 2, 0],
-      });
-    }
-    b.rod(new THREE.Vector3(0.4, 0.05, 0), new THREE.Vector3(0.4, 0.78, 0), 0.015, P.steel);
-    b.rod(new THREE.Vector3(0.4, 0.62, 0), new THREE.Vector3(0.13, 0.62, 0), 0.01, P.steel);
-    blinker(c, [0.4, 0.82, 0], 0.035, 1.6);
-    blinker(c, [0, 0.9, 0], 0.03, 1.6, 0.8);
   },
 
   // library
@@ -706,19 +585,6 @@ const MODELS: Record<string, (c: Ctx) => void> = {
   },
   dish(c) {
     dishOnPost(c, 0.3, 0.45, 0.15, 0);
-  },
-  dishPad(c) {
-    const { b, P } = c;
-    foot(c, 0.46);
-    b.cylinder(0.48, 0.5, 0.06, P.dark, [0, 0.03, 0], { sides: 24 });
-    const theta = 0.4;
-    const rs = 0.6;
-    const cap = new THREE.SphereGeometry(rs, 20, 4, 0, TAU, 0, theta);
-    cap.rotateX(Math.PI);
-    cap.translate(0, rs + 0.06, 0);
-    b.add(cap, c.shared.dish);
-    b.ball(0.025, c.lit(P.tint, 3) as THREE.Material, [0, 0.075, 0]);
-    lampRing(c, c.lite ? 4 : 6, 0.43, 0.075, 0.028);
   },
 };
 
@@ -812,6 +678,30 @@ function seatOnFlank(
 }
 
 /**
+ * Where a spot's model stands, in deck coordinates: its base centre in `pos`, its turn in
+ * `quat`. Shared with the traffic paths, which fly rockets to and from the pads.
+ */
+export function placeSpot(
+  ground: Ground,
+  spot: FeatureSpot,
+  pos: THREE.Vector3,
+  quat: THREE.Quaternion,
+): void {
+  const az = rad(spot.angleDeg);
+  if (spot.onSide && spot.kind === "pad") {
+    // A launch hangar: its deck is level, whatever the flank's slope.
+    hangarSeat(ground, az, pos, quat);
+  } else if (spot.onSide) {
+    seatOnFlank(ground, az, spot.size, pos, quat);
+  } else {
+    const x = Math.cos(az) * spot.radialOffset;
+    const z = Math.sin(az) * spot.radialOffset;
+    pos.set(x, ground.top(x, z) - 0.03, z);
+    quat.setFromAxisAngle(UP, spot.yaw);
+  }
+}
+
+/**
  * Size a finished model to its spot: down if it would pass the footprint or height cap, up
  * (to LOOK's `fill`) if there is headroom, so it fills its footprint. It samples 12 poses of
  * the animations, which is enough only because they are smooth and periodic (sine sweeps and
@@ -871,6 +761,21 @@ export function createSurfaceFeatures(id: BuildingId, kit: Kit, ground: Ground):
   const seen = new Map<string, number>();
 
   for (const spot of [...layout.features, layout.pad]) {
+    if (isPadKind(spot.kind)) {
+      // A launch pad is drawn to its own exact geometry (padGeometry), so it is not fitted.
+      const placed = new THREE.Group();
+      placed.name = spot.kind;
+      const anim: Anim[] = [];
+      const seat: HangarSeat | undefined =
+        spot.onSide && spot.kind === "pad"
+          ? hangarSeat(ground, rad(spot.angleDeg), placed.position, placed.quaternion)
+          : undefined;
+      placed.add(buildLaunchPad(spot, kit, { tint, anim, lite, seat }));
+      if (!seat) placeSpot(ground, spot, placed.position, placed.quaternion);
+      group.add(placed);
+      anims.push(...anim);
+      continue;
+    }
     const make = MODELS[spot.kind];
     if (!make) throw new Error(`No model for surface feature "${spot.kind}".`);
     const variant = seen.get(spot.kind) ?? 0;
@@ -896,15 +801,7 @@ export function createSurfaceFeatures(id: BuildingId, kit: Kit, ground: Ground):
 
     const placed = new THREE.Group();
     placed.name = spot.kind;
-    const az = rad(spot.angleDeg);
-    if (spot.onSide) {
-      seatOnFlank(ground, az, spot.size, placed.position, placed.quaternion);
-    } else {
-      const x = Math.cos(az) * spot.radialOffset;
-      const z = Math.sin(az) * spot.radialOffset;
-      placed.position.set(x, ground.top(x, z) - 0.03, z);
-      placed.rotation.y = spot.yaw;
-    }
+    placeSpot(ground, spot, placed.position, placed.quaternion);
     placed.add(model);
     group.add(placed);
     anims.push(...anim);

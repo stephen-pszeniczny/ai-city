@@ -25,6 +25,7 @@ import { asteroidApproach, asteroidArc, type Pose, type Turn } from "./flightPat
 import { blocksScreenOpen, flightState } from "./flightState";
 import { applyDoor, doorEnd, doorPlan } from "./hatchDoor";
 import type { View } from "./levels";
+import { BELT_HOME } from "./beltHome";
 import { LOOK } from "./look";
 import {
   inside as insideStation,
@@ -38,7 +39,7 @@ import { vaultDoor } from "./vaultDoor";
 /** Building ↔ screen lean, seconds. */
 export const FLIGHT_SECONDS = 1.2;
 /** The belt view the app opens on (matches the Canvas camera in BeltCanvas). */
-export const BELT_HOME = { position: [0, 22, 78], target: [0, 0, 0] } as const;
+export { BELT_HOME };
 /** Lens: narrow on the belt, wider indoors so the room and window fit. */
 export const FOV = { belt: 38, inside: 55 } as const;
 
