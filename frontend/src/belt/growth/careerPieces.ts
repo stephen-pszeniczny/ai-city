@@ -2,6 +2,7 @@
 // jobsPieces.ts. They're built now and shown once Flight School is.
 import * as THREE from "three";
 
+import { PROP_SPOTS } from "../../interior/deskLayout.ts";
 import { DESK } from "../../interior/deskSize.ts";
 import { LOOK } from "../look.ts";
 import type { Kit } from "../materials.ts";
@@ -276,8 +277,8 @@ export function deskRocket(tint: string, kit: Kit): Piece {
       b.box(0.045, 0.065, 0.006, c.white, polar(degrees, 0.05, 0.07), { turn: turnTo(degrees) });
     }
   });
-  // Between the robot's water glass and the plant.
-  piece.group.position.set(0.69, DESK.topY, 0.74);
+  // On the desk's front edge on the robot's right, past the water glass (deskLayout.PROP_SPOTS).
+  piece.group.position.set(PROP_SPOTS.deskRocket.x, DESK.topY, PROP_SPOTS.deskRocket.z);
   return piece;
 }
 

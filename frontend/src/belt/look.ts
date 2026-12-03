@@ -67,6 +67,32 @@ export const LOOK = {
     },
   },
 
+  /** The robots' rooms: the open desks on the asteroids. */
+  interiors: {
+    desk: {
+      /** Glow of the round pad's edge (0 = off; scales down with the quality level). */
+      padEdgeGlow: 0.9,
+      /** Brightness of the two side monitors' screens (1 = as drawn). */
+      sideMonitorBrightness: 1.0,
+      /** Glow of the thin light under the desk's front edge (0 = off). */
+      deskTrimLight: 1.0,
+    },
+    deskItems: {
+      /** Glow of the data crystal and the lit edges of the little desk items (0 = off). */
+      glow: 1.0,
+      /** Size of the little personal desk items (1 = as designed; keep at 1 or less to clear the desk). */
+      size: 1.0,
+      /** Strength of the soft halo round the career desk's floating orb (0 = off; Balanced scales it by effectScale). */
+      orbHalo: 0.45,
+      /** How far the orb bobs up and down, in desk-item units (0 = still). */
+      orbBob: 0.012,
+    },
+    chair: {
+      /** How far the chair back tilts per radian the robot leans back (1 = the same angle). */
+      backFollow: 1.6,
+    },
+  },
+
   warmUp: {
     /** How long after the belt appears to quietly prepare the station's inside. */
     interiorAfterMs: 1500,

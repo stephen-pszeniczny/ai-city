@@ -14,7 +14,7 @@ export const WORK_SCALE = 0.6825;
 export const MONITOR_AT = new THREE.Vector3(0, 1.36, 0.95);
 export const MONITOR_TURN = new THREE.Euler(0.2, -0.25, 0, "YXZ");
 /** The hologram projector's lens, workspace coordinates. */
-export const PROJECTOR_LENS = new THREE.Vector3(0.74, 0.88, 0.8);
+export const PROJECTOR_LENS = new THREE.Vector3(0.927, 0.88, 0.175);
 
 /** Camera distance from the screen in the screen view (fits the desktop overlay). */
 const SCREEN_VIEW_DISTANCE = 1.24;

@@ -10,10 +10,16 @@ import { shouldAnimate } from "../belt/hold";
 import { useHold } from "../belt/HoldContext";
 
 import type { Detail } from "../belt/lod";
-import { ROBOT } from "./Robot";
+import { PROP_ANCHORS } from "./deskLayout";
+import { ROBOT } from "./robotPoses";
 import { PROJECTOR_LENS } from "./workspace";
 
-const TOP = 0.75;
+const TOP = PROP_ANCHORS.mouse.y;
+/** The lamp turns its shade toward the keyboard. */
+const LAMP_YAW = Math.atan2(
+  -(ROBOT.keys.x - PROP_ANCHORS.lamp.x),
+  -(ROBOT.keys.z - PROP_ANCHORS.lamp.z),
+);
 
 export function DeskProps({
   tint,
@@ -93,7 +99,7 @@ export function DeskProps({
   });
 
   const near = detail === "near";
-  const m = ROBOT.mouse;
+  const m = PROP_ANCHORS.mouse;
   return (
     <group>
       {/* Mouse on its mat. */}
@@ -109,8 +115,8 @@ export function DeskProps({
         <sphereGeometry args={[0.045, 16, 10]} />
       </mesh>
 
-      {/* Plant in a pot, back right. */}
-      <group position={[0.76, TOP, 1.0]}>
+      {/* Plant in a pot, right of the right monitor. */}
+      <group position={[PROP_ANCHORS.plant.x, TOP, PROP_ANCHORS.plant.z]}>
         <mesh position={[0, 0.05, 0]} material={mats.pot} castShadow>
           <cylinderGeometry args={[0.055, 0.042, 0.1, 18]} />
         </mesh>
@@ -135,9 +141,12 @@ export function DeskProps({
         )}
       </group>
 
-      {/* Desk lamp, back left, bending over toward the keyboard. */}
+      {/* Desk lamp, left side, bending over toward the keyboard. */}
       {near && (
-        <group position={[-0.76, TOP, 1.0]} rotation={[0, -0.9, 0]}>
+        <group
+          position={[PROP_ANCHORS.lamp.x, TOP, PROP_ANCHORS.lamp.z]}
+          rotation={[0, LAMP_YAW, 0]}
+        >
           <mesh position={[0, 0.01, 0]} material={mats.dark}>
             <cylinderGeometry args={[0.07, 0.08, 0.02, 20]} />
           </mesh>
@@ -157,15 +166,20 @@ export function DeskProps({
           </group>
         </group>
       )}
-      <group position={[-0.76, TOP, 1.0]} rotation={[0, -0.9, 0]}>
+      <group position={[PROP_ANCHORS.lamp.x, TOP, PROP_ANCHORS.lamp.z]} rotation={[0, LAMP_YAW, 0]}>
         <object3D ref={lampMark} position={[0, 0.3, -0.32]} />
       </group>
 
-      {/* Monitor cable dropping behind the desk. */}
+      {/* Monitor cable: along the top, then over the back edge. */}
       {near && (
-        <mesh position={[0.06, TOP - 0.12, 1.06]} material={mats.cable}>
-          <cylinderGeometry args={[0.008, 0.008, 0.3, 6]} />
-        </mesh>
+        <group position={[PROP_ANCHORS.cable.x, TOP, PROP_ANCHORS.cable.z]}>
+          <mesh position={[0, 0.004, -0.06]} material={mats.cable}>
+            <boxGeometry args={[0.016, 0.008, 0.12]} />
+          </mesh>
+          <mesh position={[0, -0.12, 0.05]} material={mats.cable}>
+            <cylinderGeometry args={[0.008, 0.008, 0.3, 6]} />
+          </mesh>
+        </group>
       )}
 
       {/* Hologram projector: a little box with a glowing lens, aimed up. */}

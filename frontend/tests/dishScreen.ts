@@ -65,7 +65,7 @@ const half = { x: SCREEN.width / 2 + 0.02, y: SCREEN.height / 2 };
 
 /**
  * What must stay clear, each as the outline of a box in workspace coordinates
- * (interior/Robot.tsx, Desk.tsx, DeskProps.tsx, Monitor.tsx).
+ * (interior/Robot.tsx, CurvedDesk.tsx, DeskProps.tsx, Monitor.tsx).
  */
 export const PROTECTED: Record<"robot" | "desk" | "monitor", P[]> = {
   // The robot on its chair, with room to wave, stretch and spin.
