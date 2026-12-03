@@ -7,13 +7,12 @@
 // A rocket leaves a pad nose up, flies its path, and comes down tail first onto its pad
 // (a retro landing: it turns over in the last LOOK.traffic.flipSec seconds), settles there
 // upright, then hides. A far end has no pad: the rocket grows in or shrinks away there.
-// Hidden while the camera is inside the station.
+// Traffic shows from inside the station too, so rockets pass the control rooms' windows.
 import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, type RefObject } from "react";
 import * as THREE from "three";
 
 import type { BuildingId } from "../../api";
-import { insideStation } from "../../interior/stationLayout";
 import type { AsteroidBuilding } from "../asteroids";
 import { BELT_HOME } from "../beltHome";
 import { useHold } from "../HoldContext";
@@ -25,6 +24,7 @@ import type { AsteroidId } from "../surfaceLayout";
 import { padInto, padNormalInto, type Vec3 } from "./padPoints";
 import { buildRocket } from "./rocketKit";
 import { AMBIENT_STYLES, DATA_STYLE, ROCKET_STYLES, type RocketStyle } from "./rocketStyles";
+import { ease } from "./flightEase";
 import { createTrails } from "./trails";
 import { hoverText, pickRocket } from "./trafficHover";
 import {
@@ -40,7 +40,6 @@ import { trafficPreviewOn } from "./trafficPreview";
 import { createSchedule, type Destination, type Flight } from "./trafficSchedule";
 
 const T = LOOK.traffic;
-const TWO_PI = Math.PI * 2;
 /** Most rockets shown at once: the flights, plus any still settling, plus a few forced by a preview. */
 const MAX_ACTIVE = T.maxInAir + 5;
 
@@ -48,9 +47,6 @@ const smooth01 = (x: number): number => {
   const k = x <= 0 ? 0 : x >= 1 ? 1 : x;
   return k * k * (3 - 2 * k);
 };
-/** Position along a flight (0 to 1) from time along it (0 to 1): slow at the ends, steady between. */
-const ease = (u: number): number => u - (T.easeEnds * Math.sin(TWO_PI * u)) / TWO_PI;
-
 /** A pad a rocket leaves or lands on: an asteroid's pad, or the station's top pad when `id` is null. */
 type PadRef = { id: AsteroidId | null; pad: number };
 
@@ -72,6 +68,8 @@ type Active = {
   frozenU: number | null;
   /** Preview only: stand still here, nose along `parkDir`. */
   parked: boolean;
+  /** Preview only: a parked rocket drifts at this velocity (units a second). */
+  vel: THREE.Vector3;
   emitAcc: number;
   /** Where the centre is, and which way the nose points, this frame. */
   pos: THREE.Vector3;
@@ -172,6 +170,7 @@ export function Traffic({
         flipSet: false,
         frozenU: null,
         parked: false,
+        vel: new THREE.Vector3(),
         emitAcc: 0,
         pos: new THREE.Vector3(),
         nose: new THREE.Vector3(0, 1, 0),
@@ -191,10 +190,11 @@ export function Traffic({
     [world],
   );
 
-  // Warm-up, before the first frame is drawn: the first real path draw costs about 600 ms
-  // (it builds the pads' and rocks' models), so one tick runs here, while the app is still
-  // loading, and the first path is ready before any rocket is wanted. The rockets' and
-  // trails' shaders are compiled the same way, so nothing stalls at the first launch.
+  // Warm-up, in the mount effect while the app is still loading: the first real path draw
+  // costs about 600 ms (it builds the pads' and rocks' models), so one tick runs here and the
+  // first path is ready before any rocket is wanted. The rockets' and trails' shaders are
+  // compiled here too (with the scene's lights: compile is given the scene as its third
+  // argument), so nothing stalls at the first launch.
   useEffect(() => {
     const began = performance.now();
     // A flight launched by this tick (a second warm-up, after a remount) is shown like any other.
@@ -208,13 +208,13 @@ export function Traffic({
       }
     });
     try {
-      gl.compile(world.root, camera);
+      gl.compile(world.root, camera, scene);
     } catch {
       // a warm-up only: the first launch still works without it
     }
     for (const o of hidden) o.visible = false;
     preview.warmMs = performance.now() - began;
-  }, [world, clock, gl, camera, preview]);
+  }, [world, clock, gl, camera, preview, scene]);
 
   // Pointer, for the hover check.
   const pointer = useRef({ x: 0, y: 0, in: false });
@@ -305,6 +305,7 @@ export function Traffic({
     slot.flipSet = false;
     slot.frozenU = null;
     slot.parked = false;
+    slot.vel.set(0, 0, 0);
     slot.emitAcc = 0;
     slot.phase = "";
     slot.hasStart = slot.hasEnd = false;
@@ -345,8 +346,9 @@ export function Traffic({
     let burning = false;
     if (a.parked) {
       a.phase = "parked";
-      p.copy(a.pos);
+      p.copy(a.pos).addScaledVector(a.vel, dt);
       h.copy(a.nose);
+      burning = a.vel.lengthSq() > 0;
     } else {
       const path = a.path!;
       const secs = path.seconds;
@@ -456,8 +458,8 @@ export function Traffic({
     const dt = tmp.lastT < 0 ? 0 : Math.min(0.1, t - tmp.lastT);
     tmp.lastT = t;
     const cam = state.camera;
-    const inside = insideStation(cam.position);
-    world.root.visible = !inside && !(import.meta.env.DEV && preview.off);
+    // Traffic shows from inside the station too: it flies past the control rooms' windows.
+    world.root.visible = !(import.meta.env.DEV && preview.off);
 
     // Which points the camera sees, for the schedule's choice of where a spare rocket flies.
     cam.updateMatrixWorld();
@@ -510,7 +512,7 @@ export function Traffic({
     }
     const el = label.current;
     if (el) {
-      const a = hv.until > t && live.current.hoverOn && !inside ? findByFid(hv.id) : undefined;
+      const a = hv.until > t && live.current.hoverOn ? findByFid(hv.id) : undefined;
       if (a && a.group.visible) {
         const text = hoverText(a.dest, live.current.names);
         if (text !== hv.text) {
@@ -641,6 +643,30 @@ export function Traffic({
         s.pos.copy(camera.position).lerp(target.group.position, share);
         s.nose.copy(target.group.position).sub(camera.position).normalize();
         s.nose.cross(new THREE.Vector3(0, 1, 0)).normalize(); // broadside, so it covers the most
+        return s.fid;
+      },
+      /**
+       * A rocket that crosses the picture: `dist` ahead of the camera, moving broadside to its
+       * view at `speed` units a second, in the middle of the picture after `secs` seconds.
+       */
+      flyBy(dist = 18, speed = 3, secs = 3, lift = 0.17) {
+        const s = begin(nextFid--, AMBIENT_STYLES[2 % AMBIENT_STYLES.length]!, null, now(), {
+          kind: "outbound",
+        });
+        if (!s) return null;
+        s.parked = true;
+        const ahead = camera.getWorldDirection(new THREE.Vector3());
+        const side = new THREE.Vector3()
+          .copy(ahead)
+          .cross(new THREE.Vector3(0, 1, 0))
+          .normalize();
+        s.nose.copy(side);
+        s.vel.copy(side).multiplyScalar(speed);
+        s.pos
+          .copy(camera.position)
+          .addScaledVector(ahead, dist)
+          .addScaledVector(side, -speed * secs);
+        s.pos.y += dist * lift; // above the console, in the window
         return s.fid;
       },
       setU(fid: number, u: number) {

@@ -61,6 +61,23 @@ export type PathContext = {
   cameras: Vec3[];
 };
 
+/** A draw in progress: each `step()` makes one try; it returns the path on the step that ends the draw. */
+export type Drawing = { step(): TrafficPath | null };
+type Steps = { path: TrafficPath; steps: Generator<void, number, void> };
+const finish = (g: Generator<void, number, void>): void => {
+  while (!g.next().done);
+};
+/** Run a drawing to its end (for callers that can afford it: tests, `startAt`). */
+export function finishDrawing(d: Drawing): TrafficPath {
+  for (;;) {
+    const p = d.step();
+    if (p) return p;
+  }
+}
+
+/** Counts every try a path draw makes (for tests: a tick may make at most one). */
+export const drawStats = { tries: 0 };
+
 const P = LOOK.traffic.paths;
 /**
  * Half the longest rocket: a rocket counts as a box (and a sphere) this big round its centre
@@ -464,6 +481,14 @@ const jitter = (rng: () => number, s: number, out: Vec3): Vec3 =>
  * straight out of the pad, so a rocket parked there is not turned at launch.
  */
 export function ambientPath(seed: number, t: number, ctx: PathContext): TrafficPath {
+  return finishDrawing(ambientDrawing(seed, t, ctx));
+}
+
+/**
+ * The same draw as `ambientPath`, one try per `step()` (it returns the path on the step that
+ * finishes, null before), so a frame never pays for a whole draw.
+ */
+export function ambientDrawing(seed: number, t: number, ctx: PathContext): Drawing {
   const rng = mulberry32(seed * 7919 + 13);
   const candidates = [OFFICE[0]!, OFFICE[1]!, TOP];
   const first = candidates[Math.floor(rng() * 3)]!;
@@ -494,13 +519,19 @@ export function ambientPath(seed: number, t: number, ctx: PathContext): TrafficP
     (x, y) => Number(facing(y) >= P.facingMin) - Number(facing(x) >= P.facingMin),
   );
   let best: { path: TrafficPath; v: number } | null = null;
-  for (const station of order) {
-    const path = ambientVia(seed, t, ctx, station, outbound, bearing);
-    const v = measure(path, ctx).violation;
-    if (!best || v < best.v) best = { path, v };
-    if (v === 0) break;
-  }
-  return best!.path;
+  let idx = 0;
+  let cur: Steps | null = null;
+  return {
+    step() {
+      cur ??= ambientVia(seed, t, ctx, order[idx]!, outbound, bearing);
+      const r = cur.steps.next();
+      if (!r.done) return null;
+      if (!best || r.value < best.v) best = { path: cur.path, v: r.value };
+      cur = null;
+      idx++;
+      return r.value === 0 || idx >= order.length ? best.path : null;
+    },
+  };
 }
 
 /** One ambient passage through a given station pad (see `ambientPath`). */
@@ -511,7 +542,7 @@ function ambientVia(
   station: End,
   outbound: boolean,
   bearing: number,
-): TrafficPath {
+): Steps {
   const far: End = { fixed: new THREE.Vector3() };
   const [a, b] = outbound ? [station, far] : [far, station];
   const path = newPath(
@@ -525,11 +556,12 @@ function ambientVia(
   const [c1, c2] = [new THREE.Vector3(), new THREE.Vector3()];
   const [from, to, n, up, tmp, tmp2] = vectors(6);
   // The random draws are fixed per seed; `redraw` (a new start time) reuses the same stream.
-  const draw = (t0: number): void => {
+  const draw = function* (t0: number): Generator<void, number, void> {
     const r = mulberry32(seed * 104729 + 7);
     const farPoint = (far as { fixed: Vec3 }).fixed;
     let best: Saved | null = null;
     for (let k = 0; k < P.tries; k++) {
+      drawStats.tries++;
       const D = P.farRange[0] + r() * (P.farRange[1] - P.farRange[0]);
       // Traffic for the pad on top of the station comes and goes above the ring plane.
       const y = (r() < 0.5 && station !== TOP ? -1 : 1) * (P.heightBase + r() * P.heightRange);
@@ -596,12 +628,13 @@ function ambientVia(
       const v = measure(path, ctx).violation;
       if (!best || v < best.v) best = save(path, v, farPoint);
       if (v === 0) break;
+      yield; // one try per step: the caller spreads a draw across frames
     }
     restore(path, best!, farPoint);
+    return best!.v;
   };
-  path.redraw = draw;
-  draw(t);
-  return path;
+  path.redraw = (t0) => finish(draw(t0));
+  return { path, steps: draw(t) };
 }
 
 // ---------------------------------------------------------------- the data rocket's return
@@ -617,31 +650,38 @@ export function returnPath(
   t0: number,
   ctx: PathContext,
 ): TrafficPath {
-  // The Post Office has two pads; the loop uses the one that comes out clear (its layout pad first).
-  let best: { path: TrafficPath; v: number } | null = null;
-  for (let pad = 0; pad < (id === "mail" ? 2 : 1); pad++) {
-    const path = returnVia(id, pad, seed, t0, ctx);
-    const v = measure(path, ctx).violation;
-    if (!best || v < best.v) best = { path, v };
-    if (v === 0) break;
-  }
-  return best!.path;
+  return finishDrawing(returnDrawing(id, seed, t0, ctx));
 }
 
-function returnVia(
-  id: AsteroidId,
-  pad: number,
-  seed: number,
-  t0: number,
-  ctx: PathContext,
-): TrafficPath {
+/** `returnPath`, one try per `step()` (see `ambientDrawing`). */
+export function returnDrawing(id: AsteroidId, seed: number, t0: number, ctx: PathContext): Drawing {
+  // The Post Office has two pads; the loop uses the one that comes out clear (its layout pad first).
+  let best: { path: TrafficPath; v: number } | null = null;
+  let pad = 0;
+  let cur: Steps | null = null;
+  const pads = id === "mail" ? 2 : 1;
+  return {
+    step() {
+      cur ??= returnVia(id, pad, seed, t0, ctx);
+      const r = cur.steps.next();
+      if (!r.done) return null;
+      if (!best || r.value < best.v) best = { path: cur.path, v: r.value };
+      cur = null;
+      pad++;
+      return r.value === 0 || pad >= pads ? best.path : null;
+    },
+  };
+}
+
+function returnVia(id: AsteroidId, pad: number, seed: number, t0: number, ctx: PathContext): Steps {
   const end: End = { id, pad };
   const path = newPath("return", end, end, ctx, id, pad);
   const [c1, c2, from, to, nA, nB, upA, upB, side, tmp, tmp2, sA, sB] = vectors(13);
-  const draw = (start: number): void => {
+  const draw = function* (start: number): Generator<void, number, void> {
     const r = mulberry32(seed * 15485863 + 3);
     let best: Saved | null = null;
     for (let k = 0; k < P.returnTries; k++) {
+      drawStats.tries++;
       const reach = P.returnReach[0] + r() * (P.returnReach[1] - P.returnReach[0]);
       const lean = P.loopLeanBase + r() * P.loopLeanRange;
       const L = (reach + 1) / 0.72;
@@ -705,12 +745,13 @@ function returnVia(
       const v = m.violation + reachMiss * 2;
       if (!best || v < best.v) best = save(path, v);
       if (v === 0) break;
+      yield;
     }
     restore(path, best!);
+    return best!.v;
   };
-  path.redraw = draw;
-  draw(t0);
-  return path;
+  path.redraw = (t) => finish(draw(t));
+  return { path, steps: draw(t0) };
 }
 
 /** Start the path at `t0`: it is drawn again for that moment. Allocates; call it once per flight. */

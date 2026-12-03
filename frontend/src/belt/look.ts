@@ -324,6 +324,12 @@ export const LOOK = {
     prepSec: 8,
     /** A path drawn this long ago is drawn again before it flies (the world has moved on). */
     staleSec: 15,
+    /** An ambient rocket whose path crosses nobody's view is drawn again; after this long with the sky empty the next one flies anyway. */
+    emptyLaunchSec: 4,
+    /** An ambient path is kept only if at least this many of five points along it (20% to 80%) are inside the camera's view. */
+    crossMinSeen: 3,
+    /** The last rocket in the sky is replaced this many seconds before it lands. */
+    overlapSec: 5,
     /** Data routes that can wait for a free slot. */
     dataQueueMax: 32,
     /** How long a rocket's hover label stays up after the pointer is on it. */
@@ -363,9 +369,9 @@ export const LOOK = {
     /** Fire lasts this share of trailLife, so the hot core stays near the nozzle. */
     fireShare: 0.2,
     /** Fire brightness (bloom picks it up; scaled by the quality level's glow). */
-    fireBrightness: 2.2,
+    fireBrightness: 2.8,
     /** Peak opacity of a smoke puff. */
-    smokeAlpha: 0.55,
+    smokeAlpha: 0.65,
     /** How fast fire and smoke drift back from the nozzle, in scene units per second. */
     fireSpeed: 0.6,
     smokeSpeed: 0.25,

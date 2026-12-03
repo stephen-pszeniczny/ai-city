@@ -14,6 +14,8 @@
 //
 // Flight records are pooled (maxInAir of them), and `launched` / `landed` are reused arrays,
 // valid until the next tick: nothing is allocated per tick once the paths are drawn.
+import * as THREE from "three";
+
 import type { BuildingId } from "../../api";
 import { mulberry32 } from "../../interior/robotBrain.ts";
 import { LOOK } from "../look.ts";
@@ -22,10 +24,13 @@ import type { QualityLevel } from "../quality.ts";
 import type { AsteroidId } from "../surfaceLayout.ts";
 import type { Vec3 } from "./padPoints.ts";
 import { AMBIENT_STYLES, DATA_STYLE, ROCKET_STYLES, type RocketStyle } from "./rocketStyles.ts";
+import { ease } from "./flightEase.ts";
 import {
-  ambientPath,
-  returnPath,
+  ambientDrawing,
+  pointAt,
+  returnDrawing,
   shiftStart,
+  type Drawing,
   type PathContext,
   type TrafficPath,
 } from "./trafficPaths.ts";
@@ -50,10 +55,11 @@ export type Flight = {
 
 /** How paths are drawn: the real ones by default, stubs in tests, the data path from Task 6. */
 export type PathFactories = {
-  ambient(seed: number, t0: number, ctx: PathContext): TrafficPath;
-  ret(id: AsteroidId, seed: number, t0: number, ctx: PathContext): TrafficPath;
+  /** A factory gives the path, or a Drawing that makes it one try per tick. */
+  ambient(seed: number, t0: number, ctx: PathContext): TrafficPath | Drawing;
+  ret(id: AsteroidId, seed: number, t0: number, ctx: PathContext): TrafficPath | Drawing;
   /** Without one, data routes wait in the queue until `attachDataPath` gives one. */
-  data?(route: BeltRoute, seed: number, t0: number, ctx: PathContext): TrafficPath;
+  data?(route: BeltRoute, seed: number, t0: number, ctx: PathContext): TrafficPath | Drawing;
 };
 
 export type ScheduleOpts = {
@@ -97,13 +103,14 @@ const empty = (): Ready => ({ path: null, at: -Infinity });
 const between = (rng: () => number, range: readonly number[]): number =>
   range[0]! + rng() * (range[1]! - range[0]!);
 const QUEUE = T.dataQueueMax;
+const CROSS_AT = [0.2, 0.35, 0.5, 0.65, 0.8];
 
 export function createSchedule(opts: ScheduleOpts): Schedule {
   const rng = mulberry32(opts.seed * 2654435761 + 1);
   const ctx = opts.ctx;
   const make: PathFactories = {
-    ambient: opts.paths?.ambient ?? ambientPath,
-    ret: opts.paths?.ret ?? returnPath,
+    ambient: opts.paths?.ambient ?? ambientDrawing,
+    ret: opts.paths?.ret ?? returnDrawing,
     data: opts.paths?.data,
   };
   let ambientSeed = opts.seed * 31 + 1;
@@ -143,6 +150,15 @@ export function createSchedule(opts: ScheduleOpts): Schedule {
   let started = false;
   let ambientAt = 0;
   let lastLaunch = -Infinity;
+  /** Since when the sky has held fewer than minInAir (-1 while it has not). */
+  let emptySince = -1;
+  const scratch = new THREE.Vector3();
+  /** Is the path seen across the view: at least crossMinSeen of the points along it are inside the camera's frustum? */
+  const crosses = (p: TrafficPath, inView: (v: Vec3) => boolean): boolean => {
+    let seen = 0;
+    for (const u of CROSS_AT) if (inView(pointAt(p, ease(u), scratch))) seen++;
+    return seen >= T.crossMinSeen;
+  };
 
   const stale = (r: Ready, t: number) => r.path === null || t - r.at > T.staleSec;
 
@@ -163,18 +179,38 @@ export function createSchedule(opts: ScheduleOpts): Schedule {
     }
   }
 
-  /** Draw one path, if any is wanted. At most one per tick, whatever the order of need. */
-  function drawOne(t: number, hold: boolean): void {
-    const aim = t + T.staleSec / 2; // launches happen about halfway through a path's shelf life
-    if (!hold && qLen > 0 && make.data && stale(dataReady, t)) {
-      dataReady.path = make.data(routes[qHead]!, dataSeed++, aim, ctx);
-      dataReady.at = t;
+  /** The draw in progress, if any: it gets one try per tick until it ends. */
+  let drawing: { d: Drawing; into: Ready; at: number } | null = null;
+  const isDrawing = (x: TrafficPath | Drawing): x is Drawing => "step" in x;
+  /** Start drawing into `into` (a ready path is taken at once; a Drawing gets its first try now). */
+  function begin(into: Ready, made: TrafficPath | Drawing, t: number): void {
+    if (!isDrawing(made)) {
+      into.path = made;
+      into.at = t;
       return;
     }
+    drawing = { d: made, into, at: t };
+    stepDrawing();
+  }
+  function stepDrawing(): void {
+    const cur = drawing!;
+    const path = cur.d.step();
+    if (path) {
+      cur.into.path = path;
+      cur.into.at = cur.at;
+      drawing = null;
+    }
+  }
+
+  /** Make one try at one path, if any is wanted. At most one try per tick, whatever the order of need. */
+  function drawOne(t: number, hold: boolean): void {
+    if (drawing) return stepDrawing();
+    const aim = t + T.staleSec / 2; // launches happen about halfway through a path's shelf life
+    if (!hold && qLen > 0 && make.data && stale(dataReady, t)) {
+      return begin(dataReady, make.data(routes[qHead]!, dataSeed++, aim, ctx), t);
+    }
     if (ambient.path === null) {
-      ambient.path = make.ambient(ambientSeed++, aim, ctx);
-      ambient.at = t;
-      return;
+      return begin(ambient, make.ambient(ambientSeed++, aim, ctx), t);
     }
     if (!hold) {
       let pick = -1;
@@ -183,16 +219,11 @@ export function createSchedule(opts: ScheduleOpts): Schedule {
         if (pick < 0 || dueAt[i]! < dueAt[pick]!) pick = i;
       }
       if (pick >= 0) {
-        const r = rets[pick]!;
-        r.path = make.ret(IDS[pick]!, returnSeed++, Math.max(dueAt[pick]!, t), ctx);
-        r.at = t;
-        return;
+        const made = make.ret(IDS[pick]!, returnSeed++, Math.max(dueAt[pick]!, t), ctx);
+        return begin(rets[pick]!, made, t);
       }
     }
-    if (stale(ambient, t)) {
-      ambient.path = make.ambient(ambientSeed++, aim, ctx);
-      ambient.at = t;
-    }
+    if (stale(ambient, t)) begin(ambient, make.ambient(ambientSeed++, aim, ctx), t);
   }
 
   function launch(t: number, r: Ready, style: RocketStyle, dest: Destination): Flight | null {
@@ -226,8 +257,13 @@ export function createSchedule(opts: ScheduleOpts): Schedule {
 
   function pickLaunch(t: number, hold: boolean, inView: (p: Vec3) => boolean): void {
     const count = air.length;
+    // The last flights in the sky are replaced a few seconds before they land, so it is never empty.
+    let fresh = 0;
+    for (const f of air) if (t < f.startedAt + f.path.seconds - T.overlapSec) fresh++;
+    const ending = !hold && fresh < T.minInAir && count > 0;
+    if (fresh >= T.minInAir) emptySince = -1;
     if (count >= T.maxInAir) return;
-    const forced = count < T.minInAir;
+    const forced = count < T.minInAir || ending;
     if (hold && !forced) return;
     const spaced = t - lastLaunch >= T.launchGapSec;
     if (!forced && !spaced) return;
@@ -248,17 +284,19 @@ export function createSchedule(opts: ScheduleOpts): Schedule {
     }
     const wantsAmbient = forced || t >= ambientAt;
     if (wantsAmbient && ambient.path) {
-      if (!forced) {
-        // An optional ambient rocket only flies where it can be seen.
-        const p = ambient.path;
-        shiftStart(p, t);
-        if (!(inView(p.from()) || inView(p.to()))) {
-          ambientAt = t + 2;
-          return;
-        }
+      const p = ambient.path;
+      // An ambient rocket should cross the view: some point along it is seen. One that does
+      // not is drawn again with the next seed; but the sky never sits empty longer than
+      // emptyLaunchSec, so after that the next one flies wherever it goes.
+      shiftStart(p, t);
+      if (forced && emptySince < 0) emptySince = t;
+      const patient = forced && t - emptySince < T.emptyLaunchSec;
+      if (!crosses(p, inView) && (patient || !forced)) {
+        ambient.path = null;
+        ambientAt = Math.min(ambientAt, t + 2);
+        return;
       }
       const style = AMBIENT_STYLES[Math.floor(rng() * AMBIENT_STYLES.length)]!;
-      const p = ambient.path;
       const dest = p.kind !== "inbound" ? OUTBOUND : p.home ? THERE[p.home]! : STATION;
       if (launch(t, ambient, style, dest)) ambientAt = t + between(rng, T.ambientEverySec);
       return;

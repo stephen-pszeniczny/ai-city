@@ -63,3 +63,16 @@ test("the trail mesh takes no clicks either, even with a live puff on the ray", 
   assert.ok(hits.length > 0 && hits.every((h) => h.object === asteroid));
   trails.dispose();
 });
+
+test("control: a rocket mesh whose raycast is put back is hit first (so the test above bites)", () => {
+  const { asteroid, root } = scene();
+  const rocket = buildRocket(DATA_STYLE, kit);
+  rocket.position.set(0, 0, -5);
+  root.add(rocket);
+  rocket.traverse((o) => {
+    if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).raycast = THREE.Mesh.prototype.raycast;
+  });
+  const hits = through(root);
+  assert.ok(hits.length > 1, "something besides the asteroid is hit");
+  assert.notEqual(hits[0]!.object, asteroid, "the rocket is nearer than the asteroid");
+});
