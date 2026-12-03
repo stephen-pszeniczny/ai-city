@@ -68,6 +68,24 @@ const cyl = (rt: number, rb: number, h: number, seg = 12) =>
   new THREE.CylinderGeometry(rt, rb, h, seg);
 const HALF_PI = Math.PI / 2;
 
+/** How much bigger than drawn each model stands (they must read from the desk camera). */
+export const KIND_SCALE: Record<string, number> = {
+  dish: 1.4,
+  rocket: 1.3,
+  parcels: 1.45,
+  dumbbell: 1.4,
+  blueprint: 1.4,
+  frame: 1.5,
+  books: 1.5,
+  folders: 1.3,
+  logbook: 1.4,
+  letterTray: 1.3,
+  bottle: 1.5,
+  wrench: 1.4,
+  mug: 1.8,
+  crystal: 1.5,
+};
+
 type Builder = (m: DeskItemMats, fine: boolean) => THREE.Group;
 
 const BUILDERS: Record<string, Builder> = {
@@ -88,19 +106,19 @@ const BUILDERS: Record<string, Builder> = {
     g.add(head);
     return g;
   },
-  /** A stack of three folders, each a little turned, with tabs. */
+  /** A stack of eight folders, each a little turned, with tabs. */
   folders: (m, fine) => {
     const g = new THREE.Group();
-    const cols = [m.kraft, m.tint, m.blue];
+    const cols = [m.kraft, m.tint, m.blue, m.kraft, m.tint, m.blue, m.kraft, m.tint];
     cols.forEach((c, i) => {
       const f = new THREE.Group();
       f.position.y = 0.006 + i * 0.012;
-      f.rotation.y = (i - 1) * 0.09;
-      add(f, box(0.12, 0.01, 0.15), c, 0, 0, 0);
-      if (fine) add(f, box(0.04, 0.01, 0.014), c, (i - 1) * 0.03, 0, -0.082);
+      f.rotation.y = ((i % 3) - 1) * 0.08;
+      add(f, box(0.11, 0.01, 0.14), c, 0, 0, 0);
+      if (fine) add(f, box(0.035, 0.01, 0.014), c, ((i % 3) - 1) * 0.03, 0, -0.076);
       g.add(f);
     });
-    if (fine) add(g, box(0.1, 0.002, 0.13), m.paper, 0, 0.042, 0, [0, 0.12, 0]);
+    if (fine) add(g, box(0.09, 0.002, 0.12), m.paper, 0, 0.09, 0, [0, 0.12, 0]);
     return g;
   },
   /** A model rocket on a little launch stand. */
@@ -132,14 +150,19 @@ const BUILDERS: Record<string, Builder> = {
     }
     return g;
   },
-  /** A pilot's logbook: a closed book with a cover band and a ribbon. */
+  /** A pilot's logbook standing upright on a little block: cover band and ribbon. */
   logbook: (m, fine) => {
     const g = new THREE.Group();
-    add(g, box(0.1, 0.022, 0.14), m.tint, 0, 0.011, 0);
-    add(g, box(0.094, 0.014, 0.136), m.paper, 0.003, 0.011, 0.002);
-    add(g, box(0.01, 0.022, 0.14), m.dark, -0.045, 0.011, 0);
-    add(g, box(0.1, 0.0035, 0.012), m.glow, 0, 0.0235, 0.03);
-    if (fine) add(g, box(0.008, 0.002, 0.05), m.red, 0.03, 0.0235, 0.075);
+    add(g, box(0.05, 0.012, 0.05), m.dark, 0, 0.006, 0);
+    const b = new THREE.Group();
+    b.position.set(0, 0.012, 0);
+    b.rotation.x = -0.15;
+    add(b, box(0.1, 0.14, 0.022), m.tint, 0, 0.07, 0);
+    add(b, box(0.094, 0.134, 0.016), m.paper, 0.003, 0.07, 0.002);
+    add(b, box(0.01, 0.14, 0.024), m.dark, -0.045, 0.07, 0);
+    add(b, box(0.1, 0.012, 0.0235), m.glow, 0, 0.1, 0);
+    if (fine) add(b, box(0.008, 0.05, 0.002), m.red, 0.03, 0.045, 0.0125);
+    g.add(b);
     return g;
   },
   /** A stack of brown parcels with tape. */
@@ -155,12 +178,12 @@ const BUILDERS: Record<string, Builder> = {
   /** A letter tray holding a few envelopes. */
   letterTray: (m, fine) => {
     const g = new THREE.Group();
-    add(g, box(0.17, 0.008, 0.12), m.dark, 0, 0.004, 0);
-    add(g, box(0.17, 0.05, 0.008), m.dark, 0, 0.03, -0.056);
-    add(g, box(0.008, 0.035, 0.12), m.dark, -0.081, 0.022, 0);
-    add(g, box(0.008, 0.035, 0.12), m.dark, 0.081, 0.022, 0);
+    add(g, box(0.15, 0.008, 0.11), m.dark, 0, 0.004, 0);
+    add(g, box(0.15, 0.06, 0.008), m.dark, 0, 0.034, -0.051);
+    add(g, box(0.008, 0.04, 0.11), m.dark, -0.071, 0.024, 0);
+    add(g, box(0.008, 0.04, 0.11), m.dark, 0.071, 0.024, 0);
     for (let i = 0; i < (fine ? 3 : 2); i++) {
-      const e = add(g, box(0.12, 0.09, 0.003), m.paper, (i - 1) * 0.012, 0.05, -0.02 + i * 0.012);
+      const e = add(g, box(0.11, 0.08, 0.003), m.paper, (i - 1) * 0.012, 0.05, -0.02 + i * 0.012);
       e.rotation.x = -0.3 - i * 0.06;
       if (fine)
         add(
@@ -195,27 +218,33 @@ const BUILDERS: Record<string, Builder> = {
     if (fine) add(g, cyl(0.0305, 0.0305, 0.008, 14), m.glow, 0, 0.04, 0);
     return g;
   },
-  /** Two rolled blueprints with ties. */
+  /** Rolled blueprints standing in a round holder. */
   blueprint: (m, fine) => {
     const g = new THREE.Group();
-    add(g, cyl(0.022, 0.022, 0.15, 12), m.blue, 0, 0.0235, -0.015, [0, 0, HALF_PI]);
-    add(g, cyl(0.016, 0.016, 0.13, 10), m.paper, 0.005, 0.0165, 0.03, [0, 0, HALF_PI]);
-    add(g, cyl(0.0235, 0.0235, 0.01, 12), m.tint, -0.03, 0.0235, -0.015, [0, 0, HALF_PI]);
+    add(g, cyl(0.05, 0.045, 0.06, 14), m.dark, 0, 0.03, 0);
+    add(g, cyl(0.051, 0.051, 0.008, 14), m.tint, 0, 0.056, 0);
+    add(g, cyl(0.02, 0.02, 0.13, 12), m.blue, -0.012, 0.115, 0.008);
+    add(g, cyl(0.017, 0.017, 0.12, 10), m.paper, 0.018, 0.11, -0.006);
     if (fine) {
-      add(g, cyl(0.0235, 0.0235, 0.01, 12), m.tint, 0.03, 0.0235, -0.015, [0, 0, HALF_PI]);
-      add(g, cyl(0.0165, 0.0165, 0.008, 10), m.red, 0.005, 0.0165, 0.03, [0, 0, HALF_PI]);
+      add(g, cyl(0.015, 0.015, 0.1, 10), m.paper, 0.0, 0.1, -0.026);
+      add(g, cyl(0.0205, 0.0205, 0.008, 12), m.red, -0.012, 0.15, 0.008);
     }
     return g;
   },
-  /** An open-ended wrench lying flat. */
+  /** An open-ended wrench standing on its ring end in a small base. */
   wrench: (m, fine) => {
     const g = new THREE.Group();
-    add(g, box(0.12, 0.008, 0.02), m.metal, 0, 0.004, 0);
+    add(g, cyl(0.035, 0.04, 0.012, 12), m.dark, 0, 0.006, 0);
+    const w = new THREE.Group();
+    w.position.set(0, 0.03, 0);
+    w.rotation.set(0, 0, HALF_PI);
+    add(w, box(0.12, 0.008, 0.02), m.metal, 0, 0, 0);
     const jaw = new THREE.TorusGeometry(0.018, 0.007, 5, 10, 5.2);
-    add(g, jaw, m.metal, 0.07, 0.007, 0, [HALF_PI, 0, 0.5]).rotation.set(HALF_PI, 0, -2.6);
+    add(w, jaw, m.metal, 0.07, 0, 0, [HALF_PI, 0, 0]).rotation.set(HALF_PI, 0, -2.6);
     const ring = fine ? new THREE.TorusGeometry(0.016, 0.006, 5, 10) : jaw;
-    add(g, ring, m.metal, -0.07, 0.007, 0, [HALF_PI, 0, 0.5]);
-    if (fine) add(g, box(0.05, 0.002, 0.008), m.tint, 0, 0.0085, 0);
+    add(w, ring, m.metal, -0.07, 0, 0, [HALF_PI, 0, 0.5]);
+    if (fine) add(w, box(0.05, 0.002, 0.008), m.tint, 0, 0.0045, 0);
+    g.add(w);
     return g;
   },
   /** A standing frame holding an abstract pattern of plain shapes (never a photo). */
@@ -224,25 +253,26 @@ const BUILDERS: Record<string, Builder> = {
     const f = new THREE.Group();
     f.position.set(0, 0.015, 0);
     f.rotation.x = -0.2;
-    add(f, box(0.13, 0.1, 0.012), m.metal, 0, 0.05, 0);
-    add(f, box(0.11, 0.08, 0.004), m.dark, 0, 0.05, 0.005);
-    add(f, box(0.05, 0.07, 0.002), m.tint, -0.027, 0.05, 0.0075);
-    add(f, box(0.04, 0.032, 0.002), m.kraft, 0.03, 0.073, 0.0075);
-    add(f, box(0.04, 0.03, 0.002), m.paper, 0.03, 0.03, 0.0075);
+    add(f, box(0.15, 0.12, 0.012), m.metal, 0, 0.06, 0);
+    add(f, box(0.13, 0.1, 0.004), m.dark, 0, 0.06, 0.005);
+    add(f, box(0.06, 0.09, 0.002), m.tint, -0.032, 0.06, 0.0075);
+    add(f, box(0.048, 0.042, 0.002), m.kraft, 0.036, 0.087, 0.0075);
+    add(f, box(0.048, 0.04, 0.002), m.paper, 0.036, 0.035, 0.0075);
     if (fine) {
-      const dot = add(f, cyl(0.009, 0.009, 0.002, 12), m.glow, 0.03, 0.05, 0.0085);
+      const dot = add(f, cyl(0.009, 0.009, 0.002, 12), m.glow, 0.036, 0.06, 0.0085);
       dot.rotation.x = HALF_PI;
     }
     add(g, box(0.05, 0.075, 0.006), m.metal, 0, 0.04, -0.034, [0.45, 0, 0]);
+    g.add(f);
     return g;
   },
   /** A mug with a handle and a dark drink. */
   mug: (m, fine) => {
     const g = new THREE.Group();
-    add(g, cyl(0.027, 0.024, 0.065, 14), m.paper, 0, 0.0325, 0);
-    add(g, cyl(0.0235, 0.0235, 0.002, 14), m.dark, 0, 0.0645, 0);
-    add(g, new THREE.TorusGeometry(0.016, 0.0045, 6, 10), m.paper, 0.033, 0.034, 0);
-    if (fine) add(g, cyl(0.0272, 0.0272, 0.008, 14), m.tint, 0, 0.02, 0);
+    add(g, cyl(0.027, 0.024, 0.12, 14), m.paper, 0, 0.06, 0);
+    add(g, cyl(0.0235, 0.0235, 0.002, 14), m.dark, 0, 0.119, 0);
+    add(g, new THREE.TorusGeometry(0.024, 0.0045, 6, 10), m.paper, 0.033, 0.065, 0);
+    if (fine) add(g, cyl(0.0272, 0.0272, 0.01, 14), m.tint, 0, 0.035, 0);
     return g;
   },
   /** A short stack of books, each a little turned. */
@@ -264,8 +294,8 @@ const BUILDERS: Record<string, Builder> = {
     const g = new THREE.Group();
     add(g, cyl(0.04, 0.045, 0.014, 6), m.dark, 0, 0.007, 0);
     add(g, cyl(0.026, 0.03, 0.006, 6), m.glow, 0, 0.017, 0);
-    const c = add(g, new THREE.OctahedronGeometry(0.03), m.crystal, 0, 0.085, 0);
-    c.scale.set(1, 1.7, 1);
+    const c = add(g, new THREE.OctahedronGeometry(0.03), m.crystal, 0, 0.1, 0);
+    c.scale.set(1, 2.2, 1);
     c.castShadow = false;
     if (fine) {
       add(g, new THREE.OctahedronGeometry(0.011), m.crystal, 0.03, 0.06, 0.012).castShadow = false;
@@ -280,7 +310,12 @@ const BUILDERS: Record<string, Builder> = {
 export function buildDeskItem(kind: string, mats: DeskItemMats, fine: boolean): THREE.Group {
   const build = BUILDERS[kind];
   if (!build) throw new Error(`no desk item "${kind}"`);
-  const g = build(mats, fine);
+  const inner = build(mats, fine);
+  inner.scale.setScalar(KIND_SCALE[kind] ?? 1);
+  const g = new THREE.Group();
   g.name = `deskItem-${kind}`;
+  g.add(inner);
+  // rest the lowest point exactly on the desk top
+  inner.position.y -= new THREE.Box3().setFromObject(g).min.y;
   return g;
 }

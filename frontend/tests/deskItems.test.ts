@@ -16,8 +16,9 @@ import {
 } from "../src/interior/deskItemModels.ts";
 import { stampBuilding } from "../src/interior/deskParts.ts";
 import { SIDE_MONITOR_FOOT, SIDE_MONITOR_R } from "../src/interior/deskLayout.ts";
+import { BODY_R } from "../src/interior/deskSize.ts";
 import { ROBOT } from "../src/interior/robotPoses.ts";
-import { MONITOR_AT } from "../src/interior/workspace.ts";
+import { DESK_SPOT, MONITOR_AT, WORK_SCALE, workToDeck } from "../src/interior/workspace.ts";
 
 const ASTEROIDS: BuildingId[] = [
   "jobs",
@@ -134,7 +135,7 @@ test("each item model fits its footprint, is low and is clickable as its buildin
       const box = new THREE.Box3().setFromObject(g);
       assert.ok(!box.isEmpty(), `${it.kind} has geometry`);
       assert.ok(box.min.y >= -1e-6, `${it.kind} sits on the top`);
-      assert.ok(box.max.y <= 0.25, `${it.kind} stays low: ${box.max.y}`);
+      assert.ok(box.max.y <= 0.3, `${it.kind} stays low: ${box.max.y}`);
       // the farthest vertex from the item's centre, over the desk top
       g.updateMatrixWorld(true);
       let reach = 0;
@@ -147,6 +148,10 @@ test("each item model fits its footprint, is low and is clickable as its buildin
           reach = Math.max(reach, Math.hypot(v.x, v.z));
         }
       });
+      assert.ok(
+        reach <= ITEM_RADIUS[it.kind] * LOOK.interiors.deskItems.size + 1e-6,
+        `${it.kind} reach ${reach.toFixed(3)} > radius ${ITEM_RADIUS[it.kind]}`,
+      );
       g.traverse((o) => {
         if (o !== g) assert.equal(o.userData.buildingId, id);
       });
@@ -193,4 +198,52 @@ test("one shared material set serves every item, and Balanced drops the smallest
 test("the look knobs exist: item glow and size", () => {
   assert.ok(LOOK.interiors.deskItems.glow >= 0);
   assert.ok(LOOK.interiors.deskItems.size > 0);
+});
+
+test("seen from the desk camera, each item is clear of the robot and big enough to read", () => {
+  const cam = new THREE.PerspectiveCamera(55, 1440 / 900, 0.05, 100);
+  cam.position.copy(DESK_SPOT.camera);
+  cam.lookAt(DESK_SPOT.screen);
+  cam.updateMatrixWorld(true);
+  cam.updateProjectionMatrix();
+  const shot = (deck: THREE.Vector3) => {
+    const p = deck.clone().project(cam);
+    return { x: ((p.x + 1) / 2) * 1440, y: ((1 - p.y) / 2) * 900 };
+  };
+  // the robot's body: a cylinder about the seat (work units), y 0.5 to 1.32, BODY_R wide
+  const camWork = new THREE.Vector3(1.7, 3.4, -3.7);
+  const blocked = (pt: THREE.Vector3) => {
+    const d = pt.clone().sub(camWork);
+    // march along the ray from the camera to the point
+    for (let t = 0; t < 1; t += 0.004) {
+      const q = camWork.clone().addScaledVector(d, t);
+      if (q.y >= 0.5 && q.y <= 1.32 && Math.hypot(q.x, q.z) <= BODY_R) return true;
+    }
+    return false;
+  };
+  const mats = deskItemMaterials("#44aaff", "high");
+  for (const id of ASTEROIDS) {
+    for (const it of deskItemsFor(id)) {
+      const g = buildDeskItem(it.kind, mats, true);
+      g.scale.setScalar(LOOK.interiors.deskItems.size);
+      const place = itemPlace(it);
+      g.rotation.y = place.yaw;
+      g.position.set(place.x, place.y, place.z);
+      g.updateMatrixWorld(true);
+      const bb = new THREE.Box3().setFromObject(g);
+      const pts: THREE.Vector3[] = [];
+      for (const x of [bb.min.x, (bb.min.x + bb.max.x) / 2, bb.max.x])
+        for (const y of [bb.min.y, (bb.min.y + bb.max.y) / 2, bb.max.y])
+          for (const z of [bb.min.z, (bb.min.z + bb.max.z) / 2, bb.max.z])
+            pts.push(new THREE.Vector3(x, y, z));
+      const seen = pts.filter((p) => !blocked(p)).length / pts.length;
+      assert.ok(seen >= 0.8, `${id}/${it.kind}: only ${(seen * 100).toFixed(0)}% visible`);
+      const px = pts.map((p) => shot(workToDeck(p)));
+      const w = Math.max(...px.map((p) => p.x)) - Math.min(...px.map((p) => p.x));
+      const h = Math.max(...px.map((p) => p.y)) - Math.min(...px.map((p) => p.y));
+      assert.ok(Math.max(w, h) >= 36, `${id}/${it.kind}: ${w.toFixed(0)}x${h.toFixed(0)} px`);
+    }
+  }
+  disposeDeskItemMaterials(mats);
+  assert.ok(WORK_SCALE > 0);
 });

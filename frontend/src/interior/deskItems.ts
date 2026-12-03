@@ -13,57 +13,57 @@ export type DeskItemSpot = { kind: string; angleDeg: number; inset: number; yaw:
 
 /** Each item's footprint radius (work units): the clearances are measured with it. */
 export const ITEM_RADIUS: Record<string, number> = {
-  dish: 0.08,
-  folders: 0.11,
-  rocket: 0.07,
+  dish: 0.105,
+  folders: 0.13,
+  rocket: 0.09,
   logbook: 0.09,
-  parcels: 0.1,
-  letterTray: 0.11,
-  dumbbell: 0.1,
-  bottle: 0.04,
-  blueprint: 0.1,
-  wrench: 0.1,
-  frame: 0.09,
-  mug: 0.05,
-  books: 0.09,
-  crystal: 0.06,
+  parcels: 0.135,
+  letterTray: 0.125,
+  dumbbell: 0.12,
+  bottle: 0.05,
+  blueprint: 0.075,
+  wrench: 0.07,
+  frame: 0.125,
+  mug: 0.12,
+  books: 0.115,
+  crystal: 0.07,
 };
 
-// Two spots on the strip, behind the keyboard, either side of the main screen's foot: clear of
-// the mouse, the gadget, the side monitors' stands and the projector.
-const L = -22;
-const R = 22;
-const INSET = 0.5;
+// Two spots on the desk top, chosen against the building view's camera (behind the robot, to its
+// left on screen): A is the desk's front corner on the robot's left (x negative) beside the left
+// side monitor, in the clear; B is behind the keyboard to the right of the main screen's foot.
+const A = { angleDeg: -54, inset: 0.2 };
+const B = { angleDeg: 20, inset: 0.5 };
 
-/** Every asteroid's items (the station's rooms have none). */
+/** Every asteroid's items: its signature item at A, the second at B (the station has none). */
 export const DESK_ITEMS: Record<string, DeskItemSpot[]> = {
   jobs: [
-    { kind: "dish", angleDeg: L, inset: INSET, yaw: 0.3 },
-    { kind: "folders", angleDeg: R, inset: INSET, yaw: -0.2 },
+    { kind: "dish", ...A, yaw: 0.3 },
+    { kind: "folders", ...B, yaw: -0.2 },
   ],
   career: [
-    { kind: "rocket", angleDeg: L, inset: INSET, yaw: 0 },
-    { kind: "logbook", angleDeg: R, inset: INSET, yaw: 0.25 },
+    { kind: "rocket", ...A, yaw: 0 },
+    { kind: "logbook", ...B, yaw: 0.25 },
   ],
   mail: [
-    { kind: "parcels", angleDeg: L, inset: INSET, yaw: 0.2 },
-    { kind: "letterTray", angleDeg: R, inset: INSET, yaw: -0.15 },
+    { kind: "parcels", ...A, yaw: 0.2 },
+    { kind: "letterTray", ...B, yaw: -0.15 },
   ],
   gym: [
-    { kind: "dumbbell", angleDeg: L, inset: INSET, yaw: 0.5 },
-    { kind: "bottle", angleDeg: R, inset: INSET, yaw: 0 },
+    { kind: "dumbbell", ...A, yaw: 0.5 },
+    { kind: "bottle", ...B, yaw: 0 },
   ],
   projects: [
-    { kind: "blueprint", angleDeg: L, inset: INSET, yaw: -0.4 },
-    { kind: "wrench", angleDeg: R, inset: INSET, yaw: 0.6 },
+    { kind: "blueprint", ...A, yaw: -0.4 },
+    { kind: "wrench", ...B, yaw: 0.6 },
   ],
   relationships: [
-    { kind: "frame", angleDeg: L, inset: INSET, yaw: 0.15 },
-    { kind: "mug", angleDeg: R, inset: INSET, yaw: 0.8 },
+    { kind: "frame", ...A, yaw: 0.15 },
+    { kind: "mug", ...B, yaw: 0.8 },
   ],
   library: [
-    { kind: "books", angleDeg: L, inset: INSET, yaw: -0.2 },
-    { kind: "crystal", angleDeg: R, inset: INSET, yaw: 0 },
+    { kind: "books", ...A, yaw: -0.2 },
+    { kind: "crystal", ...B, yaw: 0 },
   ],
 };
 
