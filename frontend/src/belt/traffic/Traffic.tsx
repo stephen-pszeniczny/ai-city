@@ -24,7 +24,15 @@ import type { AsteroidId } from "../surfaceLayout";
 import { padInto, padNormalInto, type Vec3 } from "./padPoints";
 import { buildRocket, legDeploy, setRocketPhase } from "./rocketKit";
 import { AMBIENT_STYLES, DATA_STYLE, ROCKET_STYLES, type RocketStyle } from "./rocketStyles";
-import { flightPose, liftTime, poseTmp, type PoseEnv, type PoseOut } from "./rocketPose";
+import {
+  flightPose,
+  liftTime,
+  padEnds,
+  poseTmp,
+  smooth01,
+  type PoseEnv,
+  type PoseOut,
+} from "./rocketPose";
 import { createTrails } from "./trails";
 import { hoverText, pickRocket } from "./trafficHover";
 import {
@@ -41,10 +49,6 @@ const T = LOOK.traffic;
 /** Most rockets shown at once: the flights, plus any still settling, plus a few forced by a preview. */
 const MAX_ACTIVE = T.maxInAir + 5;
 
-const smooth01 = (x: number): number => {
-  const k = x <= 0 ? 0 : x >= 1 ? 1 : x;
-  return k * k * (3 - 2 * k);
-};
 const poseTmpV = poseTmp();
 const poseOut: PoseOut = {
   p: new THREE.Vector3(),
@@ -267,7 +271,15 @@ export function Traffic({
         radius: 1,
       })),
       pickList: [] as { id: number; at: THREE.Vector3; radius: number }[],
-      hover: { id: 0, until: -1, text: "" },
+      hover: {
+        id: 0,
+        until: -1,
+        text: "",
+        textFid: 0,
+        names: null as unknown,
+        px: Number.NaN,
+        py: Number.NaN,
+      },
       frame: 0,
       lastT: -1,
       launchedSeen: 0,
@@ -324,12 +336,13 @@ export function Traffic({
     slot.hasStart = slot.hasEnd = false;
     if (path) {
       const home: PadRef = { id: path.home ?? null, pad: path.homePad };
-      if (path.kind === "outbound" || path.kind === "return") {
+      const ends = padEnds(path.kind);
+      if (ends.start) {
         slot.hasStart = true;
         slot.start.id = home.id;
         slot.start.pad = home.pad;
       }
-      if (path.kind === "inbound" || path.kind === "return") {
+      if (ends.end) {
         slot.hasEnd = true;
         slot.end.id = home.id;
         slot.end.pad = home.pad;
@@ -487,11 +500,17 @@ export function Traffic({
     if (el) {
       const a = hv.until > t && live.current.hoverOn ? findByFid(hv.id) : undefined;
       if (a && a.group.visible) {
-        const text = hoverText(a.dest, live.current.names);
-        if (text !== hv.text) {
-          hv.text = text;
-          el.textContent = text;
+        // The text is built when the hovered rocket (or the names) change, not every frame.
+        if (hv.names !== live.current.names || hv.textFid !== a.fid || hv.text === "") {
+          hv.names = live.current.names;
+          hv.textFid = a.fid;
+          const built = hoverText(a.dest, live.current.names);
+          if (built !== hv.text) {
+            hv.text = built;
+            el.textContent = built;
+          }
         }
+        const text = hv.text;
         tmp.d.copy(a.pos).project(cam);
         const visible =
           text !== "" && tmp.d.z < 1 && Math.abs(tmp.d.x) < 1.2 && Math.abs(tmp.d.y) < 1.2;
@@ -499,11 +518,19 @@ export function Traffic({
         if (visible) {
           const x = ((tmp.d.x + 1) / 2) * state.size.width;
           const y = ((1 - tmp.d.y) / 2) * state.size.height - T.hoverLabelLift;
-          el.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) translate(-50%, -100%)`;
+          // Rewritten only when the position, to a tenth of a pixel, has moved.
+          const rx = Math.round(x * 10);
+          const ry = Math.round(y * 10);
+          if (rx !== hv.px || ry !== hv.py) {
+            hv.px = rx;
+            hv.py = ry;
+            el.style.transform = `translate3d(${(rx / 10).toFixed(1)}px, ${(ry / 10).toFixed(1)}px, 0) translate(-50%, -100%)`;
+          }
         }
       } else if (el.style.visibility !== "hidden") {
         el.style.visibility = "hidden";
         hv.text = "";
+        hv.px = Number.NaN;
       }
     }
   });

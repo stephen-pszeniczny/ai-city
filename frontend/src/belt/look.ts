@@ -318,7 +318,7 @@ export const LOOK = {
     returnEverySec: [70, 160],
     /** Least seconds between two launches, unless the sky would otherwise be empty. */
     launchGapSec: 1.5,
-    /** Seconds between ambient rockets launched beyond the one always flying (random in this range). */
+    /** Seconds between ambient rockets launched (random in this range); the sky may be empty between them. */
     ambientEverySec: [12, 30],
     /** A path is drawn (one per tick) this many seconds before its flight is due. */
     prepSec: 8,
@@ -503,12 +503,6 @@ export const LOOK = {
       /** A rocket leaves and lands within this many degrees of straight out of its pad (the tests allow 20). */
       coneDeg: 19,
       /**
-       * How far each rocket reaches from its axis (fins, wings, boosters, legs out), kept clear of
-       * the home rock's surface on the way off and on: a return flight uses its own asteroid's
-       * rocket, every other flight the widest ambient or data rocket. A test ties each value to
-       * the built rocket (at or just above its true reach).
-       */
-      /**
        * Each rocket's real reach from its axis at seven stations from tail to nose (legs out): the
        * pad checks use the shape, not one radius. A test ties each to the built rocket.
        */
@@ -522,6 +516,12 @@ export const LOOK = {
         library: [0.76, 0.75, 0.43, 0.42, 0.43, 0.39, 0.33],
         ambient: [0.76, 0.84, 0.62, 0.55, 0.35, 0.35, 0.31],
       },
+      /**
+       * How far each rocket reaches from its axis (fins, wings, boosters, legs out), kept clear of
+       * the home rock's surface on the way off and on: a return flight uses its own asteroid's
+       * rocket, every other flight the widest ambient or data rocket. A test ties each value to
+       * the built rocket (at or just above its true reach).
+       */
       rocketRadius: {
         jobs: 0.72,
         mail: 0.75,

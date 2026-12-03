@@ -28,6 +28,7 @@ import { AMBIENT_STYLES, LONGEST_ROCKET, ROCKET_STYLES } from "../src/belt/traff
 import { DESK_SIGHTS, hidesDesk, inDeskPicture } from "../src/belt/traffic/deskView.ts";
 import {
   flightPose,
+  padEnds,
   poseTmp,
   type PoseEnv,
   type PoseState,
@@ -50,6 +51,7 @@ import {
   startAt,
   trafficCameras,
   type PathContext,
+  type PathKind,
   type TrafficPath,
 } from "../src/belt/traffic/trafficPaths.ts";
 
@@ -451,9 +453,12 @@ test("a rocket takes off and lands within 20 degrees of straight out of its pad"
     ...homePaths(world),
   ];
   for (const [label, path] of all) {
-    const padEnds: ("start" | "end")[] =
-      path.kind === "outbound" ? ["start"] : path.kind === "inbound" ? ["end"] : ["start", "end"];
-    for (const end of padEnds) {
+    const pe = padEnds(path.kind);
+    const ends: ("start" | "end")[] = [
+      ...(pe.start ? ["start" as const] : []),
+      ...(pe.end ? ["end" as const] : []),
+    ];
+    for (const end of ends) {
       headingAt(path, end === "start" ? 0 : 1, h);
       if (end === "end") h.negate();
       const deg = angle(h, padUp(path, end, world));
@@ -529,8 +534,7 @@ function posesOf(path: TrafficPath, w: (typeof WORLDS)[number], length: number, 
   const st: PoseState = { flipSet: false, flipAxis: fresh3() };
   const tmp = poseTmp();
   const out = { p: fresh3(), h: fresh3(), heat: 0, phase: "flight" as const };
-  const hasStart = path.kind !== "inbound";
-  const hasEnd = path.kind !== "outbound";
+  const { start: hasStart, end: hasEnd } = padEnds(path.kind);
   const list: { elapsed: number; p: THREE.Vector3; h: THREE.Vector3 }[] = [];
   for (let e = 0; e <= path.seconds; e += step) {
     st.flipSet = false;
@@ -775,4 +779,16 @@ test("startAt keeps the take-off in view after a redraw", () => {
   const deck = fresh3();
   worldToDeckInto("jobs", list[10]!.p, path.t0 + list[10]!.elapsed, world.speed, deck);
   assert.ok(inDeskPicture(deck, 16 / 9));
+});
+
+test("padEnds: one rule for which ends of a flight have a pad, for every kind", () => {
+  const kinds: Record<PathKind, { start: boolean; end: boolean }> = {
+    outbound: { start: true, end: false },
+    inbound: { start: false, end: true },
+    return: { start: true, end: true },
+    data: { start: true, end: true },
+  };
+  for (const [kind, want] of Object.entries(kinds)) {
+    assert.deepEqual(padEnds(kind as PathKind), want, kind);
+  }
 });

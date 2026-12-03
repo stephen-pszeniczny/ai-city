@@ -751,8 +751,7 @@ function hangar(c: Ctx, kit: Kit, spot: FeatureSpot, seat: HangarSeat) {
   const beacon = new THREE.Group();
   beacon.position.set(0, H.mouthH + H.frame, 0.06);
   b.cylinder(0.07, 0.09, 0.06, P.dark, [0, H.mouthH + H.frame + 0.03, 0.06], { sides: 10 });
-  const beam = box(kit, beacon, 0.03, 0.03, 0.34, P.white_lamp, [0, 0.1, 0]);
-  void beam;
+  box(kit, beacon, 0.03, 0.03, 0.34, P.white_lamp, [0, 0.1, 0]);
   root.add(beacon);
   c.anim.push((t) => (beacon.rotation.y = ((t % H.beaconSec) / H.beaconSec) * TAU));
   part(c, "beacon");

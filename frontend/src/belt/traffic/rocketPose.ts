@@ -7,7 +7,7 @@ import * as THREE from "three";
 
 import { LOOK } from "../look.ts";
 import { ease } from "./flightEase.ts";
-import { headingAt, pointAt, type TrafficPath } from "./trafficPaths.ts";
+import { headingAt, pointAt, type PathKind, type TrafficPath } from "./trafficPaths.ts";
 
 type Vec3 = THREE.Vector3;
 const T = LOOK.traffic;
@@ -16,6 +16,15 @@ export const smooth01 = (x: number): number => {
   const k = x <= 0 ? 0 : x >= 1 ? 1 : x;
   return k * k * (3 - 2 * k);
 };
+
+/**
+ * Which ends of a flight have a pad: an outbound rocket stands on one at the start, an inbound one
+ * settles on one at the end, a return does both, and a data rocket flies between buildings' pads,
+ * so it does both. The one rule for the drawing and for every check of the poses.
+ */
+export function padEnds(kind: PathKind): { start: boolean; end: boolean } {
+  return { start: kind !== "inbound", end: kind !== "outbound" };
+}
 
 /** The pads' live positions and ups, at time t (the rocket's resting point and the pad's normal). */
 export type PoseEnv = {

@@ -25,6 +25,7 @@ import { DESK_SIGHTS, hidesDesk } from "./deskView.ts";
 import {
   poseTmp,
   flightPose,
+  padEnds,
   startLagSec,
   type PoseEnv,
   type PoseOut,
@@ -353,8 +354,7 @@ function homeRocket(path: TrafficPath): { length: number; profile: readonly numb
 export function homePoseRunner(path: TrafficPath, ctx: PathContext, length: number) {
   const id = path.home!;
   const g = ctx.growthOf(id);
-  const hasStart = path.kind !== "inbound";
-  const hasEnd = path.kind !== "outbound";
+  const { start: hasStart, end: hasEnd } = padEnds(path.kind);
   const env: PoseEnv = {
     padLive: (_end, t, out) => padInto(id, path.homePad, t, ctx.speed, g, out),
     padUp: (_end, t, out) => padNormalInto(id, path.homePad, t, out),
@@ -397,8 +397,7 @@ export function padHits(
   if (!id) return 0;
   const geom = padGeometryOf(id, path.homePad);
   const g = ctx.growthOf(id);
-  const hasStart = path.kind !== "inbound";
-  const hasEnd = path.kind !== "outbound";
+  const { start: hasStart, end: hasEnd } = padEnds(path.kind);
   const pose = homePoseRunner(path, ctx, length);
   // Local lengths are in deck units (growth taken out); so is the reach.
   const scaled = profile.map((r) => r / g);
