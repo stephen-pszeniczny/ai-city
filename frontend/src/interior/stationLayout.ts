@@ -113,6 +113,22 @@ export const ROOM_BACK_SPOTS = (m: Module): (WallRect & { name: string })[] => {
 };
 
 /**
+ * The far side wall's three bays (between its ribs, which are 0.14 wide): each has one flush
+ * display. `zs` are the bays' centres (room coordinates, front to back is increasing z),
+ * `half` the clear half-width between ribs, and the displays fill `panelBottom` to `panelTop`
+ * above the floor. Level-up pieces on that wall go below or above the displays, never over them,
+ * or in the end strip.
+ */
+export const FAR_BAYS = {
+  zs: [-1.7, -0.4, 0.9],
+  half: 0.58,
+  panelBottom: 0.825,
+  panelTop: 2.175,
+  /** The plain strip of wall between the last rib and the window wall: no display, 0.5 wide. */
+  end: { z: 1.885, half: 0.25 },
+} as const;
+
+/**
  * The rounded control desk: a sector of a ring round the chair (the robot, at x = 0),
  * opening away from the window. Angles are measured from +z (straight ahead); the ring
  * runs `innerR` to `innerR + depth` from the point (0, z); the top is `topY` above the floor.

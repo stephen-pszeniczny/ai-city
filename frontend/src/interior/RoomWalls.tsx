@@ -6,7 +6,7 @@ import * as THREE from "three";
 
 import { LOOK } from "../belt/look";
 import { buildRoomWalls, disposeRoomMaterials, roomMaterials } from "./roomParts";
-import { doorSide, ROOM_BACK_PANELS, ROOM_SIZE, roomMidX } from "./stationLayout";
+import { doorSide, FAR_BAYS, ROOM_BACK_PANELS, ROOM_SIZE, roomMidX } from "./stationLayout";
 import { ROOM_PANELS } from "./panelKinds";
 import { WallPanel } from "./WallPanels";
 
@@ -24,20 +24,19 @@ export function RoomWalls({ id, tint }: { id: "planner" | "finance"; tint: strin
       }),
     [shell],
   );
-  const midZ = (ROOM_SIZE.back + ROOM_SIZE.front) / 2;
   const farFace = -side * ROOM_SIZE.far + side * 0.05;
   const doorFace = side * ROOM_SIZE.near - side * 0.05;
   return (
     <group>
       <primitive object={shell} />
       {/* Far side wall: three flush displays between the ribs. */}
-      {[-1.3, 0, 1.3].map((z, i) => (
+      {FAR_BAYS.zs.map((z, i) => (
         <WallPanel
           key={z}
           kind={panels.far[i] ?? "bars"}
           width={1.0}
           height={1.35}
-          position={[farFace + side * 0.03, 1.5, midZ + z]}
+          position={[farFace + side * 0.03, (FAR_BAYS.panelBottom + FAR_BAYS.panelTop) / 2, z]}
           rotation={[0, (side * Math.PI) / 2, 0]}
         />
       ))}
