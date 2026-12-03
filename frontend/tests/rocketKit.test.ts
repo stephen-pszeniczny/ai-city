@@ -4,6 +4,7 @@ import { test } from "node:test";
 import * as THREE from "three";
 
 import type { Kit } from "../src/belt/materials.ts";
+import { LOOK } from "../src/belt/look.ts";
 import { buildRocket, legDeploy, setRocketPhase } from "../src/belt/traffic/rocketKit.ts";
 import {
   AMBIENT_STYLES,
@@ -78,15 +79,88 @@ test("each rocket stays under 25 draw calls (one mesh per material, plus legs)",
   }
 });
 
-test("no two asteroid rockets share a hull shape", () => {
-  const sig = Object.values(ROCKET_STYLES).map((s) => {
-    const g = buildRocket(s, kit);
-    let v = 0;
-    for (const m of meshesOf(g)) v += m.geometry.getAttribute("position").count;
-    const b = new THREE.Box3().setFromObject(g);
-    return `${silhouetteKey(s)}|${v}|${(b.max.x - b.min.x).toFixed(2)}`;
+/** Largest distance from the z axis, per slice along the length (share of length), legs out. */
+function outline(g: THREE.Group, length: number, slices = 32): number[] {
+  setRocketPhase(g, 1, 0);
+  g.updateMatrixWorld(true);
+  const out = new Array<number>(slices).fill(0);
+  const v = new THREE.Vector3();
+  g.traverse((o) => {
+    if (!(o instanceof THREE.Mesh) || !o.visible) return;
+    const pos = o.geometry.getAttribute("position");
+    for (let i = 0; i < pos.count; i++) {
+      v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld);
+      const k = Math.min(slices - 1, Math.max(0, Math.floor((v.z / length + 0.5) * slices)));
+      out[k] = Math.max(out[k]!, Math.hypot(v.x, v.y) / length);
+    }
   });
-  assert.equal(new Set(sig).size, sig.length);
+  return out;
+}
+
+test("no two asteroid rockets share an outline (radius sampled along the length)", () => {
+  const ids = Object.keys(ROCKET_STYLES) as (keyof typeof ROCKET_STYLES)[];
+  const prof = ids.map((id) =>
+    outline(buildRocket(ROCKET_STYLES[id], kit), ROCKET_STYLES[id].length),
+  );
+  for (let a = 0; a < ids.length; a++) {
+    for (let b = a + 1; b < ids.length; b++) {
+      let d = 0;
+      for (let i = 0; i < prof[a]!.length; i++) d += Math.abs(prof[a]![i]! - prof[b]![i]!);
+      d /= prof[a]!.length;
+      assert.ok(d > 0.04, `${ids[a]} vs ${ids[b]}: ${d.toFixed(4)}`);
+    }
+  }
+});
+
+test("each clearance radius covers its built rocket, legs out, and is not far above it", () => {
+  const reach = (st: (typeof all)[number]) => Math.max(...outline(buildRocket(st, kit), 1));
+  const R = LOOK.traffic.paths.rocketRadius;
+  const check = (name: string, got: number, widest: number) => {
+    assert.ok(got >= widest - 1e-6, `${name}: ${got} < ${widest}`);
+    assert.ok(got <= widest + 0.12, `${name}: ${got} >> ${widest}`);
+  };
+  for (const id of Object.keys(ROCKET_STYLES) as (keyof typeof ROCKET_STYLES)[])
+    check(id, R[id], reach(ROCKET_STYLES[id]));
+  // The ambient value is the widest of the ambient and data rockets.
+  check("ambient", R.ambient, Math.max(...[...AMBIENT_STYLES, DATA_STYLE].map(reach)));
+});
+
+test("landing struts are sturdy (radius about 0.018 of the length or more)", () => {
+  for (const s of all) {
+    const g = buildRocket(s, kit);
+    const leg = g.children.find((c) => c.name === "leg") as THREE.Mesh;
+    const pos = leg.geometry.getAttribute("position");
+    leg.geometry.computeBoundingBox();
+    const len = leg.geometry.boundingBox!.max.z;
+    // Cross-section at the leg root (strut and fairing).
+    let lo = 1e9;
+    let hi = -1e9;
+    for (let i = 0; i < pos.count; i++) {
+      const z = pos.getZ(i);
+      if (z < len * 0.1) {
+        lo = Math.min(lo, pos.getX(i));
+        hi = Math.max(hi, pos.getX(i));
+      }
+    }
+    const radius = (hi - lo) / 2;
+    assert.ok(radius >= Math.max(s.length * 0.018 * 0.95, 0.025), `${s.body} strut ${radius}`);
+  }
+});
+
+test("strobes of two rockets of one style do not blink together", () => {
+  const a = buildRocket(ROCKET_STYLES.jobs, kit);
+  const b = buildRocket(ROCKET_STYLES.jobs, kit);
+  let differ = 0;
+  for (let t = 0; t < 6; t += 0.05) {
+    setRocketPhase(a, 0, t);
+    setRocketPhase(b, 0, t);
+    if (
+      (a.userData.rocket as { strobe: THREE.Mesh }).strobe.visible !==
+      (b.userData.rocket as { strobe: THREE.Mesh }).strobe.visible
+    )
+      differ++;
+  }
+  assert.ok(differ > 3);
 });
 
 test("landing legs fold flat in flight and splay out when deployed, with no allocation", () => {

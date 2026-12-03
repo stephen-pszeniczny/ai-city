@@ -29,11 +29,10 @@ test("no two asteroid styles are equal", () => {
 
 test("every length reads smaller than the 3.5 notification shuttle", () => {
   const all = [...Object.values(ROCKET_STYLES), ...AMBIENT_STYLES, DATA_STYLE];
-  for (const s of all) assert.ok(s.length >= 1.5 && s.length <= 3.2, String(s.length));
+  for (const s of all) assert.ok(s.length >= 1.5 && s.length < 3.5, String(s.length));
 });
 
-// The lengths before the 1.25 scale (owner: rockets about a quarter bigger). Capped near 3.2
-// so the biggest stays well under the shuttle.
+// The lengths before the 1.25 scale (owner: rockets about a quarter bigger).
 const OLD_LENGTH = {
   jobs: 2.4,
   mail: 1.4,
@@ -43,9 +42,9 @@ const OLD_LENGTH = {
   career: 1.9,
   library: 2.0,
 } as const;
-test("every asteroid rocket is 1.25 times its old length (capped at 3.2)", () => {
+test("every asteroid rocket is 1.25 times its old length ", () => {
   for (const [id, old] of Object.entries(OLD_LENGTH)) {
-    const want = Math.min(old * 1.25, 3.2);
+    const want = old * 1.25;
     const got = (ROCKET_STYLES as Record<string, { length: number }>)[id]!.length;
     assert.ok(Math.abs(got - want) < 0.01, `${id} ${got} vs ${want}`);
   }

@@ -323,6 +323,8 @@ export function measure(path: TrafficPath, ctx: PathContext): Measure {
   };
   let intruded = 0;
   let homeShort = 0;
+  const reachOf =
+    path.kind === "return" && path.home ? P.rocketRadius[path.home] : P.rocketRadius.ambient;
   let stationShort = 0;
   let surfaceShort = 0;
   const foot = new THREE.Vector3();
@@ -372,7 +374,10 @@ export function measure(path: TrafficPath, ctx: PathContext): Measure {
         if (i > 0 && i < n) {
           const gap = surfaceGap(id, p, t, ctx.speed, g);
           m.surface = Math.min(m.surface, gap);
-          surfaceShort = Math.max(surfaceShort, P.rocketRadius - gap);
+          // The rocket stands on its pad with its fins and legs close to the rock, then rises
+          // along the pad's normal: the full reach is wanted once it is clear of the pad.
+          const free = THREE.MathUtils.clamp(Math.min(u, 1 - u) / (2 * ENDS), 0, 1);
+          surfaceShort = Math.max(surfaceShort, reachOf * free - gap);
           if (u >= 2 * ENDS && u <= 1 - 2 * ENDS) m.rock = Math.min(m.rock, gap);
         }
         continue;

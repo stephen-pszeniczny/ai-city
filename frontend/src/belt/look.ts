@@ -444,8 +444,22 @@ export const LOOK = {
       awayReach: 5,
       /** A rocket leaves and lands within this many degrees of straight out of its pad (the tests allow 20). */
       coneDeg: 19,
-      /** The rocket's own radius, kept clear of the rock's surface on the way off and on. */
-      rocketRadius: 0.25,
+      /**
+       * How far each rocket reaches from its axis (fins, wings, boosters, legs out), kept clear of
+       * the home rock's surface on the way off and on: a return flight uses its own asteroid's
+       * rocket, every other flight the widest ambient or data rocket. A test ties each value to
+       * the built rocket (at or just above its true reach).
+       */
+      rocketRadius: {
+        jobs: 0.72,
+        mail: 0.75,
+        gym: 0.62,
+        projects: 1.06,
+        relationships: 0.74,
+        career: 0.75,
+        library: 0.78,
+        ambient: 0.86,
+      },
       /** The tallest thing standing on a deck (banner, hologram, landmark): its height above the deck and its radius. */
       standingHeight: 8,
       standingRadius: 3,

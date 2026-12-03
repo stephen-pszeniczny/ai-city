@@ -10,7 +10,7 @@ export type RocketStyle = {
   body: "slim" | "stubby" | "capsule" | "lifter" | "dart" | "saucer-lifter" | "twin";
   fins: number;
   nose: "cone" | "ogive" | "blunt" | "dome";
-  /** Scene units, nose to nozzle tip. Under the 3.5 notification shuttle (the biggest is 3.2). */
+  /** Scene units, nose to nozzle tip. Under the 3.5 notification shuttle (the biggest is 3.25). */
   length: number;
   tint: string;
   stripe: string;
@@ -77,7 +77,7 @@ export const ROCKET_STYLES: Record<AsteroidId, RocketStyle> = {
     body: "lifter",
     fins: 3,
     nose: "cone",
-    length: 3.2,
+    length: 3.25,
     stripe: "#fff0e6",
     engines: 3,
   }),
