@@ -14,7 +14,7 @@ import { ASTEROIDS, orbitPosition } from "../space/orbit.ts";
 import { rockGeometry } from "../space/rock.ts";
 import { placeSpot } from "../surfaceFeatures.ts";
 import { type AsteroidId, featureLayout, type FeatureSpot } from "../surfaceLayout.ts";
-import { type PadGeometry, padGeometry } from "./launchPads.ts";
+import { hangarSeat, type PadGeometry, padGeometry, withSupports } from "./launchPads.ts";
 
 export type Vec3 = THREE.Vector3;
 
@@ -25,7 +25,7 @@ type Rock = {
   /** Rock sphere in rock units times ROCK_SCALE: centre and radius at growth 1, in grown-group space. */
   centre: THREE.Vector3;
   radius: number;
-  /** Deck coordinates of each pad (the layout's pad first; Post Office adds its second flank pad). */
+  /** Deck coordinates of each pad (the layout's pad first; Post Office adds its two hangars). */
   pads: {
     /** Where the rocket rests: the platform deck top or the bay cradle. */
     pos: THREE.Vector3;
@@ -38,7 +38,6 @@ type Rock = {
 };
 
 const rocks = new Map<AsteroidId, Rock>();
-const UP = new THREE.Vector3(0, 1, 0);
 
 function padSpots(id: AsteroidId): FeatureSpot[] {
   const l = featureLayout(id);
@@ -60,12 +59,17 @@ function rockOf(id: AsteroidId): Rock {
   const pos = new THREE.Vector3();
   const quat = new THREE.Quaternion();
   const pads = padSpots(id).map((spot) => {
-    placeSpot(ground, spot, pos, quat);
-    const geom = padGeometry(spot);
-    const normal = UP.clone().applyQuaternion(quat);
-    // `pos` is the spot's base plane; the rocket rests on the platform deck or the bay cradle, `top` above it.
+    let geom = padGeometry(spot);
+    if (geom.kind === "hangar") {
+      geom = withSupports(
+        geom,
+        hangarSeat(ground, (spot.angleDeg * Math.PI) / 180, pos, quat).supports,
+      );
+    } else placeSpot(ground, spot, pos, quat);
+    // `pos` is the spot's base plane; the rocket rests where the geometry says (platform deck, cradle seat) and points along its axis.
+    const normal = new THREE.Vector3(...geom.axis).applyQuaternion(quat);
     return {
-      pos: pos.clone().addScaledVector(normal, geom.top),
+      pos: pos.clone().add(new THREE.Vector3(...geom.rest).applyQuaternion(quat)),
       normal,
       quat: quat.clone(),
       geom,
@@ -123,6 +127,12 @@ export function rockCentreWorld(
   return toWorld(r, r.centre.x, r.centre.y, r.centre.z, t, speed, growth, out);
 }
 
+/** The rock's own surface model and each pad's seat (deck coordinates), for tests. */
+export function padRock(id: AsteroidId): { ground: Ground; pads: Rock["pads"] } {
+  const r = rockOf(id);
+  return { ground: r.ground, pads: r.pads };
+}
+
 /** A pad's deck coordinates, for tests. */
 export function padDeck(id: AsteroidId, which = 0): Vec3 {
   return rockOf(id).pads[which]!.pos.clone();
@@ -147,7 +157,7 @@ export function padInto(
   return toWorld(r, p.x, p.y, p.z, t, speed, growth, out);
 }
 
-/** The direction a rocket leaves the pad: straight out of the rock's surface, in the world. */
+/** The direction a rocket stands and leaves along: a platform's up, a hangar cradle's lean, in the world. */
 export function padNormalInto(id: AsteroidId, which: number, t: number, out: Vec3): Vec3 {
   const r = rockOf(id);
   const n = r.pads[which]!.normal;

@@ -38,6 +38,19 @@ export const poseTmp = (): PoseTmp => ({
 export const liftTime = (elapsed: number, hasStart: boolean): number =>
   hasStart ? Math.max(0, elapsed - T.holdSec) : elapsed;
 
+/** Own-asteroid take-offs only: the others (ambient flights from a bay) leave at the usual pace. */
+const slowStart = (path: TrafficPath, hasStart: boolean): number =>
+  hasStart && path.kind === "return" ? T.startEaseSec : 0;
+const slowLag = (path: TrafficPath, hasStart: boolean): number => slowStart(path, hasStart) / 2;
+
+/** `liftTime`, run up from rest over startEaseSec for an own-asteroid take-off. */
+export function climbClock(path: TrafficPath, elapsed: number, hasStart: boolean): number {
+  const lift = liftTime(elapsed, hasStart);
+  const k = slowStart(path, hasStart);
+  if (k <= 0) return lift;
+  return lift < k ? (lift * lift) / (2 * k) : lift - k / 2;
+}
+
 /**
  * Slide the point `p` toward the pad's axis (the line through `pad` along `up`) by the share
  * `w`: near the pad a rocket rises and settles straight along its up, clear of the gantry.
@@ -68,8 +81,10 @@ export function flightPose(
   const { live, n, d, back } = tmp;
   const secs = path.seconds;
   // A rocket leaving a pad idles on it with its engines lit for holdSec first (the robot sees it go).
-  const lift = liftTime(elapsed, hasStart);
-  const e = ease(lift / (hasStart ? secs - T.holdSec : secs));
+  // Its own asteroid's rocket then starts the climb slowly: the climb's clock runs up from rest over
+  // startEaseSec (a quarter-parabola), then at full pace, lagging half that time behind; every blend below runs on that clock.
+  const lift = climbClock(path, elapsed, hasStart);
+  const e = ease(lift / (hasStart ? secs - T.holdSec - slowLag(path, hasStart) : secs));
   pointAt(path, e, p);
   headingAt(path, e, h);
   out.phase = "flight";

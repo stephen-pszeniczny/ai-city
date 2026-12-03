@@ -11,7 +11,9 @@
 //   Top spots (onSide false) stand on the rock at y = ground.top(x, z). Side spots (onSide true)
 //   hang on the flank: the builder (seatOnFlank) centres them on the rock's reach at SIDE_Y along
 //   their azimuth and ignores radialOffset and yaw, so radialOffset there only has to stay within
-//   a few tenths of ground.radius(azimuth, SIDE_Y), which the tests check.
+//   a few tenths of ground.radius(azimuth, SIDE_Y), which the tests check. The Post Office's two
+//   launch hangars (kind "pad") are the exception: hangarSeat (traffic/launchPads.ts) picks their own
+//   level on the flank, and radialOffset is the radius of their mouth there.
 // - yaw: radians, applied as the model's rotation.y (its front is local +z); the layout
 //   faces most things away from the deck, with turns where a model should lie along the rim.
 //   Top spots only: a side spot is turned to lie flat on the flank.
@@ -63,7 +65,7 @@ const QUARTER = Math.PI / 2;
 // Each asteroid's own launch pad is the exception: it stands in front of the desk, beyond the
 // deck rim and lower than the deck top, inside the desk camera's picture but clear of the robot,
 // desk and screen (tests: surfaceLayout "launch pad"). Pads are raised platforms on the rim; the
-// Post Office's two flank spots are recessed launch bays (the ambient rockets' departure terminal).
+// Post Office's two flank spots are launch hangars (the ambient rockets' departure terminal).
 const LAYOUTS: Record<AsteroidId, Layout> = {
   // Opportunity Office: an observatory dome and scanning dish, a rover, a round pad.
   jobs: {
@@ -72,19 +74,19 @@ const LAYOUTS: Record<AsteroidId, Layout> = {
       spot("scanDish", 352, 5.09, 0.25, 0.5, 0.4),
       spot("rover", 190, 6.63, 0.3, 0.35, 0.9),
     ],
-    pad: spot("roundPad", 64, 5.0, 1.0, 1.75),
+    pad: spot("roundPad", 64, 5.6, 1.0, 1.75),
   },
-  // Post Office: a rocket terminal. Two launch bays in the flank are where the ambient rockets start.
+  // Post Office: a rocket terminal. Two launch hangars in the flank are where the ambient rockets start.
   mail: {
     features: [
       spot("sortingHall", 310, 5.2, 0.8, 1.4, QUARTER),
       spot("gantry", 336, 5.09, 0.45, 2.2),
       spot("beacon", 272, 4.87, 0.15, 0.5),
       spot("beacon", 205, 4.98, 0.15, 0.5),
-      side("pad", 214, 6.77, 1.3, 1.9),
-      side("pad", 256, 6.1, 1.3, 1.9),
+      side("pad", 296, 6.43, 2.6, 2.0),
+      side("pad", 340, 7.37, 2.6, 2.0),
     ],
-    pad: spot("mailPad", 156, 4.6, 1.0, 1.75),
+    pad: spot("mailPad", 66, 5.6, 1.0, 1.75),
   },
   // Training Bay: a track of lit hoops, a rover with a pennant, a hex platform.
   gym: {
@@ -92,7 +94,7 @@ const LAYOUTS: Record<AsteroidId, Layout> = {
       spot("hoopTrack", 322, 5.2, 0.9, 1.3, QUARTER),
       spot("pennantRover", 215, 5.31, 0.3, 0.7, 0.6),
     ],
-    pad: spot("hexPad", 154, 5.2, 0.9, 1.75),
+    pad: spot("hexPad", 66, 5.8, 0.9, 1.75),
   },
   // Shipyard: an excavation site with a drill pit, a crane and a hauler, a cross pad.
   projects: {
@@ -101,7 +103,7 @@ const LAYOUTS: Record<AsteroidId, Layout> = {
       spot("crane", 335, 5.09, 0.5, 2.2, 0.5),
       spot("haulRover", 280, 4.98, 0.3, 0.45, 1.0),
     ],
-    pad: spot("crossPad", 160, 4.95, 1.45, 1.75),
+    pad: spot("crossPad", 154, 5.5, 1.35, 1.75),
   },
   // Crew Quarters: three cabins, a garden bubble, a rover, a ring pad among them.
   relationships: {
@@ -112,7 +114,7 @@ const LAYOUTS: Record<AsteroidId, Layout> = {
       spot("gardenBubble", 341, 5.2, 0.6, 0.9),
       spot("crewRover", 215, 5.2, 0.3, 0.35, 0.8),
     ],
-    pad: spot("ringPad", 156, 5.0, 1.0, 1.75),
+    pad: spot("ringPad", 146, 6.6, 1.0, 1.75),
   },
   // Flight School: a lit runway strip and a windsock light; its pad is a striped runway platform.
   career: {
@@ -120,7 +122,7 @@ const LAYOUTS: Record<AsteroidId, Layout> = {
       spot("runway", 305, 4.98, 0.9, 0.15, QUARTER),
       spot("windsock", 345, 4.98, 0.2, 1.0),
     ],
-    pad: spot("rocketPad", 68, 5.8, 1.0, 1.75),
+    pad: spot("rocketPad", 70, 6.3, 1.0, 1.75),
   },
   // Data Core: server crystal spires, a satellite dish, a rover, a dish pad on the shoulder.
   library: {
@@ -129,7 +131,7 @@ const LAYOUTS: Record<AsteroidId, Layout> = {
       spot("dish", 340, 5.09, 0.4, 1.0, 0.3),
       spot("relayRover", 215, 5.2, 0.3, 0.35, 0.8),
     ],
-    pad: spot("dishPad", 152, 5.3, 1.05, 1.75),
+    pad: spot("dishPad", 70, 6.2, 1.05, 1.75),
   },
 };
 

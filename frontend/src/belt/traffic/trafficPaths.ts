@@ -93,8 +93,8 @@ const rad = (d: number) => (d * Math.PI) / 180;
 const SPEED_OF = () => LOOK.traffic.speed;
 /** The first and last share of a path: the lift-off and landing, where the keep-out and a home rock are allowed. */
 export const ENDS = P.ends;
-/** The home deck's own post is passed up to this many ENDS windows from the pad (the pad now stands inside the post's radius, at the rim). */
-export const STANDING_WINDOW = 3;
+/** The home deck's own post (banner, hologram, landmark) is passed up to this many ENDS windows from the pad: a pad on the rim stands within the post's radius, so its rocket is too, until it has climbed clear (two windows were measured enough for the pads' places now). */
+export const STANDING_WINDOW = 2;
 /** Inside those windows the station clearance may be this much less (see LOOK). */
 export const HOME_SLACK = P.homeSlack;
 const MARGIN = P.margin;
@@ -320,26 +320,30 @@ export function deskSightsInto(id: AsteroidId, t: number, speed: number, out: Ve
   return out;
 }
 
-/** The longest ambient rocket: the Post Office's bays are checked for it. */
+/** The longest ambient rocket: the Post Office's hangars are checked for it. */
 const AMBIENT_LENGTH = Math.max(...AMBIENT_STYLES.map((s) => s.length));
-/** Seconds after lift-off and before touchdown that the pad's geometry is checked, and its step. */
+/** Seconds after lift-off and before touchdown that the pad's geometry is checked (at least), and its step. */
 const PAD_CHECK = { span: 4.5, step: 0.25 };
 
+/** How many seconds after lift-off, and before touchdown, `padHits` checks: at least up to where `measure` checks the rock instead (2 * ENDS of the path). */
+export const padCheckSpan = (path: TrafficPath): number =>
+  Math.max(PAD_CHECK.span, 2 * ENDS * path.seconds + PAD_CHECK.step);
+
+/** The rocket a path flies from or to its home pad: its length and its real outline (reach at seven stations, tail to nose). */
+function homeRocket(path: TrafficPath): { length: number; profile: readonly number[] } {
+  const own = path.kind === "return" && path.home;
+  return {
+    length: own ? ROCKET_STYLES[path.home!].length : AMBIENT_LENGTH,
+    profile: P.rocketProfile[own ? path.home! : "ambient"],
+  };
+}
+
 /**
- * How many samples of the take-off and landing have the rocket (a cylinder of its reach
- * radius and its length, standing along the pose `rocketPose` gives) touching its home pad:
- * the platform deck or a gantry tower, or a bay's wall. The pad's own frame comes from
- * padPoints (spin and growth taken out). `length` and `reach` default to the rocket the path flies.
+ * The pose of the rocket on its home path `elapsed` seconds in, exactly as it is drawn
+ * (rocketPose.flightPose, in the real world), for the checks that look at the take-off and landing.
  */
-export function padHits(
-  path: TrafficPath,
-  ctx: PathContext,
-  reach: number,
-  length = path.kind === "return" && path.home ? ROCKET_STYLES[path.home].length : AMBIENT_LENGTH,
-): number {
-  const id = path.home;
-  if (!id) return 0;
-  const geom = padGeometryOf(id, path.homePad);
+function homePoseRunner(path: TrafficPath, ctx: PathContext, length: number) {
+  const id = path.home!;
   const g = ctx.growthOf(id);
   const hasStart = path.kind !== "inbound";
   const hasEnd = path.kind !== "outbound";
@@ -350,24 +354,12 @@ export function padHits(
   const st: PoseState = { flipSet: false, flipAxis: new THREE.Vector3() };
   const tmp = poseTmp();
   const out: PoseOut = { p: new THREE.Vector3(), h: new THREE.Vector3(), heat: 0, phase: "flight" };
-  const up = new THREE.Vector3();
-  const q = new THREE.Vector3();
-  const axis: Vec3[] = Array.from({ length: 7 }, () => new THREE.Vector3());
-  const local = new THREE.Vector3();
-  const along = new THREE.Vector3();
-  let hits = 0;
-  const times: number[] = [];
-  for (let e = 0; e <= PAD_CHECK.span; e += PAD_CHECK.step) {
-    if (hasStart) times.push(e);
-    if (hasEnd) times.push(path.seconds - e);
-  }
-  for (const elapsed of times) {
-    const t = path.t0 + elapsed;
+  return (elapsed: number): PoseOut => {
     st.flipSet = false;
-    flightPose(
+    return flightPose(
       path,
       elapsed,
-      t,
+      path.t0 + elapsed,
       length,
       hasStart && elapsed < path.seconds / 2,
       hasEnd && elapsed > path.seconds / 2,
@@ -376,18 +368,85 @@ export function padHits(
       tmp,
       out,
     );
-    padNormalInto(id, path.homePad, t, up);
+  };
+}
+
+/**
+ * How many samples of the take-off and landing have the rocket (a stack of discs of its real
+ * outline along its length, standing along the pose `rocketPose` gives) touching its home pad:
+ * the platform deck or a gantry tower, or a hangar's cradle, deck, mouth, struts or chains. The
+ * pad's own frame comes from padPoints (spin and growth taken out). The window runs from the
+ * pad to at least the point where `measure` starts to check the rock instead (2 * ENDS), so no
+ * part of the flight is left unchecked. `length` and `profile` default to the rocket the path flies.
+ */
+export function padHits(
+  path: TrafficPath,
+  ctx: PathContext,
+  profile: readonly number[] = homeRocket(path).profile,
+  length = homeRocket(path).length,
+): number {
+  const id = path.home;
+  if (!id) return 0;
+  const geom = padGeometryOf(id, path.homePad);
+  const g = ctx.growthOf(id);
+  const hasStart = path.kind !== "inbound";
+  const hasEnd = path.kind !== "outbound";
+  const pose = homePoseRunner(path, ctx, length);
+  // Local lengths are in deck units (growth taken out); so is the reach.
+  const scaled = profile.map((r) => r / g);
+  const q = new THREE.Vector3();
+  const axis: Vec3[] = Array.from({ length: 7 }, () => new THREE.Vector3());
+  const local = new THREE.Vector3();
+  const along = new THREE.Vector3();
+  let hits = 0;
+  const times: number[] = [];
+  const span = padCheckSpan(path);
+  for (let e = 0; e <= span; e += PAD_CHECK.step) {
+    if (hasStart) times.push(e);
+    if (hasEnd) times.push(path.seconds - e);
+  }
+  for (const elapsed of times) {
+    const o = pose(elapsed);
+    const t = path.t0 + elapsed;
     // The rocket's axis, tail to nose, in the pad's own frame.
     for (let k = 0; k < axis.length; k++) {
-      along.copy(out.h).multiplyScalar((k / (axis.length - 1) - 0.5) * length);
-      q.copy(out.p).add(along);
+      along.copy(o.h).multiplyScalar((k / (axis.length - 1) - 0.5) * length);
+      q.copy(o.p).add(along);
       axis[k]!.copy(padLocalInto(id, path.homePad, q, t, ctx.speed, g, local));
     }
-    const tilt = Math.acos(THREE.MathUtils.clamp(out.h.dot(up), -1, 1));
-    // Local lengths are in deck units (growth taken out); so is the reach.
-    if (rocketHitsPad(geom, axis, reach / g, tilt) !== null) hits++;
+    if (rocketHitsPad(geom, axis, scaled) !== null) hits++;
   }
   return hits;
+}
+
+/**
+ * How many samples of the whole flight have the rocket (as drawn, along its length) standing
+ * between the home desk camera and the robot, the desk or the screen.
+ */
+function hidesCount(path: TrafficPath, ctx: PathContext, n: number): number {
+  const id = path.home!;
+  const { length, profile } = homeRocket(path);
+  const pose = homePoseRunner(path, ctx, length);
+  const view = new THREE.Vector3();
+  const q = new THREE.Vector3();
+  let hides = 0;
+  for (let i = 0; i <= n; i++) {
+    const elapsed = (i / n) * path.seconds;
+    const t = path.t0 + elapsed;
+    const o = pose(elapsed);
+    deskSightsInto(id, t, ctx.speed, sights);
+    deckWorldInto(id, DESK_SPOT.camera, t, ctx.speed, view);
+    for (let k = 0; k < profile.length; k++) {
+      q.copy(o.h)
+        .multiplyScalar((k / (profile.length - 1) - 0.5) * length)
+        .add(o.p);
+      if (hidesDesk(view, sights, q, profile[k]!)) {
+        hides++;
+        break;
+      }
+    }
+  }
+  return hides;
 }
 
 /** Sample a path and measure what it passes. Allocates; used when drawing a path, not per frame. */
@@ -499,14 +558,12 @@ export function measure(path: TrafficPath, ctx: PathContext): Measure {
       m.camera = Math.min(m.camera, d);
     }
     for (const cam of ctx.cameras) m.camera = Math.min(m.camera, p.distanceTo(cam));
-    if (path.home) {
-      // The rocket is never between the home desk's camera and the robot, desk or screen.
-      deskSightsInto(path.home, t, ctx.speed, sights);
-      deckWorldInto(path.home, DESK_SPOT.camera, t, ctx.speed, view);
-      if (hidesDesk(view, sights, p, reachOf)) m.hides++;
-    }
   }
-  if (path.home) m.padHits = padHits(path, ctx, reachOf);
+  if (path.home) {
+    m.padHits = padHits(path, ctx);
+    // The rocket is never between the home desk's camera and the robot, desk or screen.
+    m.hides = hidesCount(path, ctx, n);
+  }
   m.violation =
     intruded * 2 +
     Math.max(0, LOOK.traffic.rockClear + MARGIN - m.rock) * 4 +

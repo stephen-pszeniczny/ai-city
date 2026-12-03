@@ -18,10 +18,10 @@ import {
   DESK_ASPECTS,
   DESK_RECTS,
   cylinderRect,
-  inDeskPicture,
   near,
+  rectOf,
 } from "../src/belt/traffic/deskView.ts";
-import { padFootprint, padGeometry } from "../src/belt/traffic/launchPads.ts";
+import { hangarSeat, padFootprint, padGeometry } from "../src/belt/traffic/launchPads.ts";
 import { ROCKET_STYLES } from "../src/belt/traffic/rocketStyles.ts";
 import { solidOf } from "./collide.ts";
 import { make, shown, stubKit } from "./growthStub.ts";
@@ -95,9 +95,20 @@ test("top spots sit on the rock's rounded surface, side spots on its flank", () 
       if (s.onSide) {
         // On the flank: centre within 0.35 of the rock's reach at SIDE_Y, and that height is
         // well below the shoulder (at least 1.0 under the rock's top at the same azimuth).
+        // (A launch hangar picks its own level on the flank: its mouth is at radialOffset there.)
+        const shoulder = g.top(4.5 * Math.cos(az), 4.5 * Math.sin(az));
+        if (s.kind === "pad") {
+          const pos = new THREE.Vector3();
+          hangarSeat(g, az, pos, new THREE.Quaternion());
+          assert.ok(
+            Math.abs(Math.hypot(pos.x, pos.z) - s.radialOffset) <= 0.35,
+            `${id} ${s.kind} mouth at ${Math.hypot(pos.x, pos.z).toFixed(2)}`,
+          );
+          assert.ok(pos.y <= shoulder - 1.0, `${id} ${s.kind} shoulder ${shoulder}`);
+          continue;
+        }
         const reach = g.radius(az, SIDE_Y);
         assert.ok(Math.abs(s.radialOffset - reach) <= 0.35, `${id} ${s.kind} reach ${reach}`);
-        const shoulder = g.top(4.5 * Math.cos(az), 4.5 * Math.sin(az));
         assert.ok(SIDE_Y <= shoulder - 1.0, `${id} ${s.kind} shoulder ${shoulder}`);
       } else {
         // Rock under the whole footprint, and no cliff or drop under it (flat within 0.6).
@@ -311,13 +322,13 @@ test("no two features on an asteroid overlap", () => {
   }
 });
 
-test("the Post Office has two launch bays on its flank; every other pad is a platform on the rim", () => {
+test("the Post Office has two launch hangars on its flank; every other pad is a platform on the rim", () => {
   const bays = all("mail").filter((s) => s.kind === "pad");
   assert.equal(bays.length, 2);
   assert.ok(bays.every((s) => s.onSide));
   for (const id of IDS) assert.equal(featureLayout(id).pad.onSide, false, id);
   for (const id of IDS) assert.equal(padGeometry(featureLayout(id).pad).kind, "platform", id);
-  assert.equal(padGeometry(bays[0]!).kind, "bay");
+  assert.equal(padGeometry(bays[0]!).kind, "hangar");
 });
 
 test("the seven layouts are pairwise different in kinds and in angles", () => {
@@ -368,6 +379,25 @@ test("a pad's footprint covers its deck and tower, and its height cap its tower"
   }
 });
 
+/** Where the whole rocket on its pad lands on the picture: its real outline (legs out) at seven stations, deck to nose. */
+const rocketRect = (id: Id) => {
+  const { p, y } = padTop(id);
+  const profile = LOOK.traffic.paths.rocketProfile[id];
+  const length = ROCKET_STYLES[id].length;
+  const pts: { x: number; y: number; z: number }[] = [];
+  profile.forEach((r, k) => {
+    for (let q = 0; q < 16; q++) {
+      const a = (q / 16) * Math.PI * 2;
+      pts.push({
+        x: p.x + Math.cos(a) * r,
+        y: y + (k / (profile.length - 1)) * length,
+        z: p.z + Math.sin(a) * r,
+      });
+    }
+  });
+  return rectOf(pts);
+};
+
 test("each asteroid's own launch pad is in the desk view, beyond the deck rim and below the deck top", () => {
   for (const id of IDS) {
     const pad = featureLayout(id).pad;
@@ -376,19 +406,24 @@ test("each asteroid's own launch pad is in the desk view, beyond the deck rim an
     assert.ok(Math.hypot(p.x, p.z) - pad.size >= DECK_R + 0.5, `${id}: not beyond the rim`);
     // Below the deck top (y = 0 in deck coordinates), the platform's deck and rim lights.
     assert.ok(y < -0.02, `${id}: the pad's top is ${y.toFixed(2)}, not below the deck top`);
-    // In the picture at every window shape: the pad's deck and the middle of the rocket standing on it.
-    const middle = y + ROCKET_STYLES[id].length / 2;
+    // The whole rocket standing on it (legs out, rest size) is inside the picture at every window shape.
+    const rocket = rocketRect(id);
     for (const aspect of DESK_ASPECTS) {
-      for (const point of [
-        { x: p.x, y, z: p.z },
-        { x: p.x, y: middle, z: p.z },
-      ]) {
-        assert.ok(
-          inDeskPicture(point, aspect),
-          `${id}: out of the picture at aspect ${aspect.toFixed(2)}`,
-        );
-      }
+      assert.ok(
+        rocket.x0 >= -aspect / 2 &&
+          rocket.x1 <= aspect / 2 &&
+          rocket.y0 >= -0.5 &&
+          rocket.y1 <= 0.5,
+        `${id}: rocket rect x[${rocket.x0.toFixed(2)},${rocket.x1.toFixed(2)}] y[${rocket.y0.toFixed(2)},${rocket.y1.toFixed(2)}] leaves the picture at aspect ${aspect.toFixed(2)}`,
+      );
     }
+  }
+});
+
+test("each pad's standing surface is at least 0.1 below the deck top (lower, not just farther)", () => {
+  for (const id of IDS) {
+    const { y } = padTop(id);
+    assert.ok(y <= -0.1, `${id}: pad top ${y.toFixed(2)}`);
   }
 });
 
@@ -401,6 +436,9 @@ test("a launch pad never overlaps the robot, the desk or the main screen on the 
     const rect = cylinderRect(p.x, p.z, pad.size, y - g.top - 0.4, y - g.top + pad.height);
     for (const [name, r] of Object.entries(DESK_RECTS)) {
       assert.equal(near(rect, r, 0.02), false, `${id} pad overlaps the ${name}`);
+    }
+    for (const [name, r] of Object.entries(DESK_RECTS)) {
+      assert.equal(near(rocketRect(id), r, 0.02), false, `${id} rocket overlaps the ${name}`);
     }
     // And it stands behind the desk: further from the camera than the deck's centre.
     const cam = DESK_SPOT.camera;

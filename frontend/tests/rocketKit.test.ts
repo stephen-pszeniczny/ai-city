@@ -125,6 +125,35 @@ test("each clearance radius covers its built rocket, legs out, and is not far ab
   check("ambient", R.ambient, Math.max(...[...AMBIENT_STYLES, DATA_STYLE].map(reach)));
 });
 
+test("each rocket's reach profile (seven stations, tail to nose) covers its built outline and is not far above it", () => {
+  // Per station, the largest distance from the axis over the slices that station stands for, legs out.
+  const stations = (st: (typeof all)[number]) => {
+    const o = outline(buildRocket(st, kit), st.length, 56).map((v) => v * st.length);
+    return Array.from({ length: 7 }, (_, k) => {
+      const lo = Math.max(0, Math.floor((k / 6 - 1 / 12) * 56));
+      const hi = Math.min(55, Math.ceil((k / 6 + 1 / 12) * 56) - 1);
+      return Math.max(...o.slice(lo, hi + 1));
+    });
+  };
+  const P = LOOK.traffic.paths.rocketProfile;
+  const check = (name: string, got: readonly number[], built: number[]) =>
+    built.forEach((w, k) => {
+      assert.ok(got[k]! >= w - 1e-6, `${name} station ${k}: ${got[k]} < ${w.toFixed(3)}`);
+      assert.ok(got[k]! <= w + 0.08, `${name} station ${k}: ${got[k]} >> ${w.toFixed(3)}`);
+    });
+  for (const id of Object.keys(ROCKET_STYLES) as (keyof typeof ROCKET_STYLES)[])
+    check(id, P[id], stations(ROCKET_STYLES[id]));
+  const amb = [...AMBIENT_STYLES, DATA_STYLE].map(stations);
+  check(
+    "ambient",
+    P.ambient,
+    amb[0]!.map((_, k) => Math.max(...amb.map((a) => a[k]!))),
+  );
+  // The profile's widest station is the clearance radius.
+  for (const id of Object.keys(ROCKET_STYLES) as (keyof typeof ROCKET_STYLES)[])
+    assert.ok(Math.max(...P[id]) <= LOOK.traffic.paths.rocketRadius[id] + 1e-9, id);
+});
+
 test("landing struts are sturdy (radius about 0.018 of the length or more)", () => {
   for (const s of all) {
     const g = buildRocket(s, kit);

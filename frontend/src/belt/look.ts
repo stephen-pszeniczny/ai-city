@@ -347,6 +347,44 @@ export const LOOK = {
     padLiftSec: 2.5,
     /** Seconds a rocket idles on its pad with its engines lit before it climbs (so a desk view sees it go). */
     holdSec: 1.6,
+    /**
+     * A rocket leaving its own asteroid's pad starts the climb slowly: for this many seconds after the
+     * pause the climb's clock runs up from rest (it would otherwise be out of the desk picture too soon).
+     */
+    startEaseSec: 4.0,
+    /**
+     * The Post Office's launch hangars (a level half-circle deck with a rectangle running back into the
+     * rock). Sizes are deck units, times seconds. The cradle holds a rocket leaning `lean` radians
+     * outward, so its take-off follows that axis.
+     */
+    hangar: {
+      /** Deck radius (the half circle) and half width of the rectangle behind it; deck thickness. */
+      deckR: 1.4,
+      deckThick: 0.14,
+      /** How far the rectangle runs back into the rock, the opening's height above the deck, the portal frame's width. */
+      depth: 1.5,
+      mouthH: 1.3,
+      frame: 0.16,
+      /** The cradle: centre outward of the mouth and above the deck, plate radius, lean (radians). */
+      cradleZ: 0.95,
+      cradleH: 0.32,
+      cradleR: 0.55,
+      lean: 0.3,
+      /** Supports: how far a strut or chain end sinks into the rock; chain anchor height above the deck and how far beside the deck's edge it is. */
+      anchorSink: 0.15,
+      strutDrop: 1.1,
+      chainRise: 0.8,
+      chainOut: 0.7,
+      /** Seconds a loop of the overhead crane, the cargo cart and the worker takes; the beacon's turn and the work lights' blink. */
+      craneSec: 9,
+      cartSec: 6.5,
+      workerSec: 11,
+      beaconSec: 1.6,
+      blinkSec: 0.9,
+      /** Brightness of the glow spilling out of the mouth, and its reach over the deck. */
+      glow: 0.55,
+      glowReach: 1.7,
+    },
     /** Seconds before touchdown a landing rocket turns tail-first, and seconds it stays on its pad before it hides. */
     flipSec: 2.4,
     settleSec: 1.2,
@@ -409,7 +447,11 @@ export const LOOK = {
       homeSlack: 0.1,
       /** The largest turn between two samples a path is drawn to (the tests allow 6). */
       headingLimit: 5.2,
-      /** A return loop's: its two arms leave straight up the pad's axis (within the cone), so at rest speed its top turns a little tighter (the tests allow 7). */
+      /**
+       * A return loop's: its two arms leave straight up the pad's axis (within the cone), and at reduced motion the pad barely
+       * moves between take-off and landing, so the loop's top is a near U-turn. The turn is scale-free (longer loops do not ease
+       * it) and the best of 120 tries is still 6.13 degrees, so 6 cannot be held: the tests allow 6.5 (worst drawn 6.4).
+       */
       returnHeadingLimit: 6.4,
       /** An ambient far end's height above or below the ring plane: base plus up to range. */
       heightBase: 8,
@@ -456,6 +498,20 @@ export const LOOK = {
        * rocket, every other flight the widest ambient or data rocket. A test ties each value to
        * the built rocket (at or just above its true reach).
        */
+      /**
+       * Each rocket's real reach from its axis at seven stations from tail to nose (legs out): the
+       * pad checks use the shape, not one radius. A test ties each to the built rocket.
+       */
+      rocketProfile: {
+        jobs: [0.7, 0.69, 0.68, 0.26, 0.25, 0.19, 0.11],
+        mail: [0.69, 0.73, 0.46, 0.44, 0.37, 0.38, 0.33],
+        gym: [0.59, 0.58, 0.21, 0.24, 0.24, 0.09, 0.03],
+        projects: [0.94, 1.04, 0.77, 0.68, 0.38, 0.25, 0.09],
+        relationships: [0.72, 0.68, 0.4, 0.34, 0.34, 0.35, 0.31],
+        career: [0.73, 0.7, 0.66, 0.65, 0.28, 0.28, 0.25],
+        library: [0.76, 0.75, 0.43, 0.42, 0.43, 0.39, 0.33],
+        ambient: [0.76, 0.84, 0.62, 0.55, 0.35, 0.35, 0.31],
+      },
       rocketRadius: {
         jobs: 0.72,
         mail: 0.75,

@@ -83,7 +83,7 @@ test("padWorld sits on the rock's surface near the pad spot, at t = 0 and t = 10
         const off = Math.abs(edge - top);
         if (off > worst.d) Object.assign(worst, { d: off, id: `${id} g=${growth}` });
         assert.ok(
-          off <= 0.4 * growth,
+          off <= 0.3 * growth,
           `${id} t=${t} g=${growth}: ${off.toFixed(2)} off the rock's surface`,
         );
       }

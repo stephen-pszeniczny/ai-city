@@ -15,7 +15,7 @@ import type { Kit } from "./materials.ts";
 import { qualityPreset } from "./quality.ts";
 import { ASTEROIDS } from "./space/orbit.ts";
 import { featureLayout, SIDE_Y, type FeatureSpot } from "./surfaceLayout.ts";
-import { buildLaunchPad, isPadKind } from "./traffic/launchPads.ts";
+import { buildLaunchPad, hangarSeat, isPadKind, type HangarSeat } from "./traffic/launchPads.ts";
 
 type At = [number, number, number];
 type Anim = (t: number) => void;
@@ -688,7 +688,10 @@ export function placeSpot(
   quat: THREE.Quaternion,
 ): void {
   const az = rad(spot.angleDeg);
-  if (spot.onSide) {
+  if (spot.onSide && spot.kind === "pad") {
+    // A launch hangar: its deck is level, whatever the flank's slope.
+    hangarSeat(ground, az, pos, quat);
+  } else if (spot.onSide) {
     seatOnFlank(ground, az, spot.size, pos, quat);
   } else {
     const x = Math.cos(az) * spot.radialOffset;
@@ -763,8 +766,12 @@ export function createSurfaceFeatures(id: BuildingId, kit: Kit, ground: Ground):
       const placed = new THREE.Group();
       placed.name = spot.kind;
       const anim: Anim[] = [];
-      placed.add(buildLaunchPad(spot, kit, { tint, anim, lite }));
-      placeSpot(ground, spot, placed.position, placed.quaternion);
+      const seat: HangarSeat | undefined =
+        spot.onSide && spot.kind === "pad"
+          ? hangarSeat(ground, rad(spot.angleDeg), placed.position, placed.quaternion)
+          : undefined;
+      placed.add(buildLaunchPad(spot, kit, { tint, anim, lite, seat }));
+      if (!seat) placeSpot(ground, spot, placed.position, placed.quaternion);
       group.add(placed);
       anims.push(...anim);
       continue;
