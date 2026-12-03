@@ -279,10 +279,17 @@ export function createStation(kit: Kit): Station {
       lm.makeTranslation(Math.cos(a) * R, 0.04, Math.sin(a) * R);
       lights.setMatrixAt(i, lm);
     }
-    // The strut runs down into the hub's shoulder.
-    const strutLen = STATION_TOP_PAD.y - 0.1 - 0.4;
-    const strut = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.16, strutLen, 12), mats.steel);
-    strut.position.y = -0.1 - strutLen / 2;
+    // An arm runs back from the pad's underside to the pylon's foot on the top port (0, 2.9, 0),
+    // above the halos, so the pad hangs off to one side of the ring's plane.
+    const armStart = new THREE.Vector3(0, 2.9, 0).sub(STATION_TOP_PAD);
+    const armEnd = new THREE.Vector3(0, -0.1, 0);
+    const armDir = armEnd.clone().sub(armStart);
+    const strut = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.12, 0.12, armDir.length(), 12),
+      mats.steel,
+    );
+    strut.position.copy(armStart).add(armEnd).multiplyScalar(0.5);
+    strut.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), armDir.normalize());
     pad.add(disc, rim, mark, lights, strut);
     pad.position.copy(STATION_TOP_PAD);
     group.add(shadowed(pad));

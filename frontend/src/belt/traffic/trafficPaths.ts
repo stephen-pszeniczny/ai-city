@@ -22,11 +22,13 @@ import type { AsteroidId } from "../surfaceLayout.ts";
 import { LONGEST_ROCKET } from "./rocketStyles.ts";
 import { stationGap } from "./stationBody.ts";
 import {
+  deckTopInto,
   deckWorldInto,
   padInto,
   padNormalInto,
   rockCentreWorld,
   rockRadius,
+  surfaceGap,
   type Vec3,
 } from "./padPoints.ts";
 
@@ -68,13 +70,10 @@ export const BODY_HALF = LONGEST_ROCKET / 2;
 const rad = (d: number) => (d * Math.PI) / 180;
 const SPEED_OF = () => LOOK.traffic.speed;
 /** The first and last share of a path: the lift-off and landing, where the keep-out and a home rock are allowed. */
-export const ENDS = 0.08;
-/** Inside the lift-off and landing windows the rules bend by this much (units): the pad itself is only 1.35 from the pylon. */
-/** Paths are drawn to clear the rock and camera limits by this much, so a later check at a slightly different moment still passes. */
-const MARGIN = 0.3;
-export const HOME_SLACK = 0.1;
-/** ...and by this much for a rocket nearing its own desk camera. */
-export const CAMERA_SLACK = 1.0;
+export const ENDS = P.ends;
+/** Inside those windows the station clearance may be this much less (see LOOK). */
+export const HOME_SLACK = P.homeSlack;
+const MARGIN = P.margin;
 
 // ---------------------------------------------------------------- the curve
 
@@ -252,11 +251,15 @@ export type Measure = {
   keepOut: number;
   /** Least gap to the station's solid parts (hub, ring, pylons, modules, wings), over the whole path. */
   station: number;
+  /** Least gap between the rocket's centre line and the home rock's real surface, off and on (rocketRadius is wanted). */
+  surface: number;
+  /** Least gap to the post a banner, hologram or landmark stands in, over every asteroid. */
+  standing: number;
   /** Least gap to any rock's sphere (the home rock only outside the ends). */
   rock: number;
   /** Least distance to any camera. */
   camera: number;
-  /** Least distance to the camera views of the home asteroid, inside the lift-off and landing windows. */
+  /** Least distance to the home asteroid's desk camera inside the lift-off and landing windows, among points within viewHalfAngle of its view axis. */
   homeCamera: number;
   /** Largest turn between two samples, in degrees. */
   heading: number;
@@ -267,6 +270,19 @@ export type Measure = {
 };
 
 const probe = new THREE.Box3();
+const axisScratch = new THREE.Vector3();
+/** The way a desk camera looks (which = 0: the third-person view, 1: the screen view): toward the screen, as a unit vector. */
+export function deskAxisInto(
+  id: AsteroidId,
+  which: number,
+  t: number,
+  speed: number,
+  out: Vec3,
+): Vec3 {
+  deckWorldInto(id, DESK_SPOT.screen, t, speed, out);
+  deckWorldInto(id, which ? DESK_SPOT.screenCamera : DESK_SPOT.camera, t, speed, axisScratch);
+  return out.sub(axisScratch).normalize();
+}
 
 /** Sample a path and measure what it passes. Allocates; used when drawing a path, not per frame. */
 export function measure(path: TrafficPath, ctx: PathContext): Measure {
@@ -280,6 +296,8 @@ export function measure(path: TrafficPath, ctx: PathContext): Measure {
     keepOut: Infinity,
     station: Infinity,
     homeCamera: Infinity,
+    surface: Infinity,
+    standing: Infinity,
     rock: Infinity,
     camera: Infinity,
     heading: 0,
@@ -289,6 +307,10 @@ export function measure(path: TrafficPath, ctx: PathContext): Measure {
   let intruded = 0;
   let homeShort = 0;
   let stationShort = 0;
+  let surfaceShort = 0;
+  const foot = new THREE.Vector3();
+  const axis = new THREE.Vector3();
+  const view = new THREE.Vector3();
   for (let i = 0; i <= n; i++) {
     const u = i / n;
     const t = path.t0 + u * path.seconds;
@@ -314,26 +336,50 @@ export function measure(path: TrafficPath, ctx: PathContext): Measure {
       const g = ctx.growthOf(id);
       rockCentreWorld(id, t, ctx.speed, g, c);
       const out = p.distanceTo(c) - rockRadius(id, g);
+      // The tallest thing standing on the deck (banner, hologram, landmark), a vertical post.
+      deckTopInto(id, t, ctx.speed, foot);
+      const post = Math.hypot(
+        p.x - foot.x,
+        p.z - foot.z,
+        p.y - THREE.MathUtils.clamp(p.y, foot.y, foot.y + P.standingHeight),
+      );
+      // (Beside its own pad the rocket is within a deck's width of its post, as the pad is.)
+      if (id !== path.home || (u >= 2 * ENDS && u <= 1 - 2 * ENDS)) {
+        m.standing = Math.min(m.standing, post - P.standingRadius);
+      }
       if (id === path.home) {
         m.reach = Math.max(m.reach, out);
-        // Near its own pad the rocket is on the rock; the rest of the way it keeps clear.
-        if (u < 2 * ENDS || u > 1 - 2 * ENDS) continue;
+        // The home rock is not a sphere, so its own surface model decides, not the bounding
+        // sphere. Off and on, the rocket's centre line stays outside the surface by the
+        // rocket's own radius; clear of the pad it keeps the full rockClear.
+        if (i > 0 && i < n) {
+          const gap = surfaceGap(id, p, t, ctx.speed, g);
+          m.surface = Math.min(m.surface, gap);
+          surfaceShort = Math.max(surfaceShort, P.rocketRadius - gap);
+          if (u >= 2 * ENDS && u <= 1 - 2 * ENDS) m.rock = Math.min(m.rock, gap);
+        }
+        continue;
       }
       m.rock = Math.min(m.rock, out);
     }
     const cams = trafficCameras(t, ctx.speed, ctx.growthOf);
     for (let k = 0; k < cams.length; k++) {
-      // The desk views of the asteroid the rocket leaves or lands on are near its pad.
-      // There it must come no nearer to the camera than the pad itself is.
       const owner = k < 2 * ASTEROIDS.length ? ASTEROIDS[k >> 1]!.id : null;
       const d = p.distanceTo(cams[k]!);
       if (owner === path.home && (u < 2 * ENDS || u > 1 - 2 * ENDS)) {
-        const pad = padInto(owner, path.homePad, t, ctx.speed, ctx.growthOf(owner), c);
-        m.homeCamera = Math.min(m.homeCamera, d);
-        homeShort = Math.max(
-          homeShort,
-          Math.min(LOOK.traffic.cameraGap, pad.distanceTo(cams[k]!)) - 0.05 - d,
-        );
+        // Beside its own pad the rocket may be nearer the desk camera than cameraGap, but only
+        // behind or beside the camera: more than viewHalfAngle off its view axis.
+        deskAxisInto(owner, k & 1, t, ctx.speed, axis);
+        const off =
+          (Math.acos(
+            THREE.MathUtils.clamp(axis.dot(view.copy(p).sub(cams[k]!).normalize()), -1, 1),
+          ) *
+            180) /
+          Math.PI;
+        if (off <= P.viewHalfAngle) {
+          m.homeCamera = Math.min(m.homeCamera, d);
+          homeShort = Math.max(homeShort, LOOK.traffic.cameraGap - d);
+        }
         continue;
       }
       m.camera = Math.min(m.camera, d);
@@ -344,7 +390,9 @@ export function measure(path: TrafficPath, ctx: PathContext): Measure {
     intruded * 2 +
     Math.max(0, LOOK.traffic.rockClear + MARGIN - m.rock) * 4 +
     Math.max(0, LOOK.traffic.cameraGap + MARGIN - m.camera) * 4 +
-    Math.max(0, m.heading - 5.2) * 2 +
+    Math.max(0, m.heading - P.headingLimit) * 2 +
+    Math.max(0, surfaceShort) * 6 +
+    Math.max(0, LOOK.traffic.rockClear + MARGIN - m.standing) * 4 +
     Math.max(0, stationShort) * 4 +
     Math.max(0, homeShort) * 4;
   return m;
@@ -358,6 +406,11 @@ const OFFICE: End[] = [
   { id: "mail", pad: 1 },
 ];
 
+/** n fresh vectors, typed as defined. */
+const vectors = (
+  n: number,
+): Vec3[] & [Vec3, Vec3, Vec3, Vec3, Vec3, Vec3, Vec3, Vec3, Vec3, Vec3, Vec3, Vec3, Vec3] =>
+  Array.from({ length: n }, () => new THREE.Vector3()) as never;
 const camScratch = new THREE.Vector3();
 const padScratch = new THREE.Vector3();
 /** The unit direction from the nearest desk camera of the asteroid to its pad (where a take-off should lean). */
@@ -374,7 +427,7 @@ function awayFromDesk(id: AsteroidId, pad: number, t: number, ctx: PathContext, 
     }
   }
   // Only a pad that is within reach of the camera needs the take-off to lean away.
-  return best < LOOK.traffic.cameraGap + 5 ? out : out.set(0, 0, 0);
+  return best < LOOK.traffic.cameraGap + P.awayReach ? out : out.set(0, 0, 0);
 }
 
 /**
@@ -387,6 +440,18 @@ function leanToward(n: Vec3, toward: Vec3, lead: number): Vec3 {
   return n.addScaledVector(toward, lead).normalize();
 }
 
+/** Bring unit vector `dir` within `maxDeg` of unit vector `up` (a rocket leaves straight out of its pad). */
+function coneLimit(dir: Vec3, up: Vec3, maxDeg: number, tmp: Vec3): Vec3 {
+  dir.normalize();
+  const cos = dir.dot(up);
+  const max = rad(maxDeg);
+  if (cos >= Math.cos(max)) return dir;
+  tmp.copy(dir).addScaledVector(up, -cos);
+  if (tmp.lengthSq() < 1e-9) tmp.set(-up.z, 0, up.x);
+  tmp.normalize();
+  return dir.copy(up).multiplyScalar(Math.cos(max)).addScaledVector(tmp, Math.sin(max));
+}
+
 /** Add a random unit-ish jitter of size `s`. */
 const jitter = (rng: () => number, s: number, out: Vec3): Vec3 =>
   out.set((rng() - 0.5) * 2 * s, (rng() - 0.5) * 2 * s, (rng() - 0.5) * 2 * s);
@@ -395,13 +460,58 @@ const jitter = (rng: () => number, s: number, out: Vec3): Vec3 =>
  * One calm passage between the station's launch points (the Post Office's two flank pads and
  * the pad on top of the station) and a point far out, starting at `t`: outbound or inbound.
  * The far bearing steps round the compass by the golden angle with the seed, so consecutive
- * seeds never leave the same way.
+ * seeds never leave the same way. The pad end leaves and lands within LOOK's coneDeg of
+ * straight out of the pad, so a rocket parked there is not turned at launch.
  */
 export function ambientPath(seed: number, t: number, ctx: PathContext): TrafficPath {
   const rng = mulberry32(seed * 7919 + 13);
-  const station = [OFFICE[0]!, OFFICE[1]!, TOP][Math.floor(rng() * 3)]!;
+  const candidates = [OFFICE[0]!, OFFICE[1]!, TOP];
+  const first = candidates[Math.floor(rng() * 3)]!;
   const outbound = rng() < 0.5;
   const bearing = rad(seed * 137.508 + (rng() - 0.5) * 16);
+  // A Post Office pad that faces away from where the rocket is going (it turns with its rock)
+  // would need a U-turn, so the pads are tried best-facing first (the station's top pad always
+  // faces up); the first pick leads unless it faces away. The first one that comes out clear is used.
+  const facing = (e: End): number => {
+    if ("fixed" in e) return 1;
+    const pad = padInto(
+      e.id,
+      e.pad,
+      t + P.facingLook,
+      ctx.speed,
+      ctx.growthOf(e.id),
+      new THREE.Vector3(),
+    );
+    const nrm = padNormalInto(e.id, e.pad, t + P.facingLook, new THREE.Vector3());
+    const toFar = new THREE.Vector3(
+      Math.cos(bearing) * 90 - pad.x,
+      0,
+      Math.sin(bearing) * 90 - pad.z,
+    ).normalize();
+    return nrm.setY(0).normalize().dot(toFar);
+  };
+  const order = [first, ...candidates.filter((e) => e !== first)].sort(
+    (x, y) => Number(facing(y) >= P.facingMin) - Number(facing(x) >= P.facingMin),
+  );
+  let best: { path: TrafficPath; v: number } | null = null;
+  for (const station of order) {
+    const path = ambientVia(seed, t, ctx, station, outbound, bearing);
+    const v = measure(path, ctx).violation;
+    if (!best || v < best.v) best = { path, v };
+    if (v === 0) break;
+  }
+  return best!.path;
+}
+
+/** One ambient passage through a given station pad (see `ambientPath`). */
+function ambientVia(
+  seed: number,
+  t: number,
+  ctx: PathContext,
+  station: End,
+  outbound: boolean,
+  bearing: number,
+): TrafficPath {
   const far: End = { fixed: new THREE.Vector3() };
   const [a, b] = outbound ? [station, far] : [far, station];
   const path = newPath(
@@ -413,12 +523,7 @@ export function ambientPath(seed: number, t: number, ctx: PathContext): TrafficP
     "id" in station ? station.pad : 0,
   );
   const [c1, c2] = [new THREE.Vector3(), new THREE.Vector3()];
-  const [from, to, n, tmp] = [0, 0, 0, 0].map(() => new THREE.Vector3()) as [
-    Vec3,
-    Vec3,
-    Vec3,
-    Vec3,
-  ];
+  const [from, to, n, up, tmp, tmp2] = vectors(6);
   // The random draws are fixed per seed; `redraw` (a new start time) reuses the same stream.
   const draw = (t0: number): void => {
     const r = mulberry32(seed * 104729 + 7);
@@ -427,48 +532,62 @@ export function ambientPath(seed: number, t: number, ctx: PathContext): TrafficP
     for (let k = 0; k < P.tries; k++) {
       const D = P.farRange[0] + r() * (P.farRange[1] - P.farRange[0]);
       // Traffic for the pad on top of the station comes and goes above the ring plane.
-      const y = (r() < 0.5 && station !== TOP ? -1 : 1) * (8 + r() * 16);
-      farPoint.set(Math.cos(bearing) * D, y, Math.sin(bearing) * D);
-      const [q1, q2] = [0.26 + r() * 0.14, 0.26 + r() * 0.14];
-      const lead = 0.5 + r() * 0.8;
+      const y = (r() < 0.5 && station !== TOP ? -1 : 1) * (P.heightBase + r() * P.heightRange);
+      // Later tries turn the far end up to bearingSwing either way, if the first bearing is awkward.
+      const swing = rad(Math.min(P.bearingSwing, Math.max(0, k - 1) * 10) * (k % 2 ? 1 : -1));
+      farPoint.set(Math.cos(bearing + swing) * D, y, Math.sin(bearing + swing) * D);
+      const [q1, q2] = [P.armBase + r() * P.armExtra, P.armBase + r() * P.armExtra];
+      const lead = P.leadBase + r() * P.leadRange;
+      const r2 = r();
       // Later tries climb higher, over whatever the first ones met on the ring.
-      const climb = Math.sign(y) * (4 + k * 3.5 + r() * 6);
-      const jv = jitter(r, r() * 6 + k * 1.5, new THREE.Vector3());
-      // Where the rocket leaves (or lands on) the pad: the Post Office's, leaning away from the
-      // desk camera beside it; the station's, along the ring's axis (the hole through the hoop),
-      // toward the side the far end is on.
-      const launch = (e: End, time: number, out: Vec3): void => {
-        endNormal(e, time, out);
+      const climb = Math.sign(y) * (P.climbBase + k * P.climbPerTry + r() * P.climbRandom);
+      const jv = jitter(r, r() * P.jitterRandom + k * P.jitterPerTry, new THREE.Vector3());
+      // The pad end's direction: the Post Office's pad leans away from the desk camera beside
+      // it and toward where it is going; the station's heads for the hole through the ring
+      // (along its axis, on the side the far end is on). Both stay inside the cone round the
+      // pad's own up.
+      const padArm = (e: End, time: number, toward: Vec3): Vec3 => {
+        endNormal(e, time, up);
+        n.copy(up);
         if ("fixed" in e) {
-          const side = (Math.sign(farPoint.dot(RING_AXIS)) || 1) * (k >= 4 && k % 2 ? -1 : 1);
-          out
-            .copy(RING_AXIS)
-            .multiplyScalar(side)
-            .add(tmp.set(0, 0.1 + 0.12 * k, 0))
-            .normalize();
+          // Straight up, tilted a little away from the ring's plane (the pad is to one side
+          // of it) so the climb never drifts toward the tube.
+          const away = Math.sign(e.fixed.dot(RING_AXIS)) || 1;
+          n.addScaledVector(RING_AXIS, away * Math.tan(rad(P.coneDeg * 0.8))).normalize();
         } else {
-          leanToward(out, awayFromDesk(e.id, e.pad, time, ctx, tmp), k * 0.5);
+          leanToward(n, awayFromDesk(e.id, e.pad, time, ctx, tmp), k * 0.5);
+          leanToward(n, tmp.copy(toward), lead);
+          // Odd tries tip the take-off up or down inside the cone, away from what the others met.
+          n.y += (k % 4 < 2 ? 1 : -1) * (k % 2) * 0.4;
+          n.normalize();
         }
+        return coneLimit(n, up, P.coneDeg, tmp2);
       };
       let seconds = 12;
       for (let it = 0; it < 3; it++) {
         endPoint(a, t0, ctx, from);
         endPoint(b, t0 + seconds, ctx, to);
-        const [k1, k2] = [q1 * from.distanceTo(to), q2 * from.distanceTo(to)];
+        const chord = from.distanceTo(to);
+        // Odd tries use a much longer arm, a wider turn for a take-off that points away from where it is going.
+        const short = (P.shortArmBase + r2 * P.shortArmExtra) * chord;
+        const [k1, k2] = [
+          k % 2 && station !== TOP ? short : q1 * chord,
+          k % 2 && station !== TOP ? short : q2 * chord,
+        ];
+
         if (outbound) {
-          launch(a, t0, n);
-          if (!("fixed" in station)) leanToward(n, tmp.copy(to).sub(from).normalize(), lead);
+          padArm(a, t0, tmp.copy(to).sub(from).normalize());
           c1.copy(from).addScaledVector(n, k1);
           c2.copy(to).addScaledVector(tmp.copy(from).sub(to).normalize(), k2);
+          c2.add(jv);
+          c2.y += climb * 0.7;
         } else {
-          launch(b, t0 + seconds, n);
-          if (!("fixed" in station)) leanToward(n, tmp.copy(from).sub(to).normalize(), lead);
-          c1.copy(from).addScaledVector(tmp.copy(to).sub(from).normalize(), k1);
+          padArm(b, t0 + seconds, tmp.copy(from).sub(to).normalize());
           c2.copy(to).addScaledVector(n, k2);
+          c1.copy(from).addScaledVector(tmp.copy(to).sub(from).normalize(), k1);
+          c1.add(jv);
+          c1.y += climb;
         }
-        c1.add(jv);
-        c1.y += climb;
-        c2.y += climb * 0.7;
         fill(path, t0, seconds, c1, c2);
         seconds = arcLength(path) / SPEED_OF();
       }
@@ -489,36 +608,59 @@ export function ambientPath(seed: number, t: number, ctx: PathContext): TrafficP
 
 /**
  * A loop out from the asteroid's own pad and back to it: out along the pad's normal 18 to 26
- * from the rock, across and home, in 12 to 22 seconds. Starts at t0 = 0; `startAt` draws it
- * again for the real start time.
+ * from the rock, across and home, in 12 to 22 seconds, starting at `t0`. It leaves and lands
+ * within LOOK's coneDeg of straight out of the pad. (`startAt` draws it again for a new start.)
  */
-export function returnPath(id: AsteroidId, seed: number, ctx: PathContext): TrafficPath {
-  const end: End = { id, pad: 0 };
-  const path = newPath("return", end, end, ctx, id);
-  const [c1, c2, from, to, nA, nB, side, tmp] = Array.from(
-    { length: 8 },
-    () => new THREE.Vector3(),
-  ) as Vec3[] as [Vec3, Vec3, Vec3, Vec3, Vec3, Vec3, Vec3, Vec3];
-  const draw = (t0: number): void => {
+export function returnPath(
+  id: AsteroidId,
+  seed: number,
+  t0: number,
+  ctx: PathContext,
+): TrafficPath {
+  // The Post Office has two pads; the loop uses the one that comes out clear (its layout pad first).
+  let best: { path: TrafficPath; v: number } | null = null;
+  for (let pad = 0; pad < (id === "mail" ? 2 : 1); pad++) {
+    const path = returnVia(id, pad, seed, t0, ctx);
+    const v = measure(path, ctx).violation;
+    if (!best || v < best.v) best = { path, v };
+    if (v === 0) break;
+  }
+  return best!.path;
+}
+
+function returnVia(
+  id: AsteroidId,
+  pad: number,
+  seed: number,
+  t0: number,
+  ctx: PathContext,
+): TrafficPath {
+  const end: End = { id, pad };
+  const path = newPath("return", end, end, ctx, id, pad);
+  const [c1, c2, from, to, nA, nB, upA, upB, side, tmp, tmp2, sA, sB] = vectors(13);
+  const draw = (start: number): void => {
     const r = mulberry32(seed * 15485863 + 3);
     let best: Saved | null = null;
-    for (let k = 0; k < P.tries; k++) {
+    for (let k = 0; k < P.returnTries; k++) {
       const reach = P.returnReach[0] + r() * (P.returnReach[1] - P.returnReach[0]);
-      const lean = 0.35 + r() * 0.8;
+      const lean = P.loopLeanBase + r() * P.loopLeanRange;
       const L = (reach + 1) / 0.72;
       // Later tries tilt the loop up or down, away from whatever the first ones met.
-      const swirl = (r() - 0.5) * 3;
-      const tilt = (k % 2 ? -1 : 1) * (0.1 + 0.22 * k + r() * 0.25);
+      const swirl = (r() - 0.5) * P.swirl;
+      const tilt = (k % 2 ? -1 : 1) * (P.tiltBase + P.tiltPerTry * k + r() * P.tiltRandom);
       let seconds = (P.returnSeconds[0] + P.returnSeconds[1]) / 2;
       for (let it = 0; it < 3; it++) {
-        endPoint(end, t0, ctx, from);
-        endPoint(end, t0 + seconds, ctx, to);
-        endNormal(end, t0, nA);
-        endNormal(end, t0 + seconds, nB);
+        endPoint(end, start, ctx, from);
+        endPoint(end, start + seconds, ctx, to);
+        endNormal(end, start, upA);
+        endNormal(end, start + seconds, upB);
+        nA.copy(upA);
+        nB.copy(upB);
         // Later tries lean further from the desk camera beside the pad.
-        leanToward(nA, awayFromDesk(id, 0, t0, ctx, tmp), (k % 2) * k * 1.6);
-        leanToward(nB, awayFromDesk(id, 0, t0 + seconds, ctx, tmp), (k % 2) * k * 1.6);
-        // Turn the loop sideways round the pad's normal.
+        const away = (k % 2) * k * P.awayPerTry;
+        leanToward(nA, awayFromDesk(id, pad, start, ctx, tmp), away);
+        leanToward(nB, awayFromDesk(id, pad, start + seconds, ctx, tmp), away);
+        // Turn the loop sideways round the pad's normal, and tilt it.
         nA.addScaledVector(tmp.set(-nA.z, 0, nA.x), swirl);
         nB.addScaledVector(tmp.set(-nB.z, 0, nB.x), swirl);
         nA.y += tilt;
@@ -532,20 +674,32 @@ export function returnPath(id: AsteroidId, seed: number, ctx: PathContext): Traf
         side.addScaledVector(tmp, -side.dot(tmp));
         if (side.length() < 1) side.set(-tmp.z, 0, tmp.x);
         side.normalize();
-        c1.copy(from)
-          .addScaledVector(nA, L)
-          .addScaledVector(side, lean * L);
-        c2.copy(to)
-          .addScaledVector(nB, L)
-          .addScaledVector(side, -lean * L);
-        fill(path, t0, seconds, c1, c2);
+        // (Even tries spread the arms for all the cone allows; odd tries let the tilt lead.)
+        const spread = k % 2 ? lean : lean * 6;
+        // When the pad has turned between take-off and landing, the arms already lean toward
+        // or away from each other; push them apart along that turn.
+        sA.copy(upA).sub(upB);
+        sA.addScaledVector(upA, -sA.dot(upA));
+        sB.copy(upB).sub(upA);
+        sB.addScaledVector(upB, -sB.dot(upB));
+        if (sA.length() < 0.05 || sB.length() < 0.05) {
+          sA.copy(side);
+          sB.copy(side).negate();
+        }
+        nA.addScaledVector(sA.normalize(), spread);
+        nB.addScaledVector(sB.normalize(), spread);
+        coneLimit(nA, upA, P.coneDeg, tmp2);
+        coneLimit(nB, upB, P.coneDeg, tmp2);
+        c1.copy(from).addScaledVector(nA, L);
+        c2.copy(to).addScaledVector(nB, L);
+        fill(path, start, seconds, c1, c2);
         seconds = THREE.MathUtils.clamp(
           arcLength(path) / SPEED_OF(),
           P.returnSeconds[0],
           P.returnSeconds[1],
         );
       }
-      fill(path, t0, seconds, c1, c2);
+      fill(path, start, seconds, c1, c2);
       const m = measure(path, ctx);
       const reachMiss = Math.max(0, P.returnReach[0] - 1 - m.reach, m.reach - P.returnReach[1] - 1);
       const v = m.violation + reachMiss * 2;
@@ -555,7 +709,7 @@ export function returnPath(id: AsteroidId, seed: number, ctx: PathContext): Traf
     restore(path, best!);
   };
   path.redraw = draw;
-  draw(0);
+  draw(t0);
   return path;
 }
 

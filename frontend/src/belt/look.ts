@@ -353,8 +353,62 @@ export const LOOK = {
       returnSeconds: [12, 22],
       /** Paths drawn before the safest one is used. */
       tries: 8,
+      /** A return loop is drawn up to this many times (its cone-limited arms leave less room than an ambient path's). */
+      returnTries: 40,
       /** Path points checked per path. */
       samples: 100,
+      /** The first and last share of a path: the lift-off and landing windows. */
+      ends: 0.08,
+      /** Paths are drawn clear of the rock and camera limits by this much more, so a later check at a slightly different moment still passes. */
+      margin: 0.3,
+      /** Inside the lift-off and landing windows the station clearance may be this much less (the pad itself is only 1.35 from the pylon). */
+      homeSlack: 0.1,
+      /** The largest turn between two samples a path is drawn to (the tests allow 6). */
+      headingLimit: 5.2,
+      /** An ambient far end's height above or below the ring plane: base plus up to range. */
+      heightBase: 8,
+      heightRange: 16,
+      /** The share of the pad-to-far-end distance each control arm is: first plus up to extra. */
+      armBase: 0.26,
+      armExtra: 0.14,
+      /** A Post Office pad whose take-off direction (level) is less than this much toward the far end is swapped for a better-facing pad; facingLook is how far ahead (seconds) its turn is read. */
+      facingMin: 0.6,
+      facingLook: 8,
+      /** Later tries may turn an ambient path's far end this many degrees either way. Consecutive seeds start 137 degrees apart, so the 20 degree rule still holds. */
+      bearingSwing: 40,
+      /** A Post Office take-off on an odd try uses a longer arm (share of the chord): base plus up to extra. */
+      shortArmBase: 0.5,
+      shortArmExtra: 0.5,
+      /** How far a take-off leans toward where it is going: base plus up to range. */
+      leadBase: 0.5,
+      leadRange: 0.8,
+      /** Later tries climb higher: base, per try, and random extra. */
+      climbBase: 4,
+      climbPerTry: 3.5,
+      climbRandom: 6,
+      /** Control-point jitter: random size, plus per try. */
+      jitterRandom: 20,
+      jitterPerTry: 3,
+      /** A return loop: arm spread base plus range, the sideways swirl, and the tilt (base, per try, random). */
+      loopLeanBase: 0.35,
+      loopLeanRange: 0.8,
+      swirl: 3,
+      tiltBase: 0.1,
+      tiltPerTry: 0.22,
+      tiltRandom: 0.25,
+      /** How strongly a take-off beside a desk camera leans away from it, per try. */
+      awayPerTry: 1.6,
+      /** A pad within this much more than cameraGap of its desk camera leans away from it. */
+      awayReach: 5,
+      /** A rocket leaves and lands within this many degrees of straight out of its pad (the tests allow 20). */
+      coneDeg: 19,
+      /** The rocket's own radius, kept clear of the rock's surface on the way off and on. */
+      rocketRadius: 0.25,
+      /** The tallest thing standing on a deck (banner, hologram, landmark): its height above the deck and its radius. */
+      standingHeight: 8,
+      standingRadius: 3,
+      /** Inside the home window a point may be nearer a desk camera than cameraGap if it is more than this many degrees off the camera's view axis. */
+      viewHalfAngle: 60,
     },
   },
 } as const;

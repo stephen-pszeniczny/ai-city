@@ -156,3 +156,31 @@ export function deckWorldInto(
 ): Vec3 {
   return toWorld(rockOf(id), local.x, local.y, local.z, t, speed, 1, out);
 }
+
+/**
+ * How far a world point is from the asteroid's rock, from the rock's own surface model
+ * (`rockGround`): positive outside, negative inside. A little over the true distance on a
+ * diagonal (it is the larger of the gap across and the gap above), accurate to about 0.3.
+ */
+export function surfaceGap(
+  id: AsteroidId,
+  p: { x: number; y: number; z: number },
+  t: number,
+  speed: number,
+  growth: number,
+): number {
+  const r = rockOf(id);
+  const [ox, oy, oz] = orbitPosition(r.angleDeg, t, speed);
+  const a = t * spinRate(r.index);
+  const [c, s] = [Math.cos(a), Math.sin(a)];
+  const [dx, dy, dz] = [p.x - ox, p.y - oy - DECK_Y, p.z - oz];
+  const [lx, ly, lz] = [(dx * c - dz * s) / growth, dy / growth, (dx * s + dz * c) / growth];
+  const across = Math.hypot(lx, lz) - r.ground.radius(Math.atan2(lz, lx), ly);
+  const above = ly - r.ground.top(lx, lz);
+  return Math.max(across, above) * growth;
+}
+
+/** The point on the asteroid's spin axis at the deck's top, in the world (the foot of whatever stands on the deck). */
+export function deckTopInto(id: AsteroidId, t: number, speed: number, out: Vec3): Vec3 {
+  return toWorld(rockOf(id), 0, 0, 0, t, speed, 1, out);
+}
