@@ -29,7 +29,7 @@ Screenshots go to the owner after each part.
 - A detailed new notification shuttle in the same style, with fire trails, smoke and a small robot in the front window. Its banner keeps the existing rule: large enough to read easily, and in proportion with the station and asteroids, never oversized.
 - The Post Office is the departure terminal. Its rename ("Landing Bay" suggested) is later and not part of this stage.
 - A landing pad goes on top of the station. The asteroids already have theirs from stage 4.
-- Light traffic: 3 to 5 rockets in view on High, fewer on Balanced.
+- Light traffic (owner, plan review 2026-12-03): **always 1 to 3 rockets flying**, on High and on Balanced alike. Never none, never more than 3. The count covers every rocket in the air (ambient, returning and data rockets); a data rocket waits for a free slot.
 - Rockets are decoration and animation only, and none can be clicked. Hovering over one briefly says where it is going, and nothing else: no content labels, names, amounts or counts.
 
 ## Global Constraints
@@ -66,7 +66,7 @@ Screenshots go to the owner after each part.
   - No mesh, material or trail particle is added after start-up.
   - Paths don't settle into a visible repeat.
 - **Camera views.** At the asteroid desk view, in the station rooms looking out the windows, and during a flight, no rocket passes within `cameraGap` of the camera or through a window frame's near side.
-- **A burst of real events**, for example approving many resume changes at once: the data rockets queue up to `LOOK.traffic.dataMaxInAir` and the rest wait. None is dropped silently, and none is replayed on reload.
+- **A burst of real events**, for example approving many resume changes at once: the data rockets take free slots under `LOOK.traffic.maxInAir` (3) and the rest wait. None is dropped silently, and none is replayed on reload.
 - **A mode switch** (Sample ↔ Personal): no event from the other mode ever flies, and the event cursor resets to that mode's latest event.
 
 ---
@@ -91,7 +91,7 @@ Screenshots go to the owner after each part.
   - `buildRocket(style: RocketStyle, kit: Kit): THREE.Group`. Its local +z is forward, its length is `style.length`, and it shares geometry and materials per style.
   - `createTrails(capacity: number, kit: Kit): { mesh: THREE.InstancedMesh; emit(at: Vec3, back: Vec3, heat: number): void; update(dt: number): void; dispose(): void }`
   - `LOOK.traffic`:
-    `{ ambientMin: 3, ambientMax: 5, balancedMax: 3, speed: 7, returnEverySec: [70, 160], hoverSeconds: 2.5, rockClear: 2.0, cameraGap: 4.0, dataColor: "#7cf4ff", dataGlow: 1.6, dataMaxInAir: 3, trailLife: 1.4, smokeLife: 3.0 }`
+    `{ minInAir: 1, maxInAir: 3, speed: 7, returnEverySec: [70, 160], hoverSeconds: 2.5, rockClear: 2.0, cameraGap: 4.0, dataColor: "#7cf4ff", dataGlow: 1.6,  trailLife: 1.4, smokeLife: 3.0 }`
 
 - [ ] **Step 1: Write the failing tests**
   - Every asteroid has a style.
@@ -168,11 +168,11 @@ Screenshots go to the owner after each part.
   - `BeltRoute` is defined in Task 5. Until then this task declares `type BeltRoute = "career>jobs" | "jobs>finance"` in `trafficSchedule.ts`, and Task 5 moves it to `traffic/beltRoute.ts`.
 
 - [ ] **Step 1: Write the failing tests**
-  - Over 2 simulated hours at 60 Hz with every point counted as in view, the count of ambient flights in the air stays in [`ambientMin`, `ambientMax`] once warmed up on High, and at most `balancedMax` on Balanced.
-  - Each asteroid's returning rocket flies once per `returnEverySec` window, with randomised start times so no two leave in the same second.
-  - While `hold` is true, nothing launches and flights already in the air still land.
-  - The total number of `Flight` objects the schedule ever holds stays within its pool size: ambient max + 7 + `dataMaxInAir`.
-  - `enqueueData` past `dataMaxInAir` waits, and each queued route launches as one lands. Six enqueued routes means six launches in order.
+  - Over 2 simulated hours at 60 Hz, the count of all flights in the air (ambient, returning and data together) stays in [`minInAir`, `maxInAir`] = [1, 3] at every tick once warmed up (within the first 5 s), on High and on Balanced alike. When a flight lands and the count would drop to 0, a new one launches in the same tick.
+  - Each asteroid's returning rocket flies about once per `returnEverySec` window when a slot is free (it waits for one otherwise), with randomised start times so no two leave in the same second.
+  - While `hold` is true, nothing new launches beyond keeping 1 in the air, and flights already in the air still land.
+  - The total number of `Flight` objects the schedule ever holds stays within its pool size: `maxInAir` (3).
+  - `enqueueData` when 3 are flying waits, and each queued route launches as a slot frees, ahead of ambient and returning flights. Six enqueued routes means six launches in order, never more than 3 in the air.
 - [ ] **Step 2: Run them and confirm they fail.**
 - [ ] **Step 3: Implement the schedule** with a seeded PRNG and pooled flight records.
 - [ ] **Step 4: Run the tests and confirm they pass**, along with the full frontend checks.
@@ -210,7 +210,7 @@ Screenshots go to the owner after each part.
   - one asteroid desk view, the Mission Control window view, and the belt on Balanced once
 
   Report `window.__aicityPerf()` for each. View the shots and confirm:
-  - 3 to 5 rockets are visible on the belt
+  - 1 to 3 rockets fly at all times on the belt
   - trails show by day and by night
   - nothing crosses the camera
   - a click on an asteroid behind a rocket still flies there (script it)
