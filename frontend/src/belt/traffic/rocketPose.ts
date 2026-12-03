@@ -42,6 +42,11 @@ export const liftTime = (elapsed: number, hasStart: boolean): number =>
 const slowStart = (path: TrafficPath, hasStart: boolean): number =>
   hasStart && path.kind === "return" ? T.startEaseSec : 0;
 const slowLag = (path: TrafficPath, hasStart: boolean): number => slowStart(path, hasStart) / 2;
+/**
+ * The slow start puts the climb's clock this far behind; a return path's `seconds` includes it
+ * (see returnPath), so cruise and landing run at the pace they had without the slow start.
+ */
+export const startLagSec = T.startEaseSec / 2;
 
 /** `liftTime`, run up from rest over startEaseSec for an own-asteroid take-off. */
 export function climbClock(path: TrafficPath, elapsed: number, hasStart: boolean): number {

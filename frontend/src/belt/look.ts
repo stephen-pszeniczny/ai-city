@@ -381,6 +381,16 @@ export const LOOK = {
       workerSec: 11,
       beaconSec: 1.6,
       blinkSec: 0.9,
+      /** The room beyond the portal runs at least this far (deck units) before the back wall. */
+      roomMin: 0.9,
+      /** The worker's stride (half the walk's span), bob speed (rad/s) and bob height; a work light's scale lit and unlit and the share of its blink cycle it is lit; the cart lamp's scale at its low. */
+      workerStride: 0.5,
+      workerBobSpeed: 7,
+      workerBobHeight: 0.012,
+      blinkOn: 1.3,
+      blinkOff: 0.35,
+      blinkDuty: 0.4,
+      cartLampLow: 0.5,
       /** Brightness of the glow spilling out of the mouth, and its reach over the deck. */
       glow: 0.55,
       glowReach: 1.7,
@@ -431,7 +441,7 @@ export const LOOK = {
       farRange: [78, 105],
       /** A return loop reaches this far out from the rock's surface and back. */
       returnReach: [18, 26],
-      /** A return loop takes this long (seconds). */
+      /** A return loop cruises this long (seconds); the slow start of the climb adds half of startEaseSec to its flight. */
       returnSeconds: [12, 22],
       /** Paths drawn before the safest one is used. */
       tries: 8,

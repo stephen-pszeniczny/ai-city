@@ -128,7 +128,9 @@ test("the hangar's deck is level: its flat top faces within 3 degrees of the ast
     // A half circle with a rectangle on its flat side: z from -depth to deckR, x within deckR, thin.
     deck.geometry.computeBoundingBox();
     const box = deck.geometry.boundingBox!;
-    assert.ok(Math.abs(box.max.z - H.deckR) < 0.02 && Math.abs(box.min.z + H.depth) < 0.02);
+    assert.ok(
+      Math.abs(box.max.z - H.deckR) < 0.02 && Math.abs(box.min.z + seatOf(spot).depth) < 0.02,
+    );
     assert.ok(Math.abs(box.max.x - H.deckR) < 0.02 && Math.abs(box.min.x + H.deckR) < 0.02);
     assert.ok(box.max.y - box.min.y <= 0.2 && Math.abs(box.max.y) < 0.01);
     // Its frame (what placeSpot gives) is upright: the spot's own turn is about the vertical.
@@ -162,6 +164,30 @@ test("the hangar's mouth is on the rock's surface and the rectangle's back end i
     // The portal's depth (its box runs back until it clears the skin) is inside the rock too.
     const seat = seatOf(spot);
     assert.ok(gapTo(toDeck(i, 0, H.mouthH / 2, -seat.back)) < -0.1, "portal end in the air");
+  });
+});
+
+test("every corner and edge of the hangar's room is inside the real rock (the mouth apart), so no inner wall or strip is ever seen from outside", () => {
+  bays.forEach((spot, i) => {
+    const wi = H.deckR - H.frame;
+    const miss: string[] = [];
+    const seat = seatOf(spot);
+    assert.ok(seat.depth - seat.back >= H.roomMin - 1e-9, "the room is too short to be a room");
+    // Corners too: the room's front, the back end, and every step between.
+    for (let z = -seat.back; z >= -seat.depth - 1e-9; z -= 0.1)
+      for (const x of [-wi, -wi / 2, 0, wi / 2, wi])
+        for (const y of [0.02, H.mouthH / 2, H.mouthH - 0.02]) {
+          // Only the room's walls, floor and ceiling matter, not its empty middle.
+          if (Math.abs(x) < wi && y > 0.02 && y < H.mouthH - 0.02) continue;
+          const gap = gapTo(toDeck(i, x, y, z));
+          if (gap > -0.02)
+            miss.push(`${x.toFixed(2)},${y.toFixed(2)},${z.toFixed(2)}: ${gap.toFixed(2)}`);
+        }
+    assert.equal(
+      miss.length,
+      0,
+      `hangar ${i}: room outside the rock at ${miss.slice(0, 6).join(" | ")}`,
+    );
   });
 });
 
@@ -299,7 +325,7 @@ test("the hangar's activity is pooled and moves: the crane, cart, worker, work l
         `${name} x ${box.min.x}..${box.max.x}`,
       );
       assert.ok(
-        box.max.z <= 0.15 && box.min.z >= -H.depth - 0.1,
+        box.max.z <= 0.15 && box.min.z >= -seatOf(spot).depth - 0.1,
         `${name} z ${box.min.z}..${box.max.z}`,
       );
       assert.ok(box.max.y <= H.mouthH + 0.05, `${name} y ${box.max.y}`);

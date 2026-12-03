@@ -22,7 +22,14 @@ import type { AsteroidId } from "../surfaceLayout.ts";
 import { AMBIENT_STYLES, LONGEST_ROCKET, ROCKET_STYLES } from "./rocketStyles.ts";
 import { stationGap } from "./stationBody.ts";
 import { DESK_SIGHTS, hidesDesk } from "./deskView.ts";
-import { poseTmp, flightPose, type PoseEnv, type PoseOut, type PoseState } from "./rocketPose.ts";
+import {
+  poseTmp,
+  flightPose,
+  startLagSec,
+  type PoseEnv,
+  type PoseOut,
+  type PoseState,
+} from "./rocketPose.ts";
 import { rocketHitsPad } from "./launchPads.ts";
 import {
   deckTopInto,
@@ -340,9 +347,10 @@ function homeRocket(path: TrafficPath): { length: number; profile: readonly numb
 
 /**
  * The pose of the rocket on its home path `elapsed` seconds in, exactly as it is drawn
- * (rocketPose.flightPose, in the real world), for the checks that look at the take-off and landing.
+ * (rocketPose.flightPose in the real world, with the same ends flagged for the whole flight as
+ * Traffic.tsx does), for the checks that look at the take-off and landing.
  */
-function homePoseRunner(path: TrafficPath, ctx: PathContext, length: number) {
+export function homePoseRunner(path: TrafficPath, ctx: PathContext, length: number) {
   const id = path.home!;
   const g = ctx.growthOf(id);
   const hasStart = path.kind !== "inbound";
@@ -361,8 +369,8 @@ function homePoseRunner(path: TrafficPath, ctx: PathContext, length: number) {
       elapsed,
       path.t0 + elapsed,
       length,
-      hasStart && elapsed < path.seconds / 2,
-      hasEnd && elapsed > path.seconds / 2,
+      hasStart,
+      hasEnd,
       env,
       st,
       tmp,
@@ -853,18 +861,19 @@ function returnVia(id: AsteroidId, pad: number, seed: number, t0: number, ctx: P
       // Later tries tilt the loop up or down, away from whatever the first ones met.
       const swirl = (r() - 0.5) * P.swirl;
       const tilt = (k % 2 ? -1 : 1) * (P.tiltBase + P.tiltPerTry * k + r() * P.tiltRandom);
+      // `seconds` is the cruise time (returnSeconds); the slow start of the climb adds startLagSec to the flight.
       let seconds = (P.returnSeconds[0] + P.returnSeconds[1]) / 2;
       for (let it = 0; it < 3; it++) {
         endPoint(end, start, ctx, from);
-        endPoint(end, start + seconds, ctx, to);
+        endPoint(end, start + seconds + startLagSec, ctx, to);
         endNormal(end, start, upA);
-        endNormal(end, start + seconds, upB);
+        endNormal(end, start + seconds + startLagSec, upB);
         nA.copy(upA);
         nB.copy(upB);
         // Later tries lean further from the desk camera beside the pad.
         const away = Math.min((k % 2) * k * P.awayPerTry, P.awayMax);
         leanToward(nA, awayFromDesk(id, pad, start, ctx, tmp), away);
-        leanToward(nB, awayFromDesk(id, pad, start + seconds, ctx, tmp), away);
+        leanToward(nB, awayFromDesk(id, pad, start + seconds + startLagSec, ctx, tmp), away);
         // Turn the loop sideways round the pad's normal, and tilt it.
         nA.addScaledVector(tmp.set(-nA.z, 0, nA.x), swirl);
         nB.addScaledVector(tmp.set(-nB.z, 0, nB.x), swirl);
@@ -897,14 +906,14 @@ function returnVia(id: AsteroidId, pad: number, seed: number, t0: number, ctx: P
         coneLimit(nB, upB, P.coneDeg, tmp2);
         c1.copy(from).addScaledVector(nA, L);
         c2.copy(to).addScaledVector(nB, L);
-        fill(path, start, seconds, c1, c2);
+        fill(path, start, seconds + startLagSec, c1, c2);
         seconds = THREE.MathUtils.clamp(
           arcLength(path) / SPEED_OF(),
           P.returnSeconds[0],
           P.returnSeconds[1],
         );
       }
-      fill(path, start, seconds, c1, c2);
+      fill(path, start, seconds + startLagSec, c1, c2);
       const m = measure(path, ctx);
       const reachMiss = Math.max(0, P.returnReach[0] - 1 - m.reach, m.reach - P.returnReach[1] - 1);
       const v = m.violation + reachMiss * 2;

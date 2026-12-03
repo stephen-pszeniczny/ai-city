@@ -126,7 +126,13 @@ export function padFootprint(kind: string, onSide = false): number {
 const NUDGE = (0.5 * Math.PI) / 180;
 
 /** What the rock decides about a hangar: how deep the portal frame runs back, and its supports. */
-export type HangarSeat = { back: number; supports: Support[] };
+export type HangarSeat = {
+  /** How deep the dark portal runs: the room's lit walls start beyond it, where the rock is deep enough. */
+  back: number;
+  /** How far the deck and room run back: beyond the portal, and at least `LOOK.traffic.hangar.depth`. */
+  depth: number;
+  supports: Support[];
+};
 
 /**
  * Distance along the bearing `az` from the deck's axis to the rock's surface, at lateral offset
@@ -204,7 +210,7 @@ export function hangarSeat(
       r: 0.04,
     });
   }
-  return { back, supports };
+  return { back, depth: Math.max(H.depth, back + H.roomMin), supports };
 }
 
 // ---------------------------------------------------------------- the rocket against the pad
@@ -581,13 +587,16 @@ function hangar(c: Ctx, kit: Kit, spot: FeatureSpot, seat: HangarSeat) {
   root.add(inner);
   const bi = builder(kit);
 
+  // The room runs from the portal's end (where the rock is deep enough to hide its walls) to D.
+  const D = seat.depth;
+  const front = seat.back;
   // Deck: a half circle and a rectangle, level, its top at y = 0.
   const outline = new THREE.Shape();
-  outline.moveTo(H.deckR, -H.depth);
+  outline.moveTo(H.deckR, -D);
   outline.lineTo(H.deckR, 0);
   outline.absarc(0, 0, H.deckR, 0, Math.PI, false);
-  outline.lineTo(-H.deckR, -H.depth);
-  outline.lineTo(H.deckR, -H.depth);
+  outline.lineTo(-H.deckR, -D);
+  outline.lineTo(H.deckR, -D);
   const slab = new THREE.ExtrudeGeometry(outline, { depth: H.deckThick, bevelEnabled: false });
   slab.rotateX(Math.PI / 2);
   const deck = new THREE.Mesh(kit.keep(slab), P.steel);
@@ -625,45 +634,44 @@ function hangar(c: Ctx, kit: Kit, spot: FeatureSpot, seat: HangarSeat) {
   part(c, "portal");
 
   // Inside: dark walls (the box turned inside out, open at the mouth), lit panels, back wall.
-  const roomZ = (0.1 - H.depth) / 2;
-  bi.add(inside(new THREE.BoxGeometry(2 * wi, H.mouthH, H.depth + 0.1)), P.deep, [
+  const roomZ = (0.05 - front - D) / 2;
+  bi.add(inside(new THREE.BoxGeometry(2 * wi, H.mouthH, D - front + 0.05)), P.deep, [
     0,
     H.mouthH / 2 - 0.01,
     roomZ,
   ]);
   const strips = c.lite ? 3 : 5;
   for (let i = 0; i < strips; i++) {
-    const z = 0.0 - ((i + 0.5) / strips) * (H.depth - 0.1);
+    const z = -front - ((i + 0.5) / strips) * (D - front - 0.1);
     for (const sx of [-1, 1])
       bi.box(0.03, H.mouthH * 0.7, 0.07, P.lit, [sx * (wi - 0.02), H.mouthH * 0.5, z]);
     bi.box(0.5, 0.025, 0.07, P.lit, [0, H.mouthH - 0.03, z]);
   }
   // The back wall: a big lit door outline and a row of status lights.
-  bi.box(1.4, 0.04, 0.03, P.lit, [0, H.mouthH * 0.82, -H.depth + 0.04]);
-  bi.box(0.04, H.mouthH * 0.7, 0.03, P.lit, [-0.7, H.mouthH * 0.45, -H.depth + 0.04]);
-  bi.box(0.04, H.mouthH * 0.7, 0.03, P.lit, [0.7, H.mouthH * 0.45, -H.depth + 0.04]);
+  bi.box(1.4, 0.04, 0.03, P.lit, [0, H.mouthH * 0.82, -D + 0.04]);
+  bi.box(0.04, H.mouthH * 0.7, 0.03, P.lit, [-0.7, H.mouthH * 0.45, -D + 0.04]);
+  bi.box(0.04, H.mouthH * 0.7, 0.03, P.lit, [0.7, H.mouthH * 0.45, -D + 0.04]);
   for (let i = 0; i < 5; i++)
-    bi.ball(0.025, P.white_lamp, [-0.4 + i * 0.2, H.mouthH * 0.3, -H.depth + 0.06]);
+    bi.ball(0.025, P.white_lamp, [-0.4 + i * 0.2, H.mouthH * 0.3, -D + 0.06]);
   // Floor rails for the cart, ceiling rails for the crane.
-  for (const x of [-0.62, -0.38])
-    bi.box(0.025, 0.012, H.depth - 0.2, P.lit, [x, 0.015, -H.depth / 2 + 0.05]);
+  for (const x of [-0.62, -0.38]) bi.box(0.025, 0.012, D - front - 0.2, P.lit, [x, 0.015, roomZ]);
   for (const sx of [-1, 1])
-    bi.box(0.07, 0.07, H.depth - 0.1, P.steel, [sx * (wi - 0.05), H.mouthH - 0.12, roomZ]);
+    bi.box(0.07, 0.07, D - front - 0.1, P.steel, [sx * (wi - 0.05), H.mouthH - 0.12, roomZ]);
   // Crates and drums in the far corners.
   for (const [x, z, s, y] of [
-    [0.95, -1.2, 0.34, 0],
-    [0.95, -1.2, 0.26, 0.34],
-    [0.62, -1.28, 0.28, 0],
-    [-1.0, -1.25, 0.32, 0],
+    [0.95, 0.3, 0.34, 0],
+    [0.95, 0.3, 0.26, 0.34],
+    [0.62, 0.22, 0.28, 0],
+    [-1.0, 0.25, 0.32, 0],
   ] as const) {
-    bi.box(s, s, s, P.paint, [x, y + s / 2, z]);
+    bi.box(s, s, s, P.paint, [x, y + s / 2, z - D]);
     bi.box(s + 0.01, 0.03, s + 0.01, P.dark, [x, y + s * 0.5, z]);
   }
   for (const [x, z] of [
-    [-0.72, -1.3],
-    [-0.52, -1.32],
+    [-0.72, 0.2],
+    [-0.52, 0.18],
   ] as const)
-    bi.cylinder(0.09, 0.09, 0.26, P.white, [x, 0.13, z], { sides: 10 });
+    bi.cylinder(0.09, 0.09, 0.26, P.white, [x, 0.13, z - D], { sides: 10 });
   part(c, "crates");
   bi.into(inner);
   part(c, "hangar");
@@ -679,7 +687,7 @@ function hangar(c: Ctx, kit: Kit, spot: FeatureSpot, seat: HangarSeat) {
   const load = box(kit, trolley, 0.2, 0.2, 0.2, P.paint, [0, -0.55, 0]);
   void line;
   inner.add(crane);
-  const [bridgeLo, bridgeHi] = [-H.depth + 0.35, -0.3];
+  const [bridgeLo, bridgeHi] = [-D + 0.35, -front - 0.3];
   c.anim.push((t) => {
     const u = (t % H.craneSec) / H.craneSec;
     bridge.position.z = (bridgeLo + bridgeHi) / 2 + Math.sin(u * TAU) * (bridgeHi - bridgeLo) * 0.5;
@@ -694,12 +702,12 @@ function hangar(c: Ctx, kit: Kit, spot: FeatureSpot, seat: HangarSeat) {
   box(kit, cart, 0.32, 0.07, 0.34, P.steel, [0, 0.07, 0]);
   box(kit, cart, 0.2, 0.2, 0.2, P.paint, [0, 0.21, 0]);
   const lamp = box(kit, cart, 0.04, 0.04, 0.04, P.white_lamp, [0.12, 0.14, 0.18]);
-  cart.position.set(-0.5, 0, -0.7);
+  cart.position.set(-0.5, 0, roomZ);
   inner.add(cart);
   c.anim.push((t) => {
     const u = (t % H.cartSec) / H.cartSec;
-    cart.position.z = -H.depth / 2 + 0.05 + Math.sin(u * TAU) * (H.depth / 2 - 0.45);
-    lamp.scale.setScalar(u < 0.5 ? 1 : 0.5);
+    cart.position.z = roomZ + Math.sin(u * TAU) * ((D - front) / 2 - 0.45);
+    lamp.scale.setScalar(u < 0.5 ? 1 : H.cartLampLow);
   });
   part(c, "cart");
 
@@ -713,14 +721,14 @@ function hangar(c: Ctx, kit: Kit, spot: FeatureSpot, seat: HangarSeat) {
   head.position.set(0, 0.34, 0);
   worker.add(head);
   box(kit, worker, 0.07, 0.025, 0.02, P.white_lamp, [0, 0.35, 0.05]);
-  worker.position.set(0.25, 0, -0.95);
+  worker.position.set(0.25, 0, -D + 0.55);
   inner.add(worker);
   c.anim.push((t) => {
     const a = (t % H.workerSec) / H.workerSec;
     const x = Math.sin(a * TAU);
-    worker.position.x = 0.25 + x * 0.5;
+    worker.position.x = 0.25 + x * H.workerStride;
     worker.rotation.y = Math.cos(a * TAU) > 0 ? Math.PI / 2 : -Math.PI / 2;
-    worker.position.y = Math.abs(Math.sin(t * 7)) * 0.012;
+    worker.position.y = Math.abs(Math.sin(t * H.workerBobSpeed)) * H.workerBobHeight;
   });
   part(c, "worker");
   inner.traverse((o) => (o.renderOrder = INSIDE_ORDER));
@@ -729,14 +737,16 @@ function hangar(c: Ctx, kit: Kit, spot: FeatureSpot, seat: HangarSeat) {
   const blinks: THREE.Mesh[] = [];
   for (let i = 0; i < 4; i++) {
     const m = new THREE.Mesh(kit.keep(new THREE.SphereGeometry(0.04, 8, 6)), P.lamp);
-    m.position.set(i % 2 ? 0.45 : -0.45, H.mouthH - 0.06, -0.35 - i * 0.28);
+    m.position.set(i % 2 ? 0.45 : -0.45, H.mouthH - 0.06, -front - 0.2 - i * 0.2);
     m.renderOrder = INSIDE_ORDER;
     inner.add(m);
     blinks.push(m);
   }
   c.anim.push((t) => {
     for (let i = 0; i < blinks.length; i++)
-      blinks[i]!.scale.setScalar((t / H.blinkSec + i * 0.25) % 1 < 0.4 ? 1.3 : 0.35);
+      blinks[i]!.scale.setScalar(
+        (t / H.blinkSec + i * 0.25) % 1 < H.blinkDuty ? H.blinkOn : H.blinkOff,
+      );
   });
   const beacon = new THREE.Group();
   beacon.position.set(0, H.mouthH + H.frame, 0.06);
@@ -864,7 +874,7 @@ export function buildLaunchPad(
     parts: [],
     tint,
   };
-  if (isBay) hangar(c, kit, spot, opts.seat ?? { back: 0.8, supports: [] });
+  if (isBay) hangar(c, kit, spot, opts.seat ?? { back: 0.8, depth: 1.7, supports: [] });
   else platform(c, kit, spot);
   c.b.into(root);
   root.userData.parts = c.parts;

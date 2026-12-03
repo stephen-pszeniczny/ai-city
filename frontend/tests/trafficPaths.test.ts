@@ -44,6 +44,7 @@ import {
   padCheckSpan,
   padHits,
   headingAt,
+  homePoseRunner,
   pointAt,
   returnPath,
   startAt,
@@ -533,18 +534,7 @@ function posesOf(path: TrafficPath, w: (typeof WORLDS)[number], length: number, 
   const list: { elapsed: number; p: THREE.Vector3; h: THREE.Vector3 }[] = [];
   for (let e = 0; e <= path.seconds; e += step) {
     st.flipSet = false;
-    flightPose(
-      path,
-      e,
-      path.t0 + e,
-      length,
-      hasStart && e < path.seconds / 2,
-      hasEnd && e > path.seconds / 2,
-      env,
-      st,
-      tmp,
-      out,
-    );
+    flightPose(path, e, path.t0 + e, length, hasStart, hasEnd, env, st, tmp, out);
     list.push({ elapsed: e, p: out.p.clone(), h: out.h.clone() });
   }
   return list;
@@ -556,6 +546,81 @@ const lengthOf = (path: TrafficPath) =>
     : Math.max(...AMBIENT_STYLES.map((s) => s.length));
 const profileOf = (path: TrafficPath) =>
   LOOK.traffic.paths.rocketProfile[path.kind === "return" ? path.home! : "ambient"];
+
+test("the poses the path checks use are the poses drawn, over the whole flight", () => {
+  let n = 0;
+  for (const w of WORLDS) {
+    for (const [label, path] of homePaths(w)) {
+      const length = lengthOf(path);
+      const run = homePoseRunner(path, ctxOf(w), length);
+      const drawn = posesOf(path, w, length);
+      for (const d of drawn) {
+        const o = run(d.elapsed);
+        assert.ok(o.p.distanceTo(d.p) < 1e-9, `${label} t=${d.elapsed}: position differs`);
+        assert.ok(o.h.distanceTo(d.h) < 1e-9, `${label} t=${d.elapsed}: heading differs`);
+        n++;
+      }
+    }
+  }
+  assert.ok(n > 1000, `${n} poses compared`);
+});
+
+test("a return flight cruises and lands at the pace it had before the slow start was added (cdcacb4)", () => {
+  const T = LOOK.traffic;
+  const lag = T.startEaseSec / 2;
+  for (const w of WORLDS.slice(0, 2)) {
+    for (const id of ids) {
+      for (const seed of [1, 6]) {
+        const path = returnPath(id, seed, 3, ctxOf(w));
+        const total = path.seconds;
+        const length = ROCKET_STYLES[id].length;
+        const env: PoseEnv = {
+          padLive: (_e, t, out) => padInto(id, path.homePad, t, w.speed, w.growth(id), out),
+          padUp: (_e, t, out) => padNormalInto(id, path.homePad, t, out),
+        };
+        const st: PoseState = { flipSet: false, flipAxis: fresh3() };
+        const tmp = poseTmp();
+        const out = { p: fresh3(), h: fresh3(), heat: 0, phase: "flight" as const };
+        const at = (e: number) => {
+          st.flipSet = false;
+          flightPose(path, e, path.t0 + e, length, true, true, env, st, tmp, out);
+          return out.p.clone();
+        };
+        // The pre-slow-start function is the same one for a path that is not an own take-off:
+        // the curve eased over (seconds - holdSec), from the end of the pause.
+        const kind = path.kind;
+        const old = (e: number) => {
+          const was = path.seconds;
+          path.kind = "outbound";
+          path.seconds = was - lag;
+          try {
+            st.flipSet = false;
+            flightPose(path, e, path.t0 + e, length, true, true, env, st, tmp, out);
+          } finally {
+            path.kind = kind;
+            path.seconds = was;
+          }
+          return out.p.clone();
+        };
+        // Distance covered in a 1.5 s window: cruise (middle) and the landing approach (3 to 1.5 s out).
+        const run = (f: (e: number) => THREE.Vector3, from: number) =>
+          f(from).distanceTo(f(from + 1.5));
+        const midNow = run(at, total / 2 - 0.75);
+        const midOld = run(old, total / 2 - 0.75 - lag);
+        assert.ok(
+          Math.abs(midNow / midOld - 1) < 0.02,
+          `${id} seed ${seed} cruise ${midNow.toFixed(3)} vs ${midOld.toFixed(3)}`,
+        );
+        const landNow = run(at, total - 3);
+        const landOld = run(old, total - 3 - lag);
+        assert.ok(
+          Math.abs(landNow / landOld - 1) < 0.02,
+          `${id} seed ${seed} landing ${landNow.toFixed(3)} vs ${landOld.toFixed(3)}`,
+        );
+      }
+    }
+  }
+});
 
 test("a rocket as drawn, along its whole length, never stands between the desk camera and the robot, the desk or the screen", () => {
   const sights = DESK_SIGHTS.map(fresh3);
