@@ -82,7 +82,8 @@ test("hops into the chair", () => {
     assert.ok(near(f.robot.position, pts.chair));
     assert.equal(f.robot.onChair, true);
     assert.equal(f.door, 1);
-    assert.equal(f.robot.hands, null);
+    // (At G.seated the hands are still held for 0.6 s, easing onto the desk pose.)
+    if (s === 99) assert.equal(f.robot.hands, null);
   }
 });
 
@@ -206,23 +207,34 @@ test("while it waits and rises, its arms keep 0.3 from the camera's hallway path
   }
 });
 
-test("the hands are continuous through the rise and the walk to the wheel", () => {
+test("the hands are continuous across the whole greeting, off the wheel and onto the keyboard", () => {
   // Hand targets are in the robot's own frame, so a jump here is a jump of the hand on screen.
-  const MAX_STEP = 0.03; // metres per 1/60 s
-  let prev: GreetingHands = null;
-  for (const s of frames(-0.5, G.crack - 0.01)) {
-    const hands = greetingAt(s, pts).robot.hands;
-    assert.ok(hands, `hands are held at ${s.toFixed(2)}s`);
-    // (Later the hands turn with the wheel, which is fast by design: only the hand-overs count.)
-    if (prev && s < G.toWheel + 1) {
-      for (const i of [0, 1])
-        assert.ok(
-          hands[i]!.distanceTo(prev[i]!) < MAX_STEP,
-          `hand ${i} jumps ${hands[i]!.distanceTo(prev[i]!).toFixed(3)} at ${s.toFixed(2)}s`,
-        );
+  // While the robot is on the chair, `handWeight` is how much of these hands the keyboard pose
+  // still gives way to, so its steps count as hand moves of up to 0.6 m (hover to keys).
+  const MAX_STEP = 0.04; // metres per 1/60 s
+  const SPAN = 0.6;
+  let prev: { hands: GreetingHands; w: number } | null = null;
+  for (const s of frames(-0.5, G.seated + 0.9)) {
+    const f = greetingAt(s, pts);
+    const w = f.robot.handWeight;
+    const hands = f.robot.hands;
+    if (w > 0) assert.ok(hands, `hands are held at ${s.toFixed(2)}s`);
+    else assert.equal(hands, null, `hands let go at ${s.toFixed(2)}s`);
+    if (prev) {
+      assert.ok(
+        Math.abs(w - prev.w) * SPAN < MAX_STEP,
+        `hand weight jumps ${(w - prev.w).toFixed(3)} at ${s.toFixed(2)}s`,
+      );
+      if (hands && prev.hands)
+        for (const i of [0, 1])
+          assert.ok(
+            hands[i]!.distanceTo(prev.hands[i]!) < MAX_STEP,
+            `hand ${i} jumps ${hands[i]!.distanceTo(prev.hands[i]!).toFixed(3)} at ${s.toFixed(2)}s`,
+          );
     }
-    prev = [hands[0]!.clone(), hands[1]!.clone()];
+    prev = { hands: hands && [hands[0].clone(), hands[1].clone()], w };
   }
+  assert.equal(greetingAt(G.seated + 1, pts).robot.handWeight, 0);
 });
 
 test("greetingAt with a scratch frame reuses it and agrees with the allocating form", () => {

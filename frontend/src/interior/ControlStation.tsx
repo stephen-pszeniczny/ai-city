@@ -111,6 +111,7 @@ export function ControlStation({
     away.position.copy(f.robot.position);
     away.yaw = f.robot.yaw;
     away.hands = f.robot.hands;
+    away.handWeight = f.robot.handWeight;
   });
 
   const click = openOnClick(onOpenScreen);

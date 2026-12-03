@@ -42,6 +42,8 @@ export type RobotAway = {
   position: THREE.Vector3;
   yaw: number;
   hands?: [THREE.Vector3, THREE.Vector3] | null;
+  /** On the chair again: how much of `hands` still shows (1) against the desk pose (0). */
+  handWeight?: number;
 };
 
 type ArmParts = { upper: THREE.Mesh | null; lower: THREE.Mesh | null; hand: THREE.Mesh | null };
@@ -373,6 +375,9 @@ export function Robot({
         L.copy(away.hands[0]);
         R.copy(away.hands[1]);
       }
+    } else if (away?.hands && away.handWeight) {
+      L.lerp(away.hands[0], away.handWeight);
+      R.lerp(away.hands[1], away.handWeight);
     }
     ([0, 1] as const).forEach((i) => {
       const arm = arms.current[i];

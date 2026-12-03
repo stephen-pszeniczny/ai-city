@@ -45,6 +45,8 @@ export type GreetingFrame = {
     yaw: number;
     /** Hand targets in the robot's body frame while gripping the wheel, else null. */
     hands: [THREE.Vector3, THREE.Vector3] | null;
+    /** How much of `hands` the robot still shows (1), against what it does itself (0). */
+    handWeight: number;
     onChair: boolean;
   };
 };
@@ -115,7 +117,7 @@ export function newGreetingFrame(): GreetingFrame {
     wheel: 0,
     bolts: 0,
     door: 0,
-    robot: { position: new THREE.Vector3(), yaw: 0, hands: null, onChair: false },
+    robot: { position: new THREE.Vector3(), yaw: 0, hands: null, handWeight: 0, onChair: false },
   };
   handStore.set(frame, [new THREE.Vector3(), new THREE.Vector3()]);
   return frame;
@@ -149,9 +151,10 @@ export function greetingAt(
   out.door = door;
   out.robot.hands = null;
   out.robot.onChair = false;
-  const done = (yaw: number, holding: boolean, onChair = false) => {
+  const done = (yaw: number, holding: boolean, onChair = false, weight = 1) => {
     out.robot.yaw = yaw;
-    out.robot.hands = holding ? hands : null;
+    out.robot.hands = holding && weight > 0 ? hands : null;
+    out.robot.handWeight = holding && weight > 0 ? weight : 0;
     out.robot.onChair = onChair;
     return out;
   };
@@ -186,7 +189,6 @@ export function greetingAt(
     const back = smooth(phase(s, G.crack, G.swing)) * 0.12;
     position.copy(pts.wheel);
     position.x -= back;
-    if (s >= G.crack) return done(FACE_DOOR, false);
     // Hands on opposite sides of the rim, turning with it. The wheel faces -x, so the
     // rim runs round in y and z; "a" is measured from +z toward +y.
     const at = (a: number, into: THREE.Vector3) =>
@@ -201,7 +203,9 @@ export function greetingAt(
         FACE_DOOR,
       );
     // The hands come up from the hovering pose to the rim as it starts to turn.
-    const grab = smooth(phase(s, G.toWheel, G.toWheel + 0.9));
+    // Once the wheel is cracked they let go and go back to hovering.
+    const grab =
+      smooth(phase(s, G.toWheel, G.toWheel + 0.9)) * (1 - smooth(phase(s, G.crack, G.crack + 0.6)));
     hands[0].lerpVectors(HOVER_HANDS[0], at(Math.PI + wheel, scratch.grip[0]), grab);
     hands[1].lerpVectors(HOVER_HANDS[1], at(wheel, scratch.grip[1]), grab);
     return done(FACE_DOOR, true);
@@ -216,17 +220,21 @@ export function greetingAt(
       start.x -= 0.12;
       position.lerp(start, 1 - u / 0.05);
     }
-    return done(FACE_DOOR * (1 - u), false);
+    lap(1);
+    return done(FACE_DOOR * (1 - u), true);
   }
   if (s < G.seated) {
     // Hop: up and over into the chair.
     const u = phase(s, G.glide, G.seated);
     position.set(pts.chair.x, 0.05, pts.chair.z - 0.3).lerp(pts.chair, smooth(u));
     position.y += 4 * HOP * u * (1 - u);
-    return done(0, false);
+    lap(1);
+    return done(0, true);
   }
+  // Seated: the hands hover still, and the robot's own pose takes over from them over 0.6 s.
   position.copy(pts.chair);
-  return done(0, false, true);
+  lap(1);
+  return done(0, true, true, 1 - smooth(phase(s, G.seated, G.seated + 0.6)));
 }
 
 /**
