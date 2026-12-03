@@ -44,7 +44,7 @@ export type TrafficPath = {
   c1: Vec3;
   c2: Vec3;
   seconds: number;
-  /** When the path starts (scene seconds). Change it only through `startAt`. */
+  /** When the path starts (scene seconds). Change it only through `startAt` or `shiftStart`. */
   t0: number;
   /** The asteroid whose pad this path starts or ends at, if any (its rock is passed near there). */
   home?: AsteroidId;
@@ -716,6 +716,16 @@ function returnVia(
 /** Start the path at `t0`: it is drawn again for that moment. Allocates; call it once per flight. */
 export function startAt(path: TrafficPath, t0: number): void {
   path.redraw(t0);
+}
+
+/**
+ * Move a path's start to `t0` without drawing it again: its ends follow the moving pads, so
+ * it still joins them; only its clearance may drift. Allocates nothing; for a path drawn a
+ * little ahead of the moment it flies.
+ */
+export function shiftStart(path: TrafficPath, t0: number): void {
+  path.t0 = t0;
+  (path as unknown as { forget?: () => void }).forget?.();
 }
 
 // Orbit helper re-exported for tests that place asteroids themselves.

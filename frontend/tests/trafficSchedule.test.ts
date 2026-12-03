@@ -185,7 +185,7 @@ test("queued data rockets launch in order as slots free, ahead of the rest, neve
   assert.deepEqual(counter.ids.filter((x) => x.includes(">")).slice(0, 6), routes);
 });
 
-test("data routes without a data path factory are dropped", () => {
+test("data routes wait for a data path factory and are never dropped silently", () => {
   const s = stubs();
   const sched = createSchedule({
     quality: "high",
@@ -193,17 +193,79 @@ test("data routes without a data path factory are dropped", () => {
     ctx,
     paths: { ambient: s.paths.ambient, ret: s.paths.ret },
   });
-  sched.enqueueData("career>jobs");
-  for (let i = 0; i < 60 * 120; i++) {
+  assert.equal(sched.enqueueData("career>jobs"), true);
+  let i = 0;
+  for (; i < 60 * 120; i++) {
     for (const f of sched.tick(i * DT, false, seen).launched) assert.notEqual(f.path.kind, "data");
   }
+  sched.attachDataPath(s.paths.data!);
+  let data = 0;
+  for (let n = 0; n < 60 * 120; n++, i++) {
+    for (const f of sched.tick(i * DT, false, seen).launched) if (f.path.kind === "data") data++;
+  }
+  assert.equal(data, 1, "the waiting route flew once a factory was attached");
+});
+
+test("enqueueData says when the queue is full", () => {
+  const { sched } = make("high", 9);
+  let refused = 0;
+  for (let i = 0; i < T.dataQueueMax + 5; i++) if (!sched.enqueueData("career>jobs")) refused++;
+  assert.equal(refused, 5);
+});
+
+test("arriving ambient rockets name where they land", () => {
+  const s = stubs();
+  const inbound: PathFactories["ambient"] = (seed, t0) => {
+    const p = s.paths.ambient(seed, t0, ctx);
+    p.kind = "inbound";
+    if (seed % 2) p.home = "mail";
+    return p;
+  };
+  const sched = createSchedule({
+    quality: "high",
+    seed: 2,
+    ctx,
+    paths: { ...s.paths, ambient: inbound },
+  });
+  const kinds = new Set<string>();
+  for (let i = 0; i < 60 * 1800; i++) {
+    for (const f of sched.tick(i * DT, false, seen).launched) {
+      if (f.path.kind !== "inbound") continue;
+      if (f.path.home) assert.deepEqual(f.dest, { kind: "building", id: "mail", home: false });
+      else assert.deepEqual(f.dest, { kind: "station" });
+      kinds.add(f.dest.kind);
+    }
+  }
+  assert.deepEqual([...kinds].sort(), ["building", "station"]);
+});
+
+test("a long run with data routes and a sometimes-blind inView keeps 1 to 3 flying", () => {
+  const { sched, counter } = make("high", 12);
+  let min = 99;
+  let data = 0;
+  let enq = 0;
+  for (let i = 0; i < 60 * 3600; i++) {
+    const t = i * DT;
+    if (i % (60 * 200) === 0) {
+      sched.enqueueData(enq++ % 2 ? "jobs>finance" : "career>jobs");
+    }
+    const before = counter.draws;
+    // out of view for 40 s in every 100
+    const blind = t % 100 < 40;
+    const r = sched.tick(t, false, () => !blind);
+    assert.ok(counter.draws - before <= 1);
+    for (const f of r.launched) if (f.path.kind === "data") data++;
+    if (t > 5) min = Math.min(min, sched.inAir().length);
+  }
+  assert.ok(min >= 1);
+  assert.equal(data, enq, "every queued data route flew");
 });
 
 test("nothing is allocated per tick once warm", () => {
   const { sched } = make("high", 8);
   for (let i = 0; i < 60 * 300; i++) sched.tick(i * DT, false, seen);
   const g = (globalThis as { gc?: () => void }).gc;
-  if (!g) return; // needs node --expose-gc
+  assert.ok(g, "run the tests with node --expose-gc (npm test does)");
   g();
   const before = process.memoryUsage().heapUsed;
   // flights land and launch with stub paths drawn (a few objects) but the schedule adds none:

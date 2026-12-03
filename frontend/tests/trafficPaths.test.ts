@@ -1,7 +1,7 @@
 // Tests for the traffic paths: ambient passages and the data rocket's loop home keep clear of
 // the station's keep-out zones and solid parts, every rock and every camera, never repeat,
 // turn smoothly, and never allocate when sampled. Run: npm test.
-// (The no-allocation check needs the garbage collector: node --expose-gc --test tests/.)
+// (The no-allocation check needs the garbage collector; npm test runs node --expose-gc.)
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as THREE from "three";

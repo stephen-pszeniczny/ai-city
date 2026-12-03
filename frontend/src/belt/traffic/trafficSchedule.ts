@@ -22,13 +22,22 @@ import type { QualityLevel } from "../quality.ts";
 import type { AsteroidId } from "../surfaceLayout.ts";
 import type { Vec3 } from "./padPoints.ts";
 import { AMBIENT_STYLES, DATA_STYLE, ROCKET_STYLES, type RocketStyle } from "./rocketStyles.ts";
-import { ambientPath, returnPath, type PathContext, type TrafficPath } from "./trafficPaths.ts";
+import {
+  ambientPath,
+  returnPath,
+  shiftStart,
+  type PathContext,
+  type TrafficPath,
+} from "./trafficPaths.ts";
 
 /** A data rocket's route (Task 5 moves this to traffic/beltRoute.ts). */
 export type BeltRoute = "career>jobs" | "jobs>finance";
 
 export type Destination =
-  { kind: "building"; id: BuildingId; home: boolean } | { kind: "outbound" };
+  | { kind: "building"; id: BuildingId; home: boolean }
+  | { kind: "outbound" }
+  /** Landing on the station's top pad. */
+  | { kind: "station" };
 
 export type Flight = {
   /** Counts up with every launch. */
@@ -43,7 +52,7 @@ export type Flight = {
 export type PathFactories = {
   ambient(seed: number, t0: number, ctx: PathContext): TrafficPath;
   ret(id: AsteroidId, seed: number, t0: number, ctx: PathContext): TrafficPath;
-  /** Without one, data routes are dropped. */
+  /** Without one, data routes wait in the queue until `attachDataPath` gives one. */
   data?(route: BeltRoute, seed: number, t0: number, ctx: PathContext): TrafficPath;
 };
 
@@ -61,7 +70,10 @@ export type Schedule = {
   /** `launched` and `landed` (flight ids) are reused: read them before the next tick. */
   tick(t: number, hold: boolean, inView: (p: Vec3) => boolean): TickResult;
   inAir(): readonly Flight[];
-  enqueueData(route: BeltRoute): void;
+  /** Queue a data rocket. False when the queue is full (it is never dropped otherwise). */
+  enqueueData(route: BeltRoute): boolean;
+  /** Where data paths come from; routes queued before it was attached then fly. */
+  attachDataPath(factory: NonNullable<PathFactories["data"]>): void;
 };
 
 const T = LOOK.traffic;
@@ -72,6 +84,7 @@ const DEST_OF_ROUTE: Record<BeltRoute, BuildingId> = {
 };
 // Destinations are shared constants, so a launch allocates none.
 const OUTBOUND: Destination = { kind: "outbound" };
+const STATION: Destination = { kind: "station" };
 const HOME: Record<string, Destination> = {};
 const THERE: Record<string, Destination> = {};
 for (const id of [...IDS, "finance", "planner"] as BuildingId[]) {
@@ -81,8 +94,8 @@ for (const id of [...IDS, "finance", "planner"] as BuildingId[]) {
 
 type Ready = { path: TrafficPath | null; at: number };
 const empty = (): Ready => ({ path: null, at: -Infinity });
-const between = (rng: () => number, [lo, hi]: readonly number[]): number =>
-  lo! + rng() * (hi! - lo!);
+const between = (rng: () => number, range: readonly number[]): number =>
+  range[0]! + rng() * (range[1]! - range[0]!);
 const QUEUE = T.dataQueueMax;
 
 export function createSchedule(opts: ScheduleOpts): Schedule {
@@ -188,8 +201,7 @@ export function createSchedule(opts: ScheduleOpts): Schedule {
     let slot = used.indexOf(false);
     if (slot < 0) return null;
     // Move the start to now: the path's ends follow the moving pads.
-    path.t0 = t;
-    (path as unknown as { forget?: () => void }).forget?.();
+    shiftStart(path, t);
     used[slot] = true;
     const f = pool[slot]!;
     f.id = nextId++;
@@ -239,15 +251,16 @@ export function createSchedule(opts: ScheduleOpts): Schedule {
       if (!forced) {
         // An optional ambient rocket only flies where it can be seen.
         const p = ambient.path;
-        p.t0 = t;
-        (p as unknown as { forget?: () => void }).forget?.();
+        shiftStart(p, t);
         if (!(inView(p.from()) || inView(p.to()))) {
           ambientAt = t + 2;
           return;
         }
       }
       const style = AMBIENT_STYLES[Math.floor(rng() * AMBIENT_STYLES.length)]!;
-      if (launch(t, ambient, style, OUTBOUND)) ambientAt = t + between(rng, T.ambientEverySec);
+      const p = ambient.path;
+      const dest = p.kind !== "inbound" ? OUTBOUND : p.home ? THERE[p.home]! : STATION;
+      if (launch(t, ambient, style, dest)) ambientAt = t + between(rng, T.ambientEverySec);
       return;
     }
     if (forced) {
@@ -280,12 +293,16 @@ export function createSchedule(opts: ScheduleOpts): Schedule {
       return result;
     },
     inAir: () => air,
+    attachDataPath(factory) {
+      make.data = factory;
+    },
     enqueueData(route) {
-      if (!make.data || qLen >= QUEUE) return;
+      if (qLen >= QUEUE) return false;
       const tail = (qHead + qLen) % QUEUE;
       routes[tail] = route;
       queue[tail] = DEST_OF_ROUTE[route];
       qLen++;
+      return true;
     },
   };
 }
