@@ -1,0 +1,158 @@
+// Where each asteroid's landing pad is in the world, at a given moment and growth. Pure
+// (three.js maths only). The transform is the one the scene applies in asteroids.ts:
+//   world = group position (orbitPosition)
+//         + turn about y by t * spinRate (the `spin` group)
+//         + (0, DECK_Y, 0) + growth * deck-coordinates point (the `grown` group scales about
+//           the deck's top; the surface features sit in it with the deck's y = 0 at its origin).
+// The pad's deck coordinates come from `placeSpot` (surfaceFeatures.ts), the same call that
+// places the model, on the same rock (`rockGeometry` + `rockGround`).
+import * as THREE from "three";
+
+import { DECK_Y, ROCK_SCALE, rockSeed, spinRate } from "../growth/deck.ts";
+import { rockGround, type Ground } from "../growth/ground.ts";
+import { ASTEROIDS, orbitPosition } from "../space/orbit.ts";
+import { rockGeometry } from "../space/rock.ts";
+import { placeSpot } from "../surfaceFeatures.ts";
+import { type AsteroidId, featureLayout, type FeatureSpot } from "../surfaceLayout.ts";
+
+export type Vec3 = THREE.Vector3;
+
+type Rock = {
+  index: number;
+  angleDeg: number;
+  ground: Ground;
+  /** Rock sphere in rock units times ROCK_SCALE: centre and radius at growth 1, in grown-group space. */
+  centre: THREE.Vector3;
+  radius: number;
+  /** Deck coordinates of each pad (the layout's pad first; Post Office adds its second flank pad). */
+  pads: { pos: THREE.Vector3; normal: THREE.Vector3 }[];
+};
+
+const rocks = new Map<AsteroidId, Rock>();
+const UP = new THREE.Vector3(0, 1, 0);
+
+function padSpots(id: AsteroidId): FeatureSpot[] {
+  const l = featureLayout(id);
+  // The Post Office has a second flank pad among its features: a rocket terminal.
+  const extra = id === "mail" ? l.features.filter((f) => f.kind === "pad" && f.onSide) : [];
+  return [l.pad, ...extra];
+}
+
+function rockOf(id: AsteroidId): Rock {
+  let r = rocks.get(id);
+  if (r) return r;
+  const index = ASTEROIDS.findIndex((a) => a.id === id);
+  if (index < 0) throw new Error(`no asteroid ${id}`);
+  const def = ASTEROIDS[index]!;
+  const geo = rockGeometry(rockSeed(index), def.tint);
+  const ground = rockGround(geo, ROCK_SCALE, DECK_Y);
+  geo.computeBoundingSphere();
+  const bs = geo.boundingSphere!;
+  const pos = new THREE.Vector3();
+  const quat = new THREE.Quaternion();
+  const pads = padSpots(id).map((spot) => {
+    placeSpot(ground, spot, pos, quat);
+    return { pos: pos.clone(), normal: UP.clone().applyQuaternion(quat) };
+  });
+  r = {
+    index,
+    angleDeg: def.angleDeg,
+    ground,
+    // The rock mesh sits in `body`, which is -DECK_Y below the grown group's origin.
+    centre: bs.center
+      .clone()
+      .multiplyScalar(ROCK_SCALE)
+      .setY(bs.center.y * ROCK_SCALE - DECK_Y),
+    radius: bs.radius * ROCK_SCALE,
+    pads,
+  };
+  rocks.set(id, r);
+  return r;
+}
+
+/** A point in grown-group space (deck coordinates for pads, y = 0 on the deck's top) in world space. */
+function toWorld(
+  r: Rock,
+  x: number,
+  y: number,
+  z: number,
+  t: number,
+  speed: number,
+  growth: number,
+  out: Vec3,
+): Vec3 {
+  const [ox, oy, oz] = orbitPosition(r.angleDeg, t, speed);
+  const a = t * spinRate(r.index);
+  const [c, s] = [Math.cos(a), Math.sin(a)];
+  const [lx, ly, lz] = [x * growth, DECK_Y + y * growth, z * growth];
+  return out.set(ox + lx * c + lz * s, oy + ly, oz - lx * s + lz * c);
+}
+
+/** The rock's sphere radius in the world (a conservative bound: its farthest vertex). */
+export function rockRadius(id: AsteroidId, growth: number): number {
+  return rockOf(id).radius * growth;
+}
+
+/** The rock's sphere centre in the world. */
+export function rockCentreWorld(
+  id: AsteroidId,
+  t: number,
+  speed: number,
+  growth: number,
+  out: Vec3 = new THREE.Vector3(),
+): Vec3 {
+  const r = rockOf(id);
+  return toWorld(r, r.centre.x, r.centre.y, r.centre.z, t, speed, growth, out);
+}
+
+/** A pad's deck coordinates, for tests. */
+export function padDeck(id: AsteroidId, which = 0): Vec3 {
+  return rockOf(id).pads[which]!.pos.clone();
+}
+
+/** Where the asteroid's landing pad is in the world (its layout pad, on the rock's surface). */
+export function padWorld(id: AsteroidId, t: number, speed: number, growth: number): Vec3 {
+  return padInto(id, 0, t, speed, growth, new THREE.Vector3());
+}
+
+/** `padWorld` for pad number `which` (Post Office: 0 and 1), written into `out`. */
+export function padInto(
+  id: AsteroidId,
+  which: number,
+  t: number,
+  speed: number,
+  growth: number,
+  out: Vec3,
+): Vec3 {
+  const r = rockOf(id);
+  const p = r.pads[which]!.pos;
+  return toWorld(r, p.x, p.y, p.z, t, speed, growth, out);
+}
+
+/** The direction a rocket leaves the pad: straight out of the rock's surface, in the world. */
+export function padNormalInto(id: AsteroidId, which: number, t: number, out: Vec3): Vec3 {
+  const r = rockOf(id);
+  const n = r.pads[which]!.normal;
+  const a = t * spinRate(r.index);
+  const [c, s] = [Math.cos(a), Math.sin(a)];
+  return out.set(n.x * c + n.z * s, n.y, -n.x * s + n.z * c);
+}
+
+/** The Post Office's two flank pads, the rocket terminal's start points. */
+export function postOfficePads(t: number, speed: number, growth: number): [Vec3, Vec3] {
+  return [
+    padInto("mail", 0, t, speed, growth, new THREE.Vector3()),
+    padInto("mail", 1, t, speed, growth, new THREE.Vector3()),
+  ];
+}
+
+/** A point of the asteroid's desk scene (deck coordinates; it turns with the rock but does not grow). */
+export function deckWorldInto(
+  id: AsteroidId,
+  local: { x: number; y: number; z: number },
+  t: number,
+  speed: number,
+  out: Vec3,
+): Vec3 {
+  return toWorld(rockOf(id), local.x, local.y, local.z, t, speed, 1, out);
+}

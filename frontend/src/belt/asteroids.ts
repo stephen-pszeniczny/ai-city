@@ -8,7 +8,14 @@ import { createHaze } from "./asteroidHaze";
 import { BUILT } from "./built";
 import { createConstructionSign, createWorksite } from "./construction";
 import { createGrowth, type GrowthHandle } from "./growth/applyGrowth";
-import { DECK_CENTRE_Y, DECK_R, DECK_Y, ROCK_SCALE } from "./growth/deck";
+import {
+  DECK_CENTRE_Y,
+  DECK_R,
+  DECK_Y,
+  ROCK_SCALE,
+  rockSeed,
+  spinRate as spinRateOf,
+} from "./growth/deck";
 import { rockGround } from "./growth/ground";
 import { createHoloBanner, makeHologram } from "./hologram";
 import { createLandmark } from "./landmarks";
@@ -69,7 +76,7 @@ export function createAsteroids(
     group.traverse((o) => (o.userData.buildingId = def.id));
 
     const rock = new THREE.Mesh(
-      keep(rockGeometry(i * 3.7 + 1.3, def.tint)),
+      keep(rockGeometry(rockSeed(i), def.tint)),
       keep(rockMaterial(kit, def.tint, i * 1.9)),
     );
     rock.scale.setScalar(ROCK_SCALE);
@@ -191,7 +198,7 @@ export function createAsteroids(
 
     const bannerTop = LOOK.hologramHeight + 4.4;
     const anchor = new THREE.Vector3(0, DECK_Y + (BUILT.has(def.id) ? 4.6 : bannerTop + 2), 0);
-    const spinRate = (i % 2 ? -1 : 1) * (0.03 + i * 0.006);
+    const spinRate = spinRateOf(i);
     const camPos = new THREE.Vector3();
     const facePos = new THREE.Vector3();
     return {

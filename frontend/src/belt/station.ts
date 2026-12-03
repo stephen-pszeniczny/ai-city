@@ -10,6 +10,7 @@ import { createHatchDoor, type HatchDoor } from "./hatchDoorMesh.ts";
 import { LOOK } from "./look.ts";
 import type { Kit } from "./materials";
 import { qualityPreset } from "./quality.ts";
+import { STATION_TOP_PAD, STATION_TOP_PAD_RADIUS } from "./stationKeepOut.ts";
 import { createVaultExterior } from "./vaultExterior.ts";
 
 export type StationModule = "planner" | "finance";
@@ -249,6 +250,42 @@ export function createStation(kit: Kit): Station {
       halo.position.y = y!;
       group.add(halo);
     });
+  }
+
+  // The landing pad: a low ringed disc with edge lights, hung on a strut over the hub's
+  // back shoulder (STATION_TOP_PAD), big enough for one rocket.
+  {
+    const pad = new THREE.Group();
+    pad.name = "top-pad";
+    const R = STATION_TOP_PAD_RADIUS;
+    const disc = new THREE.Mesh(new THREE.CylinderGeometry(R, R, 0.1, 40), mats.darkMetal);
+    disc.position.y = -0.05;
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(R, 0.05, 8, 40), mats.steel);
+    rim.rotation.x = Math.PI / 2;
+    const mark = new THREE.Mesh(
+      new THREE.TorusGeometry(R * 0.62, 0.02, 6, 40),
+      holoMat(HOLO_CYAN, 1.6),
+    );
+    mark.rotation.x = Math.PI / 2;
+    mark.position.y = 0.005;
+    const lights = new THREE.InstancedMesh(
+      new THREE.SphereGeometry(0.045, 8, 6),
+      holoMat(HOLO_CYAN, 2.4),
+      8,
+    );
+    const lm = new THREE.Matrix4();
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      lm.makeTranslation(Math.cos(a) * R, 0.04, Math.sin(a) * R);
+      lights.setMatrixAt(i, lm);
+    }
+    // The strut runs down into the hub's shoulder.
+    const strutLen = STATION_TOP_PAD.y - 0.1 - 0.4;
+    const strut = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.16, strutLen, 12), mats.steel);
+    strut.position.y = -0.1 - strutLen / 2;
+    pad.add(disc, rim, mark, lights, strut);
+    pad.position.copy(STATION_TOP_PAD);
+    group.add(shadowed(pad));
   }
 
   // The habitat ring, tilted about y (RING.tilt) so the hatch's axis passes through

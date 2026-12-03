@@ -62,3 +62,12 @@ export function intrudes(
   for (const z of zones) if (z.box.intersectsBox(box)) return z;
   return null;
 }
+
+/**
+ * Where a rocket lands on top of the station: the centre of the landing pad's surface. The
+ * pad hangs on a strut above the hub's back shoulder, off the ring's pylon (which stands on
+ * the axis) and clear of every keep-out zone, so it is not a keep-out itself (station.ts).
+ */
+export const STATION_TOP_PAD = new THREE.Vector3(0, 3.1, -1.9);
+/** The pad's radius: room for one rocket. */
+export const STATION_TOP_PAD_RADIUS = 0.95;

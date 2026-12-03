@@ -812,6 +812,27 @@ function seatOnFlank(
 }
 
 /**
+ * Where a spot's model stands, in deck coordinates: its base centre in `pos`, its turn in
+ * `quat`. Shared with the traffic paths, which fly rockets to and from the pads.
+ */
+export function placeSpot(
+  ground: Ground,
+  spot: FeatureSpot,
+  pos: THREE.Vector3,
+  quat: THREE.Quaternion,
+): void {
+  const az = rad(spot.angleDeg);
+  if (spot.onSide) {
+    seatOnFlank(ground, az, spot.size, pos, quat);
+  } else {
+    const x = Math.cos(az) * spot.radialOffset;
+    const z = Math.sin(az) * spot.radialOffset;
+    pos.set(x, ground.top(x, z) - 0.03, z);
+    quat.setFromAxisAngle(UP, spot.yaw);
+  }
+}
+
+/**
  * Size a finished model to its spot: down if it would pass the footprint or height cap, up
  * (to LOOK's `fill`) if there is headroom, so it fills its footprint. It samples 12 poses of
  * the animations, which is enough only because they are smooth and periodic (sine sweeps and
@@ -896,15 +917,7 @@ export function createSurfaceFeatures(id: BuildingId, kit: Kit, ground: Ground):
 
     const placed = new THREE.Group();
     placed.name = spot.kind;
-    const az = rad(spot.angleDeg);
-    if (spot.onSide) {
-      seatOnFlank(ground, az, spot.size, placed.position, placed.quaternion);
-    } else {
-      const x = Math.cos(az) * spot.radialOffset;
-      const z = Math.sin(az) * spot.radialOffset;
-      placed.position.set(x, ground.top(x, z) - 0.03, z);
-      placed.rotation.y = spot.yaw;
-    }
+    placeSpot(ground, spot, placed.position, placed.quaternion);
     placed.add(model);
     group.add(placed);
     anims.push(...anim);

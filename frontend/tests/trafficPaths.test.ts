@@ -1,0 +1,295 @@
+// Tests for the traffic paths: ambient passages and the data rocket's loop home keep clear of
+// the station's keep-out zones and solid parts, every rock and every camera, never repeat,
+// turn smoothly, and never allocate when sampled. Run: npm test.
+// (The no-allocation check needs the garbage collector: node --expose-gc --test tests/.)
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import * as THREE from "three";
+
+import { ringTubeDistance } from "../src/interior/stationLayout.ts";
+import { LOOK } from "../src/belt/look.ts";
+import { ASTEROIDS, orbitPosition } from "../src/belt/space/orbit.ts";
+import { STATION_KEEP_OUT, STATION_TOP_PAD, intrudes } from "../src/belt/stationKeepOut.ts";
+import type { AsteroidId } from "../src/belt/surfaceLayout.ts";
+import {
+  padWorld,
+  postOfficePads,
+  rockCentreWorld,
+  rockRadius,
+} from "../src/belt/traffic/padPoints.ts";
+import { LONGEST_ROCKET } from "../src/belt/traffic/rocketStyles.ts";
+import { stationGap } from "../src/belt/traffic/stationBody.ts";
+import {
+  CAMERA_SLACK,
+  HOME_SLACK,
+  ambientPath,
+  controlPoints,
+  headingAt,
+  pointAt,
+  returnPath,
+  startAt,
+  trafficCameras,
+  type PathContext,
+  type TrafficPath,
+} from "../src/belt/traffic/trafficPaths.ts";
+
+const ids = ASTEROIDS.map((a) => a.id as AsteroidId);
+const T = [0, 41, 97.5, 250, 611];
+const END = 0.08;
+/** Half the longest rocket: how far a rocket's nose can be from its centre. */
+const BODY = LONGEST_ROCKET / 2;
+
+/** The conditions a path is checked under: growth (1 to 1.3) and orbit speed (normal and reduced motion). */
+const WORLDS: { name: string; speed: number; growth: (id: string) => number }[] = [
+  {
+    name: "mixed growth",
+    speed: 0.02,
+    growth: (id) => (id === "mail" ? 1.3 : id === "gym" ? 1.15 : 1),
+  },
+  { name: "growth 1", speed: 0.02, growth: () => 1 },
+  { name: "growth 1.3", speed: 0.02, growth: () => 1.3 },
+  { name: "reduced motion", speed: 0.004, growth: (id) => (id === "mail" ? 1.3 : 1.1) },
+];
+const world = WORLDS[0]!;
+const ctxOf = (w: (typeof WORLDS)[number]): PathContext => ({
+  speed: w.speed,
+  growthOf: w.growth,
+  cameras: [],
+});
+const SPEED = world.speed;
+const GROWTH = world.growth;
+const ctx = ctxOf(world);
+
+const seeds = Array.from({ length: 200 }, (_, i) => i);
+const ambient = (w: (typeof WORLDS)[number]) =>
+  seeds.map((seed) => ambientPath(seed, T[seed % T.length]!, ctxOf(w)));
+const paths = ambient(world);
+
+type Stats = {
+  keepOut: number;
+  rock: number;
+  camera: number;
+  station: number;
+  ring: number;
+  homeCamera: number;
+  heading: number;
+};
+const fresh = (): Stats => ({
+  keepOut: Infinity,
+  rock: Infinity,
+  camera: Infinity,
+  station: Infinity,
+  ring: Infinity,
+  homeCamera: Infinity,
+  heading: 0,
+});
+const stats = fresh();
+
+const angle = (a: THREE.Vector3, b: THREE.Vector3) =>
+  (Math.acos(THREE.MathUtils.clamp(a.dot(b), -1, 1)) * 180) / Math.PI;
+
+/** Check one path against the rules (independently of the generator's own measuring). */
+function check(path: TrafficPath, label: string, w = world, into = stats) {
+  const p = new THREE.Vector3();
+  const box = new THREE.Box3();
+  const c = new THREE.Vector3();
+  const pad = new THREE.Vector3();
+  const h = new THREE.Vector3();
+  const h0 = headingAt(path, 0, new THREE.Vector3());
+  for (let i = 0; i <= 100; i++) {
+    const u = i / 100;
+    const t = path.t0 + u * path.seconds;
+    const ends = u < END || u > 1 - END;
+    pointAt(path, u, p);
+    if (i > 0) {
+      headingAt(path, u, h);
+      const deg = angle(h0, h);
+      h0.copy(h);
+      into.heading = Math.max(into.heading, deg);
+      assert.ok(deg <= 6, `${label} turns ${deg.toFixed(2)} degrees at u=${u}`);
+    }
+    if (!ends) {
+      box.setFromCenterAndSize(p, new THREE.Vector3(2 * BODY, 2 * BODY, 2 * BODY));
+      assert.equal(
+        intrudes(box, STATION_KEEP_OUT)?.name ?? null,
+        null,
+        `${label} keep-out at ${u}`,
+      );
+      for (const z of STATION_KEEP_OUT)
+        into.keepOut = Math.min(into.keepOut, z.box.distanceToPoint(p));
+    }
+    // The station's solid parts: the whole way, take-off and landing included.
+    const gap = stationGap(p);
+    const ring = ringTubeDistance(p);
+    into.station = Math.min(into.station, gap);
+    into.ring = Math.min(into.ring, ring);
+    assert.ok(
+      gap >= BODY - (ends ? HOME_SLACK : 0),
+      `${label} is ${gap.toFixed(2)} from the station at u=${u}`,
+    );
+    assert.ok(
+      ring >= BODY - (ends ? HOME_SLACK : 0),
+      `${label} is ${ring.toFixed(2)} from the ring at u=${u}`,
+    );
+    for (const id of ids) {
+      rockCentreWorld(id, t, w.speed, w.growth(id), c);
+      const g = p.distanceTo(c) - rockRadius(id, w.growth(id));
+      if (id === path.home && (u < 2 * END || u > 1 - 2 * END)) continue;
+      into.rock = Math.min(into.rock, g);
+      assert.ok(g >= LOOK.traffic.rockClear, `${label} ${id} gap ${g.toFixed(2)} at u=${u}`);
+    }
+    const cams = trafficCameras(t, w.speed, w.growth);
+    // Cameras 0 to 13 are the desk views, two per asteroid in ASTEROIDS order.
+    for (let k = 0; k < cams.length; k++) {
+      const d = p.distanceTo(cams[k]!);
+      const owner = k < 14 ? ids[k >> 1] : null;
+      if (owner && owner === path.home && (u < 2 * END || u > 1 - 2 * END)) {
+        // At its own pad the rocket is near its own desk camera; it may come no nearer
+        // than the pad itself is.
+        const padGap = padWorld(owner, t, w.speed, w.growth(owner), pad).distanceTo(cams[k]!);
+        into.homeCamera = Math.min(into.homeCamera, d);
+        assert.ok(
+          d >= Math.min(LOOK.traffic.cameraGap, padGap) - CAMERA_SLACK,
+          `${label} is ${d.toFixed(2)} from its own camera (pad ${padGap.toFixed(2)}) at u=${u}`,
+        );
+        continue;
+      }
+      into.camera = Math.min(into.camera, d);
+      assert.ok(d >= LOOK.traffic.cameraGap, `${label} camera ${d.toFixed(2)} at u=${u}`);
+    }
+  }
+}
+
+test("200 ambient seeds start or end at a launch pad, with the far end at least 70 out", () => {
+  seeds.forEach((seed, i) => {
+    const path = paths[i]!;
+    const t0 = T[seed % T.length]!;
+    assert.ok(path.kind === "outbound" || path.kind === "inbound", `seed ${seed}`);
+    const near = path.kind === "outbound" ? path.from().clone() : path.to().clone();
+    const far = path.kind === "outbound" ? path.to() : path.from();
+    const ends = [
+      STATION_TOP_PAD,
+      ...postOfficePads(path.kind === "outbound" ? t0 : t0 + path.seconds, SPEED, GROWTH("mail")),
+    ];
+    assert.ok(
+      ends.some((e) => e.distanceTo(near) < 1e-6),
+      `seed ${seed}: no launch pad at the near end`,
+    );
+    assert.ok(far.length() >= 70, `seed ${seed}: far end ${far.length().toFixed(1)}`);
+  });
+});
+
+test("no two ambient paths repeat, and consecutive ones leave on different bearings", () => {
+  const cps = paths.map((p) => controlPoints(p));
+  for (let i = 0; i < cps.length; i++) {
+    for (let j = i + 1; j < cps.length; j++) {
+      const same = cps[i]![0].distanceTo(cps[j]![0]) < 1 && cps[i]![1].distanceTo(cps[j]![1]) < 1;
+      assert.equal(same, false, `seeds ${i} and ${j} repeat`);
+    }
+  }
+  const bearing = (p: TrafficPath) => {
+    const far = p.kind === "outbound" ? p.to() : p.from();
+    return (Math.atan2(far.z, far.x) * 180) / Math.PI;
+  };
+  for (let i = 1; i < paths.length; i++) {
+    let d = Math.abs(bearing(paths[i]!) - bearing(paths[i - 1]!)) % 360;
+    if (d > 180) d = 360 - d;
+    assert.ok(d > 20, `seeds ${i - 1} and ${i}: ${d.toFixed(1)} degrees apart`);
+  }
+});
+
+test("every ambient path keeps clear of the keep-outs, the station, every rock and every camera", () => {
+  seeds.forEach((seed, i) => check(paths[i]!, `seed ${seed}`));
+  const f = (n: number) => n.toFixed(2);
+  console.log(
+    `200 seeds, ${world.name}: keep-out ${f(stats.keepOut)} (rocket half ${f(BODY)}), ` +
+      `station ${f(stats.station)}, ring ${f(stats.ring)}, rock gap ${f(stats.rock)}, ` +
+      `camera ${f(stats.camera)}, own camera at the pad ${f(stats.homeCamera)}, ` +
+      `heading ${f(stats.heading)} degrees`,
+  );
+});
+
+for (const w of WORLDS.slice(1)) {
+  test(`ambient paths hold under ${w.name}`, () => {
+    const into = fresh();
+    ambient(w).forEach((p, seed) => check(p, `${w.name} seed ${seed}`, w, into));
+  });
+}
+
+test("a return path loops out from its own pad and back to it in 12 to 22 seconds", () => {
+  const c = new THREE.Vector3();
+  const p = new THREE.Vector3();
+  const into = fresh();
+  let n = 0;
+  for (const w of WORLDS) {
+    for (const id of ids) {
+      for (const seed of w === world ? [1, 2, 3] : [1]) {
+        for (const t0 of [0, 53, 410]) {
+          const path = returnPath(id, seed, ctxOf(w));
+          startAt(path, t0);
+          const label = `${w.name} ${id} seed ${seed} t0 ${t0}`;
+          assert.ok(path.seconds >= 12 && path.seconds <= 22, `${label}: ${path.seconds}`);
+          const g = w.growth(id);
+          assert.ok(
+            pointAt(path, 0, p).distanceTo(padWorld(id, t0, w.speed, g)) < 1e-6,
+            `${label} start`,
+          );
+          assert.ok(
+            pointAt(path, 1, p).distanceTo(padWorld(id, t0 + path.seconds, w.speed, g)) < 1e-6,
+            `${label} end`,
+          );
+          let reach = 0;
+          for (let i = 0; i <= 100; i++) {
+            pointAt(path, i / 100, p);
+            rockCentreWorld(id, t0 + (i / 100) * path.seconds, w.speed, g, c);
+            reach = Math.max(reach, p.distanceTo(c) - rockRadius(id, g));
+          }
+          assert.ok(reach >= 15 && reach <= 30, `${label}: reach ${reach.toFixed(1)}`);
+          check(path, label, w, into);
+          n++;
+        }
+      }
+    }
+  }
+  console.log(
+    `${n} return paths: rock gap ${into.rock.toFixed(2)}, camera ${into.camera.toFixed(2)}, ` +
+      `own camera ${into.homeCamera.toFixed(2)}, heading ${into.heading.toFixed(2)} degrees`,
+  );
+});
+
+test("pointAt and headingAt write into out and allocate nothing", () => {
+  const path = paths[3]!;
+  const out = new THREE.Vector3();
+  const r = pointAt(path, 0.4, out);
+  assert.equal(r, out);
+  assert.equal(headingAt(path, 0.4, out), out);
+  assert.ok(Math.abs(out.length() - 1) < 1e-9);
+  // The heading is the curve's direction: a small step along it agrees.
+  const a = pointAt(path, 0.5, new THREE.Vector3());
+  const b = pointAt(path, 0.5001, new THREE.Vector3());
+  const h = headingAt(path, 0.5, new THREE.Vector3());
+  assert.ok(b.sub(a).normalize().dot(h) > 0.9999);
+  // With --expose-gc: the heap grows by under 16 bytes a call. The engine boxes the double `u`
+  // when it passes it to a function that is not inlined (one number, 8 to 16 bytes); a Vector3
+  // or an array made per call would be several times that.
+  const gc = (globalThis as { gc?: () => void }).gc;
+  if (gc) {
+    for (let i = 0; i < 20000; i++) pointAt(path, (i % 100) / 100, out);
+    gc();
+    const before = process.memoryUsage().heapUsed;
+    const calls = 200000;
+    for (let i = 0; i < calls; i++) {
+      pointAt(path, (i % 100) / 100, out);
+      headingAt(path, (i % 100) / 100, out);
+    }
+    const perCall = (process.memoryUsage().heapUsed - before) / (2 * calls);
+    assert.ok(perCall < 16, `${perCall.toFixed(1)} bytes a call`);
+  }
+});
+
+test("the orbit stays in step with the asteroid it is checked against", () => {
+  // Guards the test's own assumption: rockCentreWorld follows orbitPosition.
+  const [x, , z] = orbitPosition(ASTEROIDS[0]!.angleDeg, 10, SPEED);
+  const c = rockCentreWorld(ASTEROIDS[0]!.id as AsteroidId, 10, SPEED, 1);
+  assert.ok(Math.hypot(c.x - x, c.z - z) < 8);
+});

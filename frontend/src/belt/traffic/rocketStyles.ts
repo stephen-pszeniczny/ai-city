@@ -165,3 +165,10 @@ export const DATA_STYLE: RocketStyle = {
   engines: 1,
   glow: true,
 };
+
+/** The longest rocket in the belt (nose to nozzle): paths keep half of this clear of what they pass. */
+export const LONGEST_ROCKET: number = Math.max(
+  ...Object.values(ROCKET_STYLES).map((s) => s.length),
+  ...AMBIENT_STYLES.map((s) => s.length),
+  DATA_STYLE.length,
+);

@@ -343,6 +343,19 @@ export const LOOK = {
     /** Particle sizes: fire starts at fireSize (more when hot) and shrinks; smoke grows to smokeSize. */
     fireSize: 0.22,
     smokeSize: 0.55,
+    /** Paths (traffic/trafficPaths.ts). */
+    paths: {
+      /** How far from the station an ambient rocket's far end is (scene units). */
+      farRange: [78, 105],
+      /** A return loop reaches this far out from the rock's surface and back. */
+      returnReach: [18, 26],
+      /** A return loop takes this long (seconds). */
+      returnSeconds: [12, 22],
+      /** Paths drawn before the safest one is used. */
+      tries: 8,
+      /** Path points checked per path. */
+      samples: 100,
+    },
   },
 } as const;
 
