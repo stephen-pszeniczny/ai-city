@@ -350,6 +350,11 @@ export const LOOK = {
     settleSec: 1.2,
     /** Seconds a rocket takes to grow in at a far end or shrink away there (there is no pad). */
     fadeSec: 1.2,
+    /** Landing legs: seconds before touchdown they start to unfold, how long they take, how long after lift-off they stay out, and how long they take to fold. */
+    legOutBeforeSec: 3.4,
+    legOutSec: 1.2,
+    legHoldSec: 0.6,
+    legInSec: 1.4,
     /** Trail particles for every rocket together (halved on Balanced), and puffs a second from each nozzle. */
     trailCapacity: 480,
     emitPerSec: 26,

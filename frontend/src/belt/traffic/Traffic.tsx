@@ -22,7 +22,7 @@ import { qualityPreset } from "../quality";
 import { STATION_TOP_PAD } from "../stationKeepOut";
 import type { AsteroidId } from "../surfaceLayout";
 import { padInto, padNormalInto, type Vec3 } from "./padPoints";
-import { buildRocket } from "./rocketKit";
+import { buildRocket, legDeploy, setRocketPhase } from "./rocketKit";
 import { AMBIENT_STYLES, DATA_STYLE, ROCKET_STYLES, type RocketStyle } from "./rocketStyles";
 import { ease } from "./flightEase";
 import { createTrails } from "./trails";
@@ -345,6 +345,7 @@ export function Traffic({
     let scale = 1;
     let heat: number = T.cruiseHeat;
     let burning = false;
+    let deploy = 0;
     if (a.parked) {
       a.phase = "parked";
       p.copy(a.pos).addScaledVector(a.vel, dt);
@@ -364,6 +365,7 @@ export function Traffic({
         if (!a.hasEnd || (a.frozenU === null && age >= T.settleSec)) return false;
         a.phase = "landed";
         a.u = 1;
+        deploy = 1;
         padLive(a.end, t, live);
         padUp(a.end, t, n);
         p.copy(live).addScaledVector(n, L / 2);
@@ -371,6 +373,7 @@ export function Traffic({
       } else {
         const u = elapsed / secs;
         a.u = u;
+        deploy = legDeploy(elapsed, secs - elapsed, a.hasStart, a.hasEnd);
         const e = ease(u);
         pointAt(path, e, p);
         headingAt(path, e, h);
@@ -436,6 +439,7 @@ export function Traffic({
     tmp.m.makeBasis(x, y, h);
     a.group.quaternion.setFromRotationMatrix(tmp.m);
     a.group.position.copy(p);
+    setRocketPhase(a.group, deploy, t);
     a.group.scale.setScalar(Math.max(scale, 0.001));
     a.group.visible = scale > 0.02;
     a.pos.copy(p);

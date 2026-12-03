@@ -1,9 +1,16 @@
 // Builds a traffic rocket from its style. Local +z is forward (the nose), the
-// length is style.length, and every rocket of a style shares one set of geometry
-// and materials (kept in the kit's dispose list, so nothing leaks). Rockets take
-// no clicks. Stylised, with a thin layer of realism: a pale hull, a tinted nose,
-// fins and stripe, metal nozzles and a faint glow in the engine mouth.
+// length is style.length from nose to nozzle tip, and every rocket of a style shares
+// one set of geometry and materials (kept in the kit's dispose list, so nothing leaks).
+// Rockets take no clicks. Stylised, with a thin layer of realism: a pale hull with a
+// tinted nose and livery stripe, panel lines and bands, a cockpit or portholes, finned
+// tail (fins have a swept profile), real engine bells with a hot glow inside, small
+// attitude thrusters, red/green navigation lights and a white strobe, and landing legs
+// that fold flat in flight and splay out near a pad (setRocketPhase).
+//
+// Every static piece is merged into one mesh per material (about nine), so a rocket is
+// about a dozen draw calls: those, the strobe and the landing legs (three or four).
 import * as THREE from "three";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 
 import type { Kit } from "../materials.ts";
 import { LOOK } from "../look.ts";
@@ -23,17 +30,32 @@ const RADIUS: Record<RocketStyle["body"], number> = {
 const NOSE: Record<RocketStyle["nose"], number> = { cone: 0.3, ogive: 0.3, blunt: 0.14, dome: 0.1 };
 /** Bodies that sit as two hulls side by side. */
 const TWIN_GAP = 0.1;
+/** Engine bell length as a share of the whole length. */
+const BELL = 0.07;
+/** How far a deployed landing leg splays from the rocket's axis. */
+const SPLAY = (32 * Math.PI) / 180;
 
-type Part = {
-  geo: THREE.BufferGeometry;
-  mat: THREE.Material;
-  pos: [number, number, number];
-  rot?: [number, number, number];
+type Piece = { kind: string; geo: THREE.BufferGeometry; mat: THREE.Material; m: THREE.Matrix4 };
+type LegSpot = { x: number; a: number };
+type Built = {
+  merged: { geo: THREE.BufferGeometry; mat: THREE.Material }[];
+  strobe: { geo: THREE.BufferGeometry; mat: THREE.Material; pos: THREE.Vector3 };
+  legGeo: THREE.BufferGeometry;
+  legMat: THREE.Material;
+  legs: { pos: THREE.Vector3; a: number }[];
+  kinds: string[];
+  parts: number;
 };
-type Built = { parts: Part[] };
+/** What a built rocket keeps in group.userData.rocket. */
+export type RocketRefs = {
+  kinds: string[];
+  parts: number;
+  legs: THREE.Mesh[];
+  strobe: THREE.Mesh;
+};
+
 const cache = new WeakMap<Kit, Map<string, Built>>();
 const matCache = new WeakMap<Kit, Map<string, THREE.Material>>();
-
 const styleKey = (s: RocketStyle) => JSON.stringify(s);
 
 function material(kit: Kit, key: string, make: () => THREE.Material): THREE.Material {
@@ -47,14 +69,14 @@ function material(kit: Kit, key: string, make: () => THREE.Material): THREE.Mate
   return mat;
 }
 
-/** A revolved profile along z, from z = zBack to zFront. `pts` are [z, radius]. */
-function lathe(kit: Kit, pts: [number, number][]): THREE.BufferGeometry {
+/** A revolved profile along z, from the back to the front. `pts` are [z, radius]. */
+function lathe(pts: [number, number][], seg = 20): THREE.BufferGeometry {
   const g = new THREE.LatheGeometry(
     pts.map(([z, r]) => new THREE.Vector2(r, z)),
-    20,
+    seg,
   );
   g.rotateX(Math.PI / 2); // lathe stands along y; turn it to lie along z
-  return kit.keep(g);
+  return g;
 }
 
 function noseProfile(
@@ -79,14 +101,39 @@ function noseProfile(
   return out;
 }
 
+/** A swept fin standing on +y, root along z from 0 to c, tip height h, thin in x. */
+function finGeometry(c: number, h: number, thick: number): THREE.BufferGeometry {
+  const sh = new THREE.Shape();
+  sh.moveTo(0, 0);
+  sh.lineTo(c, 0);
+  sh.lineTo(c * 0.55, h);
+  sh.lineTo(c * 0.1, h * 0.86);
+  sh.closePath();
+  const g = new THREE.ExtrudeGeometry(sh, { depth: thick, bevelEnabled: false });
+  g.translate(0, 0, -thick / 2);
+  g.rotateY(-Math.PI / 2); // shape x runs along +z, thickness along x
+  return g;
+}
+
+/** Where "up the side" is at angle a around the axis (a = 0 points to +y). */
+const around = (a: number, r: number): [number, number] => [-Math.sin(a) * r, Math.cos(a) * r];
+
 function build(kit: Kit, s: RocketStyle): Built {
   const L = s.length;
   const R = L * RADIUS[s.body];
   const nose = L * NOSE[s.nose];
-  const hullLen = L - nose;
-  const back = -L / 2;
-  const mid = back + hullLen;
-  const parts: Part[] = [];
+  const bellL = L * BELL;
+  const tip = -L / 2; // nozzle tip
+  const back = tip + bellL * 0.75; // hull's tail plane
+  const mid = L / 2 - nose;
+  const hullLen = mid - back;
+  const twin = s.body === "twin";
+  const hullX = twin ? [-L * TWIN_GAP, L * TWIN_GAP] : [0];
+  const taper = s.body === "dart" ? 0.7 : s.body === "lifter" ? 0.85 : 0.95;
+  const Rm = R * taper; // radius where the nose begins
+  /** Hull radius at a share of the hull's length. */
+  const rAt = (f: number) => R * (1 - ((1 - taper) * Math.max(0, f - 0.15)) / 0.85);
+  const zAt = (f: number) => back + hullLen * f;
 
   const hull = material(
     kit,
@@ -121,110 +168,215 @@ function build(kit: Kit, s: RocketStyle): Built {
         emissiveIntensity: 0.25,
       }),
   );
-  const metal = kit.mats.steel;
-  const mouth = kit.glow(new THREE.Color(1, 0.55, 0.2), 1.8);
-
-  // Hulls: one, or two side by side for the twin.
-  const hullX = s.body === "twin" ? [-L * TWIN_GAP, L * TWIN_GAP] : [0];
-  // The body tapers a little toward the nose; the dart and lifter more so.
-  const taper = s.body === "dart" ? 0.7 : s.body === "lifter" ? 0.85 : 0.95;
-  const hullGeo = lathe(kit, [
-    [back, 0],
-    [back, R * 0.9],
-    [back + hullLen * 0.15, R],
-    [mid, R * taper],
-  ]);
-  const noseGeo = lathe(kit, noseProfile(s.nose, mid, nose, R * taper));
-  const ringGeo = kit.keep(
-    new THREE.CylinderGeometry(
-      R * taper * 1.04 + R * 0.03,
-      R * taper * 1.04 + R * 0.03,
-      hullLen * 0.1,
-      20,
-    ),
+  const seam = material(
+    kit,
+    "seam",
+    () => new THREE.MeshStandardMaterial({ color: 0x353b48, roughness: 0.7, metalness: 0.3 }),
   );
+  const glass = material(
+    kit,
+    "glass",
+    () =>
+      new THREE.MeshStandardMaterial({
+        color: 0x0b1a40,
+        roughness: 0.1,
+        metalness: 0.7,
+        emissive: 0x2a56c0,
+        emissiveIntensity: 0.8,
+      }),
+  );
+  const steel = kit.mats.steel;
+  const hot = material(kit, "hot", () => kit.glow("#ff9a3d", 2.2));
+  const red = material(kit, "navRed", () => kit.glow("#ff2a2a", 3));
+  const green = material(kit, "navGreen", () => kit.glow("#2aff6a", 3));
+  const white = material(kit, "strobe", () => kit.glow("#ffffff", 7));
+
+  // Temporary geometry (disposed once merged) and the pieces placed with it.
+  const temps: THREE.BufferGeometry[] = [];
+  const T = <G extends THREE.BufferGeometry>(g: G): G => (temps.push(g), g);
+  const pieces: Piece[] = [];
+  const q = new THREE.Quaternion();
+  const e = new THREE.Euler();
+  const put = (
+    kind: string,
+    geo: THREE.BufferGeometry,
+    mat: THREE.Material,
+    pos: [number, number, number],
+    rot: [number, number, number] = [0, 0, 0],
+    scl: [number, number, number] = [1, 1, 1],
+  ) => {
+    q.setFromEuler(e.set(rot[0], rot[1], rot[2]));
+    pieces.push({
+      kind,
+      geo,
+      mat,
+      m: new THREE.Matrix4().compose(
+        new THREE.Vector3(...pos),
+        q.clone(),
+        new THREE.Vector3(...scl),
+      ),
+    });
+  };
+  const flat: [number, number, number] = [Math.PI / 2, 0, 0];
+
+  // ---- hull, nose, stripe
+  const hullGeo = T(
+    lathe([
+      [back, 0],
+      [back, R * 0.9],
+      [back + hullLen * 0.15, R],
+      [mid, Rm],
+    ]),
+  );
+  const noseGeo = T(lathe(noseProfile(s.nose, mid, nose, Rm)));
+  const ringGeo = T(new THREE.CylinderGeometry(Rm * 1.07, Rm * 1.07, hullLen * 0.1, 20));
+  // Panel lines: thin dark rings round the hull, and a seam down each side.
+  const panelGeos = [0.3, 0.46, 0.82].map((f) =>
+    T(new THREE.CylinderGeometry(rAt(f) * 1.012, rAt(f) * 1.012, hullLen * 0.012, 20)),
+  );
+  const seamGeo = T(new THREE.BoxGeometry(R * 0.025, R * 0.025, hullLen * 0.62));
+  const hatchGeo = T(new THREE.BoxGeometry(R * 0.04, R * 0.34, hullLen * 0.16));
+  const liveryGeo = T(new THREE.BoxGeometry(R * 0.5, R * 0.07, hullLen * 0.34));
   for (const x of hullX) {
-    parts.push({ geo: hullGeo, mat: hull, pos: [x, 0, 0] });
-    parts.push({ geo: noseGeo, mat: tint, pos: [x, 0, 0] });
-    parts.push({
-      geo: ringGeo,
-      mat: stripeMat,
-      pos: [x, 0, back + hullLen * 0.62],
-      rot: [Math.PI / 2, 0, 0],
-    });
+    put("hull", hullGeo, hull, [x, 0, 0]);
+    put("nose", noseGeo, tint, [x, 0, 0]);
+    put("stripe", ringGeo, stripeMat, [x, 0, zAt(0.62)], flat);
+    panelGeos.forEach((g, i) => put("panel", g, seam, [x, 0, zAt([0.3, 0.46, 0.82][i]!)], flat));
+    for (const sx of [-1, 1]) {
+      put("seam", seamGeo, seam, [x + sx * rAt(0.5) * 0.99, 0, zAt(0.55)]);
+      put("hatch", hatchGeo, seam, [x + sx * rAt(0.7) * 0.985, R * 0.12, zAt(0.7)]);
+    }
+    // The livery stripe runs down the back in the asteroid's tint.
+    put("livery", liveryGeo, tint, [x, rAt(0.3) * 1.005, zAt(0.3)]);
   }
 
-  // A capsule or stubby gets a window; a lifter gets a tinted band at the tail; a finless
-  // capsule flares into a skirt.
-  if (s.body === "capsule" || s.body === "stubby") {
-    const win = kit.keep(new THREE.SphereGeometry(R * 0.32, 12, 8));
-    const glass = material(
-      kit,
-      "glass",
-      () =>
-        new THREE.MeshStandardMaterial({
-          color: 0x0b1a40,
-          roughness: 0.1,
-          metalness: 0.7,
-          emissive: 0x2a56c0,
-          emissiveIntensity: 0.8,
-        }),
-    );
-    parts.push({ geo: win, mat: glass, pos: [0, R * 0.72, back + hullLen * 0.78] });
-  }
-  if (s.body === "lifter" || s.body === "saucer-lifter") {
-    const band = kit.keep(new THREE.CylinderGeometry(R * 1.06, R * 1.06, hullLen * 0.18, 20));
-    parts.push({
-      geo: band,
-      mat: tint,
-      pos: [0, 0, back + hullLen * 0.2],
-      rot: [Math.PI / 2, 0, 0],
-    });
-  }
-  if (s.body === "saucer-lifter") {
-    const disc = kit.keep(new THREE.CylinderGeometry(R * 2.4, R * 1.6, R * 0.35, 28));
-    parts.push({
-      geo: disc,
-      mat: tint,
-      pos: [0, 0, back + hullLen * 0.42],
-      rot: [Math.PI / 2, 0, 0],
-    });
-    const rim = kit.keep(new THREE.TorusGeometry(R * 2.4, R * 0.07, 6, 28));
-    parts.push({ geo: rim, mat: stripeMat, pos: [0, 0, back + hullLen * 0.42] });
-  }
-
-  if (hasSkirt(s)) {
-    const skirt = kit.keep(new THREE.CylinderGeometry(R, R * 1.7, hullLen * 0.28, 20, 1, true));
-    skirt.rotateX(Math.PI / 2); // wide end at the back
-    parts.push({ geo: skirt, mat: tint, pos: [0, 0, back + hullLen * 0.14] });
-  }
-
-  // Fins around the tail, evenly spread, the first pointing up.
-  if (s.fins > 0) {
-    const big = s.body === "dart" || s.body === "lifter" ? 1.5 : 1;
-    const finH = R * 1.1 * big;
-    const finL = hullLen * 0.34 * big;
-    const finGeo = kit.keep(new THREE.BoxGeometry(R * 0.12, finH, finL));
-    for (const x of hullX) {
-      for (let i = 0; i < s.fins; i++) {
-        const a = (i / s.fins) * Math.PI * 2;
-        const d = R * 0.95 + finH / 2 - R * 0.1;
-        parts.push({
-          geo: finGeo,
-          mat: tint,
-          pos: [x - Math.sin(a) * d, Math.cos(a) * d, back + finL * 0.5 + hullLen * 0.02],
-          rot: [0, 0, a],
-        });
+  // ---- windows: a canopy, portholes, or both, by body
+  const canopy = ["slim", "dart", "twin", "capsule"].includes(s.body);
+  const ports = { stubby: 2, capsule: 2, lifter: 2, "saucer-lifter": 2, slim: 0, dart: 0, twin: 0 }[
+    s.body
+  ];
+  const canopyGeo = T(new THREE.SphereGeometry(1, 12, 8));
+  const portGeo = T(new THREE.SphereGeometry(1, 10, 8));
+  for (const x of hullX) {
+    if (canopy) {
+      const big = s.body === "capsule" ? 1.3 : 1;
+      put(
+        "window",
+        canopyGeo,
+        glass,
+        [x, rAt(0.88) * 0.8, zAt(0.9)],
+        [0, 0, 0],
+        [Rm * 0.3 * big, Rm * 0.22 * big, Rm * 0.62 * big],
+      );
+    }
+    for (let i = 0; i < ports; i++) {
+      for (const sx of [-1, 1]) {
+        const f = 0.6 + i * 0.17;
+        put(
+          "window",
+          portGeo,
+          glass,
+          [x + sx * rAt(f) * 0.93, rAt(f) * 0.32, zAt(f)],
+          [0, 0, 0],
+          [R * 0.09, R * 0.15, R * 0.15],
+        );
       }
     }
   }
 
-  // Engines: nozzles across the tail, each with a faint hot mouth.
+  // ---- body-specific signature cues
+  const cueDark = seam;
+  if (s.body === "slim") {
+    // A dorsal blade behind the strobe.
+    put("cue", T(finGeometry(hullLen * 0.2, R * 0.55, R * 0.07)), tint, [
+      0,
+      rAt(0.72) * 0.96,
+      zAt(0.7),
+    ]);
+  } else if (s.body === "stubby") {
+    // Cargo pods strapped to the flanks.
+    const pod = T(new THREE.BoxGeometry(R * 0.38, R * 0.55, hullLen * 0.3));
+    for (const sx of [-1, 1]) put("cue", pod, stripeMat, [sx * R * 1.02, -R * 0.05, zAt(0.4)]);
+  } else if (s.body === "dart") {
+    // Canards near the nose.
+    const can = T(finGeometry(hullLen * 0.16, Rm * 0.9, R * 0.1));
+    for (const sx of [-1, 1])
+      put("cue", can, tint, [sx * Rm * 0.9, 0, zAt(0.78)], [0, 0, sx * (Math.PI / 2)]);
+  } else if (s.body === "lifter") {
+    // Strap-on boosters.
+    const br = R * 0.36;
+    const bl = hullLen * 0.62;
+    const boost = T(
+      lathe([
+        [-bl / 2, 0],
+        [-bl / 2, br * 0.85],
+        [-bl / 2 + br * 0.3, br],
+        [bl / 2 - br * 2.4, br],
+        [bl / 2 - br * 1.2, br * 0.62],
+        [bl / 2, 0],
+      ]),
+    );
+    const cap = T(new THREE.CylinderGeometry(br * 1.03, br * 1.03, bl * 0.06, 14));
+    for (const sx of [-1, 1]) {
+      put("cue", boost, hull, [sx * R * 1.5, 0, zAt(0.4)]);
+      put("cue", cap, tint, [sx * R * 1.5, 0, zAt(0.3)], flat);
+    }
+  } else if (s.body === "capsule") {
+    // A docking collar round the nose.
+    put("cue", T(new THREE.TorusGeometry(Rm * 0.98, Rm * 0.07, 6, 24)), stripeMat, [0, 0, mid]);
+  } else if (s.body === "saucer-lifter") {
+    // The saucer ring, with a light round its rim.
+    const disc = T(new THREE.CylinderGeometry(R * 2.4, R * 1.6, R * 0.35, 28));
+    put("cue", disc, tint, [0, 0, zAt(0.42)], flat);
+    put("cue", T(new THREE.TorusGeometry(R * 2.4, R * 0.07, 6, 28)), stripeMat, [0, 0, zAt(0.42)]);
+    const lamp = T(new THREE.SphereGeometry(R * 0.07, 6, 4));
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      put("cue", lamp, hot, [Math.sin(a) * R * 2.0, Math.cos(a) * R * 2.0, zAt(0.42) - R * 0.2]);
+    }
+    const band = T(new THREE.CylinderGeometry(R * 1.06, R * 1.06, hullLen * 0.14, 20));
+    put("cue", band, tint, [0, 0, zAt(0.2)], flat);
+  } else if (s.body === "twin") {
+    // Cross-braces between the hulls.
+    const bar = T(new THREE.BoxGeometry(L * TWIN_GAP * 2 - R * 1.4, R * 0.3, hullLen * 0.05));
+    for (const f of [0.3, 0.7]) put("cue", bar, cueDark, [0, 0, zAt(f)]);
+  }
+  if (s.body === "lifter") {
+    const band = T(new THREE.CylinderGeometry(R * 1.05, R * 1.05, hullLen * 0.16, 20));
+    put("livery", band, tint, [0, 0, zAt(0.2)], flat);
+  }
+  if (hasSkirt(s)) {
+    const skirt = T(new THREE.CylinderGeometry(R, R * 1.7, hullLen * 0.28, 20, 1, true));
+    skirt.rotateX(Math.PI / 2); // wide end at the back
+    put("cue", skirt, tint, [0, 0, zAt(0.14)]);
+  }
+
+  // ---- fins: swept, with a profile
+  if (s.fins > 0) {
+    const big = s.body === "dart" || s.body === "lifter" ? 1.5 : 1;
+    const fin = T(finGeometry(hullLen * 0.34 * big, R * 1.15 * big, R * 0.1));
+    for (const x of hullX) {
+      for (let i = 0; i < s.fins; i++) {
+        const a = (i / s.fins) * Math.PI * 2;
+        const [dx, dy] = around(a, R * 0.92);
+        put("fin", fin, tint, [x + dx, dy, back], [0, 0, a]);
+      }
+    }
+  }
+
+  // ---- engines: a bell with an inner glow, hull-side
   const nozzleR = Math.min(R * 0.5, L * 0.05) * (s.engines === 1 ? 1.4 : 1);
-  const nozzleGeo = kit.keep(
-    new THREE.CylinderGeometry(nozzleR * 0.7, nozzleR, L * 0.09, 14, 1, true),
-  );
-  const mouthGeo = kit.keep(new THREE.CircleGeometry(nozzleR * 0.7, 14));
+  const bellOuter: [number, number][] = [];
+  const bellInner: [number, number][] = [];
+  for (let i = 0; i <= 5; i++) {
+    const t = i / 5; // 0 at the lip, 1 at the throat
+    const r = nozzleR * (0.55 + 0.45 * (1 - t) * (1 - t));
+    bellOuter.push([tip + bellL * t, r]);
+    bellInner.unshift([tip + bellL * t, r * 0.86]);
+  }
+  const bellGeo = T(lathe([...bellOuter, ...bellInner], 16));
+  const glowGeo = T(new THREE.ConeGeometry(nozzleR * 0.74, bellL * 0.85, 12));
+  glowGeo.rotateX(-Math.PI / 2); // apex aft
   const spots: [number, number][] =
     s.engines === 1
       ? [[0, 0]]
@@ -240,23 +392,120 @@ function build(kit: Kit, s: RocketStyle): Built {
           ];
   for (const hx of hullX) {
     for (const [dx, dy] of spots) {
-      const sp = s.body === "twin" ? [dx * 0.5, dy * 0.5] : [dx, dy];
-      parts.push({
-        geo: nozzleGeo,
-        mat: metal,
-        pos: [hx + sp[0]!, sp[1]!, back - L * 0.03],
-        rot: [Math.PI / 2, 0, 0],
-      });
-      parts.push({
-        geo: mouthGeo,
-        mat: mouth,
-        pos: [hx + sp[0]!, sp[1]!, back],
-        rot: [Math.PI, 0, 0],
-      });
+      const k = twin ? 0.5 : 1;
+      put("bell", bellGeo, steel, [hx + dx * k, dy * k, 0]);
+      put("bell-glow", glowGeo, hot, [hx + dx * k, dy * k, tip + bellL * 0.55]);
     }
   }
-  return { parts };
+
+  // ---- attitude thrusters (four nubs by the nose), nav lights and the strobe
+  const rcs = T(new THREE.BoxGeometry(Rm * 0.2, Rm * 0.2, Rm * 0.34));
+  const rcsNub = T(new THREE.ConeGeometry(Rm * 0.07, Rm * 0.14, 6));
+  for (const x of hullX) {
+    for (let i = 0; i < 4; i++) {
+      const a = Math.PI / 4 + (i * Math.PI) / 2;
+      const [dx, dy] = around(a, Rm * 1.02);
+      put("rcs", rcs, steel, [x + dx, dy, mid - Rm * 0.35], [0, 0, a]);
+      put("rcs", rcsNub, steel, [x + dx * 1.05, dy * 1.05, mid - Rm * 0.62], [-Math.PI / 2, 0, a]);
+    }
+  }
+  const lamp = T(new THREE.SphereGeometry(Math.max(R * 0.1, L * 0.011), 8, 6));
+  // Starboard (right, facing forward) is -x and green; port is +x and red.
+  const side =
+    s.body === "saucer-lifter"
+      ? R * 2.5
+      : s.body === "lifter"
+        ? R * 1.5 + R * 0.4
+        : s.body === "dart"
+          ? Rm * 0.9 + Rm * 0.95
+          : s.body === "stubby"
+            ? R * 1.25
+            : twin
+              ? hullX[1]! + R * 1.05
+              : Rm * 1.18;
+  const lampF = s.body === "saucer-lifter" ? 0.42 : s.body === "dart" ? 0.78 : 0.92;
+  put("nav-starboard", lamp, green, [-side, 0, zAt(lampF)]);
+  put("nav-port", lamp, red, [side, 0, zAt(lampF)]);
+  const strobeGeo = new THREE.SphereGeometry(Math.max(R * 0.12, L * 0.013), 8, 6);
+  kit.keep(strobeGeo);
+  const strobePos = new THREE.Vector3(0, twin ? R * 0.5 : rAt(0.55) * 1.02 + R * 0.03, zAt(0.55));
+  if (s.body === "saucer-lifter") strobePos.set(0, R * 0.7, zAt(0.55));
+
+  // ---- landing legs (separate meshes: they swing)
+  const legSpots: LegSpot[] = [];
+  if (twin) {
+    for (const [hi, x] of hullX.entries()) {
+      const out = hi === 0 ? Math.PI / 2 : -Math.PI / 2;
+      legSpots.push({ x, a: out + 0.8 }, { x, a: out - 0.8 });
+    }
+  } else {
+    const n = s.fins === 3 ? 3 : 4;
+    const off = s.fins === 3 ? Math.PI / 3 : Math.PI / 4;
+    for (let i = 0; i < n; i++) legSpots.push({ x: 0, a: off + (i / n) * Math.PI * 2 });
+  }
+  const footR = Math.max(R * 0.24, L * 0.018);
+  const pivotZ = zAt(0.3);
+  const legLen = (pivotZ - tip - footR * 0.9) / Math.cos(SPLAY);
+  const strutR = Math.max(R * 0.1, L * 0.011);
+  const strut = new THREE.CylinderGeometry(strutR, strutR * 1.3, legLen, 6);
+  strut.rotateX(Math.PI / 2);
+  strut.translate(0, 0, legLen / 2);
+  const brace = new THREE.CylinderGeometry(strutR * 0.7, strutR * 0.7, legLen * 0.55, 5);
+  brace.rotateX(Math.PI / 2);
+  brace.rotateX(0.35);
+  brace.translate(0, -legLen * 0.1, legLen * 0.45);
+  const foot = new THREE.SphereGeometry(footR, 8, 6);
+  foot.scale(1.3, 0.55, 1.3);
+  foot.translate(0, 0, legLen);
+  const legGeo = kit.keep(
+    mergeGeometries([strut, brace, foot].map((g) => (g.index ? g.toNonIndexed() : g)))!,
+  );
+  for (const g of [strut, brace, foot]) g.dispose();
+  const legs = legSpots.map(({ x, a }) => {
+    const [dx, dy] = around(a, rAt(0.3) * 0.97);
+    return { pos: new THREE.Vector3(x + dx, dy, pivotZ), a };
+  });
+  // The legs count as parts too.
+  for (let i = 0; i < legs.length; i++) pieces.push(legPiece(legGeo, steel));
+
+  // ---- merge what is static, by material
+  const byMat = new Map<THREE.Material, THREE.BufferGeometry[]>();
+  const kinds = new Set<string>();
+  for (const p of pieces) {
+    kinds.add(p.kind);
+    if (p.kind === "leg") continue;
+    const g = (p.geo.index ? p.geo.toNonIndexed() : p.geo.clone()).applyMatrix4(p.m);
+    for (const name of Object.keys(g.attributes)) {
+      if (name !== "position" && name !== "normal" && name !== "uv") g.deleteAttribute(name);
+    }
+    let l = byMat.get(p.mat);
+    if (!l) byMat.set(p.mat, (l = []));
+    l.push(g);
+  }
+  kinds.add("strobe");
+  const merged: Built["merged"] = [];
+  for (const [mat, list] of byMat) {
+    merged.push({ geo: kit.keep(mergeGeometries(list)!), mat });
+    for (const g of list) g.dispose();
+  }
+  for (const g of temps) g.dispose();
+  return {
+    merged,
+    strobe: { geo: strobeGeo, mat: white, pos: strobePos },
+    legGeo,
+    legMat: steel,
+    legs,
+    kinds: [...kinds],
+    parts: pieces.length + 1,
+  };
 }
+
+const legPiece = (geo: THREE.BufferGeometry, mat: THREE.Material): Piece => ({
+  kind: "leg",
+  geo,
+  mat,
+  m: new THREE.Matrix4(),
+});
 
 /** A rocket built along +z, `style.length` long. Geometry and materials are shared per style. */
 export function buildRocket(style: RocketStyle, kit: Kit): THREE.Group {
@@ -270,13 +519,65 @@ export function buildRocket(style: RocketStyle, kit: Kit): THREE.Group {
   }
   const group = new THREE.Group();
   group.name = "rocket";
-  for (const p of built.parts) {
+  const hullMeshes: THREE.Mesh[] = [];
+  for (const p of built.merged) {
     const m = new THREE.Mesh(p.geo, p.mat);
-    m.position.set(...p.pos);
-    if (p.rot) m.rotation.set(...p.rot);
     m.raycast = () => {};
     group.add(m);
+    hullMeshes.push(m);
+  }
+  const strobe = new THREE.Mesh(built.strobe.geo, built.strobe.mat);
+  strobe.position.copy(built.strobe.pos);
+  strobe.raycast = () => {};
+  group.add(strobe);
+  const legs: THREE.Mesh[] = [];
+  for (const l of built.legs) {
+    const m = new THREE.Mesh(built.legGeo, built.legMat);
+    m.name = "leg";
+    m.rotation.order = "ZXY";
+    m.rotation.set(0, 0, l.a);
+    m.position.copy(l.pos);
+    m.raycast = () => {};
+    group.add(m);
+    legs.push(m);
   }
   group.raycast = () => {};
+  const refs: RocketRefs = { kinds: built.kinds, parts: built.parts, legs, strobe };
+  group.userData.rocket = refs;
   return group;
+}
+
+const smooth = (x: number) => {
+  const t = x < 0 ? 0 : x > 1 ? 1 : x;
+  return t * t * (3 - 2 * t);
+};
+
+/**
+ * How far the landing legs are out (0 folded flat, 1 splayed): out on the pad before
+ * lift-off, folding soon after it, and unfolding in the last seconds of a landing.
+ * `elapsed` is seconds since the flight began, `left` seconds until touchdown.
+ */
+export function legDeploy(
+  elapsed: number,
+  left: number,
+  hasStart: boolean,
+  hasEnd: boolean,
+): number {
+  const T = LOOK.traffic;
+  let d = 0;
+  if (hasStart) d = 1 - smooth((elapsed - T.legHoldSec) / T.legInSec);
+  if (hasEnd) d = Math.max(d, smooth((T.legOutBeforeSec - left) / T.legOutSec));
+  return d;
+}
+
+/**
+ * Per frame: swing the landing legs to `deploy` (0 to 1) and blink the strobe at time t
+ * (seconds). Allocates nothing.
+ */
+export function setRocketPhase(group: THREE.Group, deploy: number, t: number): void {
+  const r = group.userData.rocket as RocketRefs | undefined;
+  if (!r) return;
+  const x = -deploy * (Math.PI - SPLAY);
+  for (let i = 0; i < r.legs.length; i++) r.legs[i]!.rotation.x = x;
+  r.strobe.visible = (t * 0.9) % 1 < 0.14;
 }
