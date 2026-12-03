@@ -48,7 +48,7 @@ export function StationInterior({
   built: ReadonlySet<BuildingId>;
   rows: readonly HallwayRow[];
   summary: string;
-  /** Which room's screen is open (its monitor and robot hide), if any. */
+  /** Which room's screen is open (its screen and robot hide), if any. */
   screenOf: Module | null;
   onOpenScreen: (id: Module) => void;
   /** Each control room's upgrades, and the tier it shows. */

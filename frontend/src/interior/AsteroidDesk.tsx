@@ -111,7 +111,7 @@ export function AsteroidDesk({
         </group>
         <group onClick={click(false)}>
           <DeskPad id={id} mats={deskMats} />
-          <CurvedDesk id={id} tint={tint} mats={deskMats} detail={detail} />
+          <CurvedDesk id={id} mats={deskMats} detail={detail} />
           <SideMonitor
             id={id}
             side="left"

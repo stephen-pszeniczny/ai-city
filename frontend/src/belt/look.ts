@@ -87,6 +87,20 @@ export const LOOK = {
       /** How far the orb bobs up and down, in desk-item units (0 = still). */
       orbBob: 0.012,
     },
+    room: {
+      /** Brightness of the warm ceiling cove light strips (0 = off). */
+      coveLight: 1.0,
+      /** Glow round the windows, on the wall (0 = off; High only, Balanced skips it). */
+      windowGlow: 0.35,
+      /** Brightness of the wall displays (1 = as drawn). */
+      panelBrightness: 1.0,
+      /** Brightness of the thin light strips in the walls, floor and desk. */
+      stripLight: 1.0,
+      /** How far below the ceiling the warm key light hangs (higher = no hot spot on the ceiling). */
+      keyLightDrop: 1.0,
+      /** Brightness of the warm key light. */
+      keyLight: 4,
+    },
     chair: {
       /** How far the chair back tilts per radian the robot leans back (1 = the same angle). */
       backFollow: 1.6,

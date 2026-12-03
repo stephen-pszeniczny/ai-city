@@ -29,6 +29,12 @@ export function deskMaterials(tint: string, level: QualityLevel) {
       color: t.clone().multiplyScalar(1.6 * look.deskTrimLight),
       toneMapped: false,
     }),
+    // the keyboard (asteroid desks and the station's console share these)
+    key: new THREE.MeshStandardMaterial({ color: 0x3d4558, roughness: 0.55, metalness: 0.2 }),
+    keyGlow: new THREE.MeshBasicMaterial({
+      color: t.clone().multiplyScalar(0.9),
+      toneMapped: false,
+    }),
     leg: new THREE.MeshStandardMaterial({ color: 0x2b313c, roughness: 0.45, metalness: 0.8 }),
     frame: new THREE.MeshStandardMaterial({ color: 0x1a1e27, roughness: 0.45, metalness: 0.7 }),
     padTop: new THREE.MeshStandardMaterial({
@@ -76,6 +82,7 @@ export function sectorGeometry(
   sweepDeg: number,
   height: number,
   bevel = 0,
+  centreZ: number = CURVED_DESK.centreZ,
 ): THREE.BufferGeometry {
   const half = rad(sweepDeg / 2);
   const steps = Math.max(8, Math.round(sweepDeg / 3));
@@ -102,7 +109,7 @@ export function sectorGeometry(
     curveSegments: 1,
   });
   geo.rotateX(-Math.PI / 2);
-  geo.translate(0, bevel, CURVED_DESK.centreZ);
+  geo.translate(0, bevel, centreZ);
   return geo;
 }
 
@@ -110,6 +117,56 @@ const named = <T extends THREE.Object3D>(o: T, name: string): T => {
   o.name = name;
   return o;
 };
+
+const KEY_ROWS = 5;
+const KEY_COLS = 14;
+
+/**
+ * The keyboard: a base, the keys as one instanced mesh (near only) and a thin tint backlight.
+ * Centred on its own origin, lying flat (the base's top 0.009 above it).
+ */
+/** Frees what a built group owns on the GPU: every geometry, and the instance buffer of each InstancedMesh. */
+export function disposeParts(root: THREE.Object3D) {
+  root.traverse((o) => {
+    const m = o as THREE.Mesh | THREE.InstancedMesh;
+    m.geometry?.dispose();
+    if ((m as THREE.InstancedMesh).isInstancedMesh) (m as THREE.InstancedMesh).dispose();
+  });
+}
+
+export function buildKeyboard(mats: DeskMats, near: boolean): THREE.Group {
+  const g = named(new THREE.Group(), "keyboard");
+  const base = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.018, 0.25), mats.frame);
+  base.castShadow = true;
+  g.add(base);
+  if (near) {
+    const keys = new THREE.InstancedMesh(
+      new THREE.BoxGeometry(0.034, 0.012, 0.03),
+      mats.key,
+      KEY_ROWS * KEY_COLS + 1,
+    );
+    const o = new THREE.Object3D();
+    let i = 0;
+    for (let r = 0; r < KEY_ROWS; r++) {
+      for (let c = 0; c < KEY_COLS; c++) {
+        o.position.set((c - (KEY_COLS - 1) / 2) * 0.04, 0.012, (r - (KEY_ROWS - 1) / 2) * 0.036);
+        o.scale.set(1, 1, 1);
+        o.updateMatrix();
+        keys.setMatrixAt(i++, o.matrix);
+      }
+    }
+    o.position.set(0, 0.012, ((KEY_ROWS + 1) / 2) * 0.036);
+    o.scale.set(6, 1, 1);
+    o.updateMatrix();
+    keys.setMatrixAt(i, o.matrix);
+    keys.instanceMatrix.needsUpdate = true;
+    g.add(keys);
+  }
+  const glow = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.004, 0.003), mats.keyGlow);
+  glow.position.set(0, -0.006, -0.126);
+  g.add(glow);
+  return g;
+}
 
 /** The curved desk: slab with a rounded lip, a thin light under the front edge, legs, cable tray. */
 export function buildCurvedDesk(mats: DeskMats, near: boolean): THREE.Group {

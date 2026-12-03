@@ -32,6 +32,8 @@ type Props = {
   reducedMotion: boolean;
   /** Robot-space centre of the asteroid's deck and the loop radius (Flight School's rocket). */
   orbit?: { centre: THREE.Vector3; radius: number };
+  /** Where the hand taps it (default: the asteroid desks'); the gadget stands that far below. */
+  at?: THREE.Vector3;
 };
 
 function useMats(tint: string) {
@@ -87,9 +89,9 @@ function useMats(tint: string) {
 
 export function Gadget(props: Props) {
   if (!LOOK.gadgets.enabled) return null;
-  const g = ROBOT.gadget;
+  const g = props.at ?? ROBOT.gadget;
   return (
-    <group position={[g.x, TOP, g.z]}>
+    <group position={[g.x, g.y - (ROBOT.gadget.y - TOP), g.z]}>
       <GadgetBody {...props} />
     </group>
   );

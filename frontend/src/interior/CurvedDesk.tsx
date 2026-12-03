@@ -19,12 +19,10 @@ function freeAll(root: THREE.Object3D) {
 
 export function CurvedDesk({
   id,
-  tint,
   mats,
   detail = "near",
 }: {
   id: BuildingId;
-  tint: string;
   /** The desk's one shared material set (the parent frees it). */
   mats: DeskMats;
   detail?: Detail;
@@ -38,7 +36,7 @@ export function CurvedDesk({
   return (
     <group>
       <primitive object={desk} />
-      <Keyboard tint={tint} detail={detail} position={KEYBOARD} />
+      <Keyboard mats={mats} detail={detail} position={KEYBOARD} />
     </group>
   );
 }

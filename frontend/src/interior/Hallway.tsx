@@ -8,7 +8,7 @@ import { useEffect, useMemo } from "react";
 import * as THREE from "three";
 
 import type { HallwayRow } from "../belt/hallwayStatus";
-import { FLOOR_Y, HALL } from "./stationLayout";
+import { FLOOR_Y, HALL, HALL_WALL_HALF } from "./stationLayout";
 import { WallPanel } from "./WallPanels";
 
 const WINDOW_W = 1.0;
@@ -190,10 +190,10 @@ export function Hallway({
 
       {/* Window side: a low wall, a lintel, pillars between the windows, faint glass. */}
       <mesh position={[mid, SILL / 2, back]} material={mats.wall}>
-        <boxGeometry args={[len, SILL, 0.1]} />
+        <boxGeometry args={[len, SILL, HALL_WALL_HALF * 2]} />
       </mesh>
       <mesh position={[mid, (LINTEL + Ht) / 2, back]} material={mats.wall}>
-        <boxGeometry args={[len, Ht - LINTEL, 0.1]} />
+        <boxGeometry args={[len, Ht - LINTEL, HALL_WALL_HALF * 2]} />
       </mesh>
       {windows.map((x, i) => (
         <group key={i}>
@@ -220,14 +220,14 @@ export function Hallway({
         if (w < 0.01) return null;
         return (
           <mesh key={i} position={[(a + xEnd) / 2, (SILL + LINTEL) / 2, back]} material={mats.wall}>
-            <boxGeometry args={[w, LINTEL - SILL, 0.1]} />
+            <boxGeometry args={[w, LINTEL - SILL, HALL_WALL_HALF * 2]} />
           </mesh>
         );
       })}
 
       {/* Panel side: solid wall, moving panels, a ledge of switches and lights. */}
       <mesh position={[mid, Ht / 2, front]} material={mats.wall}>
-        <boxGeometry args={[len, Ht, 0.1]} />
+        <boxGeometry args={[len, Ht, HALL_WALL_HALF * 2]} />
       </mesh>
       {panels.map((x, i) => (
         <WallPanel
