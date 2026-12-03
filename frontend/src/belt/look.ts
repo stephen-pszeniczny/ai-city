@@ -77,6 +77,12 @@ export const LOOK = {
       /** Glow of the thin light under the desk's front edge (0 = off). */
       deskTrimLight: 1.0,
     },
+    deskItems: {
+      /** Glow of the data crystal and the lit edges of the little desk items (0 = off). */
+      glow: 1.0,
+      /** Size of the little personal desk items (1 = as designed; keep at 1 or less to clear the desk). */
+      size: 1.0,
+    },
     chair: {
       /** How far the chair back tilts per radian the robot leans back (1 = the same angle). */
       backFollow: 1.6,

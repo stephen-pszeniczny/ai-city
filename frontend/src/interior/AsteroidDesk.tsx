@@ -15,7 +15,9 @@ import { detailFor, type Detail } from "../belt/lod";
 import { levelUp } from "../belt/levelUpRun";
 import { LOOK } from "../belt/look";
 import { CurvedDesk, DeskPad } from "./CurvedDesk";
+import { deskItemMaterials, disposeDeskItemMaterials } from "./deskItemModels";
 import { deskMaterials, disposeDeskMaterials } from "./deskParts";
+import { DeskItems } from "./DeskItemsView";
 import { DeskProps } from "./DeskProps";
 import { Gadget } from "./Gadget";
 import { Monitor } from "./Monitor";
@@ -97,6 +99,9 @@ export function AsteroidDesk({
   // One material set for the whole desk: curved desk, pad and both side monitors share it.
   const deskMats = useMemo(() => deskMaterials(tint, LOOK.quality.level), [tint]);
   useEffect(() => () => disposeDeskMaterials(deskMats), [deskMats]);
+  // ...and one for the building's personal desk items.
+  const itemMats = useMemo(() => deskItemMaterials(tint, LOOK.quality.level), [tint]);
+  useEffect(() => () => disposeDeskItemMaterials(itemMats), [itemMats]);
 
   return (
     <group>
@@ -121,6 +126,7 @@ export function AsteroidDesk({
             live={near}
             reducedMotion={reducedMotion}
           />
+          <DeskItems id={id} mats={itemMats} detail={detail} />
           <DeskProps tint={tint} detail={detail} projector={!built} lampMark={lampMark} />
           <Gadget id={id} tint={tint} detail={detail} reducedMotion={reducedMotion} orbit={orbit} />
           <group position={MONITOR_AT} rotation={MONITOR_TURN} visible={!atScreen}>
