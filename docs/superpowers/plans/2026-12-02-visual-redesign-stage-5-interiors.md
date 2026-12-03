@@ -19,7 +19,7 @@
 - Level rule: every room is fully realistic from level 1; levelling up adds features (windows, panels, depth), not first-time realism.
 - Desk screens are for show; clicking one opens the full-screen page (the pages themselves are stage 8). No sound.
 - Proportions from stage 4: robot and desk at `WORK_SCALE` 0.6825 on a fixed deck of radius `DECK_R` 2.7.
-- Plan review (owner, 2026-12-02): the desk may grow about 10 percent even on the smaller deck (controller's reading of "5-100%"; the deck itself stays 2.7); the desk is upgraded with personalised items for each location; the station rooms look quite modern, like the inside of a mission control or a spaceship; the Vault hallway is widened so the robot on its chair fits inside the hallway instead of in the wall.
+- Plan review (owner, 2026-12-02): the desk may grow about 10 percent even on the smaller deck (controller's reading of "5-100%"; the deck itself stays 2.7); the desk is upgraded with personalised items for each location; the station rooms look quite modern, like the inside of a mission control or a spaceship; the robot on its chair must fit inside the Vault hallway instead of in the wall: either widen the hallway or move the seated robot in (owner: moving it in is fine).
 
 ## Global Constraints
 
@@ -180,13 +180,13 @@ Themes (the plan's starting set; builder may refine the models, not the theme): 
 **Interfaces:**
 - Consumes: Task 4 (room layout and walkway).
 
-Owner decision: the hallway is widened so the robot on its chair fits inside the hallway instead of in the wall. Widening `HALL.width` moves `ROOM_DOOR.half`, the hub openings and the module exteriors, so those tests are part of this task. Also modify: `frontend/src/interior/Hallway.tsx`, the hub and exterior module code that reads `HALL.width`, `frontend/tests/stationExterior.test.ts` and `frontend/tests/vaultExterior.test.ts` if their numbers move.
+Owner decision: the robot on its chair fits inside the hallway instead of in the wall; moving the seated robot in is fine (the owner accepted it over widening). So `HALL.width` stays; `HALL_SEAT` moves in from the wall.
 
-- [ ] **Step 1: Write the failing tests:** the robot seated on `HALL_SEAT` (body capsule plus chair footprint) lies inside the hallway walls with at least 0.1 to spare (today it overlaps the wall: the test proves it first); the hallway still fits inside the module hull and the exterior clearance tests pass; the camera's hallway path keeps at least 0.3 from the seated robot; the robot still cracks the wheel, glides to the desk and hops into the chair (existing tests).
+- [ ] **Step 1: Write the failing tests:** the robot seated on `HALL_SEAT` (body capsule plus chair footprint) lies inside the hallway walls with at least 0.1 to spare (today it overlaps the wall: the test proves it first); the camera's hallway path keeps at least 0.3 from the seated robot; the robot still cracks the wheel, glides to the desk and hops into the chair (existing tests).
 - [ ] **Step 2: Run** `node --test tests/vaultGreeting.test.ts`; expected FAIL on the new test.
-- [ ] **Step 3: Implement:** widen `HALL.width` (start 2.3 to 3.0; the smallest width that passes) and place `HALL_SEAT` inside it, keeping the camera path (`flightPath` tests) and the door clear.
+- [ ] **Step 3: Implement:** move `HALL_SEAT` in from the wall (and the greeting's seat point and glide start with it) so the seated robot and chair sit inside the walls, keeping the camera path (`flightPath` tests), the vault door's swing and the wheel reach clear.
 - [ ] **Step 4: Run** `npm test`; expected pass. Live check of the first Vault visit (the greeting) frame by frame.
-- [ ] **Step 5: Commit** `feat: a wider Vault hallway so the waiting robot fits inside it`.
+- [ ] **Step 5: Commit** `fix: the waiting Vault robot sits inside the hallway, not in the wall`.
 
 ### Task 7: The level rule (realistic from level 1)
 
