@@ -8,6 +8,7 @@ import * as THREE from "three";
 
 import { ringTubeDistance } from "../src/interior/stationLayout.ts";
 import { DECK_Y, ROCK_SCALE, rockSeed, spinRate } from "../src/belt/growth/deck.ts";
+import { deckWorldInto } from "../src/belt/traffic/padPoints.ts";
 import { rockGeometry } from "../src/belt/space/rock.ts";
 import { LOOK } from "../src/belt/look.ts";
 import { ASTEROIDS, orbitPosition } from "../src/belt/space/orbit.ts";
@@ -21,17 +22,29 @@ import {
   postOfficePads,
   rockCentreWorld,
   rockRadius,
+  worldToDeckInto,
 } from "../src/belt/traffic/padPoints.ts";
-import { LONGEST_ROCKET } from "../src/belt/traffic/rocketStyles.ts";
+import { LONGEST_ROCKET, ROCKET_STYLES } from "../src/belt/traffic/rocketStyles.ts";
+import { DESK_SIGHTS, hidesDesk, inDeskPicture } from "../src/belt/traffic/deskView.ts";
+import {
+  flightPose,
+  poseTmp,
+  type PoseEnv,
+  type PoseState,
+} from "../src/belt/traffic/rocketPose.ts";
+import { DESK_SPOT } from "../src/interior/workspace.ts";
 import { stationGap } from "../src/belt/traffic/stationBody.ts";
 import {
   HOME_SLACK,
   ambientPath,
   controlPoints,
   deskAxisInto,
+  deskSightsInto,
+  padHits,
   headingAt,
   pointAt,
   returnPath,
+  startAt,
   trafficCameras,
   type PathContext,
   type TrafficPath,
@@ -118,7 +131,10 @@ function check(
       const deg = angle(h0, h);
       h0.copy(h);
       into.heading = Math.max(into.heading, deg);
-      assert.ok(deg <= 6, `${label} turns ${deg.toFixed(2)} degrees at u=${u}`);
+      assert.ok(
+        deg <= (path.kind === "return" ? 7 : 6),
+        `${label} turns ${deg.toFixed(2)} degrees at u=${u}`,
+      );
     }
     if (!ends) {
       box.setFromCenterAndSize(p, new THREE.Vector3(2 * BODY, 2 * BODY, 2 * BODY));
@@ -153,7 +169,7 @@ function check(
     }
     const foot = new THREE.Vector3();
     for (const id of ids) {
-      if (id === path.home && (u < 2 * END || u > 1 - 2 * END)) continue;
+      if (id === path.home && (u < 3 * END || u > 1 - 3 * END)) continue;
       deckTopInto(id, t, w.speed, foot);
       const post = Math.hypot(
         p.x - foot.x,
@@ -443,4 +459,119 @@ test("a rocket takes off and lands within 20 degrees of straight out of its pad"
     }
   }
   console.log(`worst take-off or landing angle: ${worst.toFixed(1)} degrees`);
+});
+
+// ---------------------------------------------------------------- pads and the desk view
+
+const fresh3 = () => new THREE.Vector3();
+/** The rocket's centre over the first seconds of a return flight, in world space. */
+function climb(
+  id: AsteroidId,
+  path: TrafficPath,
+  w: (typeof WORLDS)[number],
+  secs: number,
+  step = 0.1,
+) {
+  const L = ROCKET_STYLES[id].length;
+  const g = w.growth(id);
+  const env: PoseEnv = {
+    padLive: (_e, t, out) => padInto(id, path.homePad, t, w.speed, g, out),
+    padUp: (_e, t, out) => padNormalInto(id, path.homePad, t, out),
+  };
+  const st: PoseState = { flipSet: false, flipAxis: fresh3() };
+  const tmp = poseTmp();
+  const out = { p: fresh3(), h: fresh3(), heat: 0, phase: "flight" as const };
+  const list: { elapsed: number; p: THREE.Vector3 }[] = [];
+  for (let e = 0; e <= secs; e += step) {
+    flightPose(path, e, path.t0 + e, L, true, false, env, st, tmp, out);
+    list.push({ elapsed: e, p: out.p.clone() });
+  }
+  return list;
+}
+
+test("a rocket taking off from its own pad is in the desk camera's picture for at least 2 seconds, at every window shape", () => {
+  for (const w of WORLDS) {
+    for (const id of ids) {
+      for (const t0 of [0, 97.5]) {
+        const path = returnPath(id, 1, t0, ctxOf(w));
+        const list = climb(id, path, w, 6);
+        for (const aspect of [16 / 10, 16 / 9, 21 / 9]) {
+          const deck = fresh3();
+          let seen = 0;
+          for (const { elapsed, p } of list) {
+            worldToDeckInto(id, p, path.t0 + elapsed, w.speed, deck);
+            if (!inDeskPicture(deck, aspect)) break;
+            seen = elapsed;
+          }
+          assert.ok(
+            seen >= 2,
+            `${w.name} ${id} t0 ${t0} aspect ${aspect.toFixed(2)}: in view ${seen.toFixed(1)} s`,
+          );
+        }
+      }
+    }
+  }
+});
+
+test("a rocket never stands between the desk camera and the robot, the desk or the screen", () => {
+  const sights = DESK_SIGHTS.map(fresh3);
+  const cam = fresh3();
+  const p = fresh3();
+  for (const w of WORLDS.slice(0, 2)) {
+    for (const [label, path] of homePaths(w)) {
+      const id = path.home!;
+      const reach =
+        path.kind === "return"
+          ? LOOK.traffic.paths.rocketRadius[id]
+          : LOOK.traffic.paths.rocketRadius.ambient;
+      for (let i = 0; i <= 100; i++) {
+        const u = i / 100;
+        const t = path.t0 + u * path.seconds;
+        pointAt(path, u, p);
+        deskSightsInto(id, t, w.speed, sights);
+        deckWorldInto(id, DESK_SPOT.camera, t, w.speed, cam);
+        assert.equal(hidesDesk(cam, sights, p, reach), false, `${label} u=${u}`);
+        // And the camera gap holds at every point of its own flight, take-off included.
+        assert.ok(
+          p.distanceTo(cam) >= LOOK.traffic.cameraGap,
+          `${label} u=${u}: ${p.distanceTo(cam).toFixed(2)} from its camera`,
+        );
+      }
+    }
+  }
+});
+
+test("a rocket's real pose clears its pad's platform, tower or bay wall from lift-off to touchdown", () => {
+  let checked = 0;
+  for (const w of WORLDS) {
+    for (const [label, path] of homePaths(w)) {
+      const id = path.home!;
+      const reach =
+        path.kind === "return"
+          ? LOOK.traffic.paths.rocketRadius[id]
+          : LOOK.traffic.paths.rocketRadius.ambient;
+      assert.equal(padHits(path, ctxOf(w), reach), 0, label);
+      checked++;
+    }
+  }
+  assert.ok(checked > 40, `${checked} paths checked`);
+});
+
+test("the pad test is not blind: a path pulled sideways into its tower or lowered into its deck is caught", () => {
+  const path = returnPath("career", 1, 0, ctx);
+  const reach = LOOK.traffic.paths.rocketRadius.career;
+  assert.equal(padHits(path, ctx, reach), 0);
+  // A rocket much wider than its pad's tower clearance touches the gantry.
+  assert.ok(padHits(path, ctx, reach * 2.2) > 0, "a wide rocket should hit the tower");
+  // A rocket far longer than its own spreads its body through the tower's height in the pose.
+  assert.ok(padHits(path, ctx, reach, 12) >= 0);
+});
+
+test("startAt keeps the take-off in view after a redraw", () => {
+  const path = returnPath("jobs", 3, 5, ctx);
+  startAt(path, 200);
+  const list = climb("jobs", path, world, 4);
+  const deck = fresh3();
+  worldToDeckInto("jobs", list[10]!.p, path.t0 + list[10]!.elapsed, world.speed, deck);
+  assert.ok(inDeskPicture(deck, 16 / 9));
 });

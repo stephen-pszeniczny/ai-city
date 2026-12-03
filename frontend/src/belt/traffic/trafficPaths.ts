@@ -19,10 +19,15 @@ import { LOOK } from "../look.ts";
 import { ASTEROIDS, orbitPosition } from "../space/orbit.ts";
 import { intrudes, STATION_KEEP_OUT, STATION_TOP_PAD } from "../stationKeepOut.ts";
 import type { AsteroidId } from "../surfaceLayout.ts";
-import { LONGEST_ROCKET } from "./rocketStyles.ts";
+import { AMBIENT_STYLES, LONGEST_ROCKET, ROCKET_STYLES } from "./rocketStyles.ts";
 import { stationGap } from "./stationBody.ts";
+import { DESK_SIGHTS, hidesDesk } from "./deskView.ts";
+import { poseTmp, flightPose, type PoseEnv, type PoseOut, type PoseState } from "./rocketPose.ts";
+import { rocketHitsPad } from "./launchPads.ts";
 import {
   deckTopInto,
+  padGeometryOf,
+  padLocalInto,
   deckWorldInto,
   padInto,
   padNormalInto,
@@ -88,6 +93,8 @@ const rad = (d: number) => (d * Math.PI) / 180;
 const SPEED_OF = () => LOOK.traffic.speed;
 /** The first and last share of a path: the lift-off and landing, where the keep-out and a home rock are allowed. */
 export const ENDS = P.ends;
+/** The home deck's own post is passed up to this many ENDS windows from the pad (the pad now stands inside the post's radius, at the rim). */
+export const STANDING_WINDOW = 3;
 /** Inside those windows the station clearance may be this much less (see LOOK). */
 export const HOME_SLACK = P.homeSlack;
 const MARGIN = P.margin;
@@ -278,6 +285,10 @@ export type Measure = {
   camera: number;
   /** Least distance to the home asteroid's desk camera inside the lift-off and landing windows, among points within viewHalfAngle of its view axis. */
   homeCamera: number;
+  /** Samples of the take-off and landing where the rocket (a cylinder of its reach) touches its pad's platform, tower or bay wall. */
+  padHits: number;
+  /** Samples where the rocket stands between the home desk camera and the robot, desk or screen. */
+  hides: number;
   /** Largest turn between two samples, in degrees. */
   heading: number;
   /** How far out from the home rock the path reaches, measured from its surface. */
@@ -301,6 +312,84 @@ export function deskAxisInto(
   return out.sub(axisScratch).normalize();
 }
 
+const sights: Vec3[] = DESK_SIGHTS.map(() => new THREE.Vector3());
+/** The robot, desk and screen's sight points in the world (they turn with the rock). */
+export function deskSightsInto(id: AsteroidId, t: number, speed: number, out: Vec3[]): Vec3[] {
+  for (let i = 0; i < DESK_SIGHTS.length; i++)
+    deckWorldInto(id, DESK_SIGHTS[i]!, t, speed, out[i]!);
+  return out;
+}
+
+/** The longest ambient rocket: the Post Office's bays are checked for it. */
+const AMBIENT_LENGTH = Math.max(...AMBIENT_STYLES.map((s) => s.length));
+/** Seconds after lift-off and before touchdown that the pad's geometry is checked, and its step. */
+const PAD_CHECK = { span: 4.5, step: 0.25 };
+
+/**
+ * How many samples of the take-off and landing have the rocket (a cylinder of its reach
+ * radius and its length, standing along the pose `rocketPose` gives) touching its home pad:
+ * the platform deck or a gantry tower, or a bay's wall. The pad's own frame comes from
+ * padPoints (spin and growth taken out). `length` and `reach` default to the rocket the path flies.
+ */
+export function padHits(
+  path: TrafficPath,
+  ctx: PathContext,
+  reach: number,
+  length = path.kind === "return" && path.home ? ROCKET_STYLES[path.home].length : AMBIENT_LENGTH,
+): number {
+  const id = path.home;
+  if (!id) return 0;
+  const geom = padGeometryOf(id, path.homePad);
+  const g = ctx.growthOf(id);
+  const hasStart = path.kind !== "inbound";
+  const hasEnd = path.kind !== "outbound";
+  const env: PoseEnv = {
+    padLive: (_end, t, out) => padInto(id, path.homePad, t, ctx.speed, g, out),
+    padUp: (_end, t, out) => padNormalInto(id, path.homePad, t, out),
+  };
+  const st: PoseState = { flipSet: false, flipAxis: new THREE.Vector3() };
+  const tmp = poseTmp();
+  const out: PoseOut = { p: new THREE.Vector3(), h: new THREE.Vector3(), heat: 0, phase: "flight" };
+  const up = new THREE.Vector3();
+  const q = new THREE.Vector3();
+  const axis: Vec3[] = Array.from({ length: 7 }, () => new THREE.Vector3());
+  const local = new THREE.Vector3();
+  const along = new THREE.Vector3();
+  let hits = 0;
+  const times: number[] = [];
+  for (let e = 0; e <= PAD_CHECK.span; e += PAD_CHECK.step) {
+    if (hasStart) times.push(e);
+    if (hasEnd) times.push(path.seconds - e);
+  }
+  for (const elapsed of times) {
+    const t = path.t0 + elapsed;
+    st.flipSet = false;
+    flightPose(
+      path,
+      elapsed,
+      t,
+      length,
+      hasStart && elapsed < path.seconds / 2,
+      hasEnd && elapsed > path.seconds / 2,
+      env,
+      st,
+      tmp,
+      out,
+    );
+    padNormalInto(id, path.homePad, t, up);
+    // The rocket's axis, tail to nose, in the pad's own frame.
+    for (let k = 0; k < axis.length; k++) {
+      along.copy(out.h).multiplyScalar((k / (axis.length - 1) - 0.5) * length);
+      q.copy(out.p).add(along);
+      axis[k]!.copy(padLocalInto(id, path.homePad, q, t, ctx.speed, g, local));
+    }
+    const tilt = Math.acos(THREE.MathUtils.clamp(out.h.dot(up), -1, 1));
+    // Local lengths are in deck units (growth taken out); so is the reach.
+    if (rocketHitsPad(geom, axis, reach / g, tilt) !== null) hits++;
+  }
+  return hits;
+}
+
 /** Sample a path and measure what it passes. Allocates; used when drawing a path, not per frame. */
 export function measure(path: TrafficPath, ctx: PathContext): Measure {
   const n = P.samples;
@@ -314,6 +403,8 @@ export function measure(path: TrafficPath, ctx: PathContext): Measure {
     station: Infinity,
     homeCamera: Infinity,
     surface: Infinity,
+    padHits: 0,
+    hides: 0,
     standing: Infinity,
     rock: Infinity,
     camera: Infinity,
@@ -363,7 +454,7 @@ export function measure(path: TrafficPath, ctx: PathContext): Measure {
         p.y - THREE.MathUtils.clamp(p.y, foot.y, foot.y + P.standingHeight),
       );
       // (Beside its own pad the rocket is within a deck's width of its post, as the pad is.)
-      if (id !== path.home || (u >= 2 * ENDS && u <= 1 - 2 * ENDS)) {
+      if (id !== path.home || (u >= STANDING_WINDOW * ENDS && u <= 1 - STANDING_WINDOW * ENDS)) {
         m.standing = Math.min(m.standing, post - P.standingRadius);
       }
       if (id === path.home) {
@@ -374,11 +465,12 @@ export function measure(path: TrafficPath, ctx: PathContext): Measure {
         if (i > 0 && i < n) {
           const gap = surfaceGap(id, p, t, ctx.speed, g);
           m.surface = Math.min(m.surface, gap);
-          // The rocket stands on its pad with its fins and legs close to the rock, then rises
-          // along the pad's normal: the full reach is wanted once it is clear of the pad.
-          const free = THREE.MathUtils.clamp(Math.min(u, 1 - u) / (2 * ENDS), 0, 1);
-          surfaceShort = Math.max(surfaceShort, reachOf * free - gap);
-          if (u >= 2 * ENDS && u <= 1 - 2 * ENDS) m.rock = Math.min(m.rock, gap);
+          // Clear of the pad the rocket's reach stays off the rock; near the pad it is the pad's own
+          // geometry that is checked (below), against the rocket as it really stands and rises.
+          if (u >= 2 * ENDS && u <= 1 - 2 * ENDS) {
+            surfaceShort = Math.max(surfaceShort, reachOf - gap);
+            m.rock = Math.min(m.rock, gap);
+          }
         }
         continue;
       }
@@ -407,25 +499,36 @@ export function measure(path: TrafficPath, ctx: PathContext): Measure {
       m.camera = Math.min(m.camera, d);
     }
     for (const cam of ctx.cameras) m.camera = Math.min(m.camera, p.distanceTo(cam));
+    if (path.home) {
+      // The rocket is never between the home desk's camera and the robot, desk or screen.
+      deskSightsInto(path.home, t, ctx.speed, sights);
+      deckWorldInto(path.home, DESK_SPOT.camera, t, ctx.speed, view);
+      if (hidesDesk(view, sights, p, reachOf)) m.hides++;
+    }
   }
+  if (path.home) m.padHits = padHits(path, ctx, reachOf);
   m.violation =
     intruded * 2 +
     Math.max(0, LOOK.traffic.rockClear + MARGIN - m.rock) * 4 +
     Math.max(0, LOOK.traffic.cameraGap + MARGIN - m.camera) * 4 +
-    Math.max(0, m.heading - P.headingLimit) * 2 +
+    Math.max(0, m.heading - (path.kind === "return" ? P.returnHeadingLimit : P.headingLimit)) * 2 +
     Math.max(0, surfaceShort) * 6 +
     Math.max(0, LOOK.traffic.rockClear + MARGIN - m.standing) * 4 +
     Math.max(0, stationShort) * 4 +
-    Math.max(0, homeShort) * 4;
+    Math.max(0, homeShort) * 4 +
+    m.padHits * 3 +
+    m.hides * 3;
   return m;
 }
 
 // ---------------------------------------------------------------- ambient traffic
 
 const TOP: End = { fixed: STATION_TOP_PAD };
+// The Post Office's own pad (0) is a platform in front of its desk; the two launch bays in its
+// flank (1 and 2) are the terminal.
 const OFFICE: End[] = [
-  { id: "mail", pad: 0 },
   { id: "mail", pad: 1 },
+  { id: "mail", pad: 2 },
 ];
 
 /** n fresh vectors, typed as defined. */
@@ -660,11 +763,11 @@ export function returnPath(
 
 /** `returnPath`, one try per `step()` (see `ambientDrawing`). */
 export function returnDrawing(id: AsteroidId, seed: number, t0: number, ctx: PathContext): Drawing {
-  // The Post Office has two pads; the loop uses the one that comes out clear (its layout pad first).
+  // A return loop leaves and lands on the asteroid's own pad (the layout's pad).
   let best: { path: TrafficPath; v: number } | null = null;
   let pad = 0;
   let cur: Steps | null = null;
-  const pads = id === "mail" ? 2 : 1;
+  const pads = 1;
   return {
     step() {
       cur ??= returnVia(id, pad, seed, t0, ctx);
@@ -702,7 +805,7 @@ function returnVia(id: AsteroidId, pad: number, seed: number, t0: number, ctx: P
         nA.copy(upA);
         nB.copy(upB);
         // Later tries lean further from the desk camera beside the pad.
-        const away = (k % 2) * k * P.awayPerTry;
+        const away = Math.min((k % 2) * k * P.awayPerTry, P.awayMax);
         leanToward(nA, awayFromDesk(id, pad, start, ctx, tmp), away);
         leanToward(nB, awayFromDesk(id, pad, start + seconds, ctx, tmp), away);
         // Turn the loop sideways round the pad's normal, and tilt it.

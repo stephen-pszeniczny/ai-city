@@ -487,8 +487,9 @@ function build(kit: Kit, s: RocketStyle): Built {
   foot.scale(1.3, 0.55, 1.3);
   foot.translate(0, 0, legLen);
   // A fairing along the strut, so folded legs lie flush against the hull as part of it.
-  const fairing = new THREE.BoxGeometry(strutR * 3.4, strutR * 1.5, legLen * 0.8);
-  fairing.translate(0, 0, legLen * 0.42);
+  // Short and close to the pivot, so a folded leg reads as a bump in the hull, not a tube beside it.
+  const fairing = new THREE.BoxGeometry(strutR * 3.4, strutR * 1.5, legLen * 0.45);
+  fairing.translate(0, 0, legLen * 0.27);
   const parts = [strut, brace, foot, fairing];
   const legGeo = kit.keep(mergeGeometries(parts.map((g) => (g.index ? g.toNonIndexed() : g)))!);
   for (const g of parts) g.dispose();

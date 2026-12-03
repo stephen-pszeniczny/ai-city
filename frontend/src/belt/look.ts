@@ -345,6 +345,8 @@ export const LOOK = {
     easeEnds: 0.7,
     /** Seconds a rocket takes to lift off a pad (and to settle onto one): it follows the moving pad and stands on it. */
     padLiftSec: 2.5,
+    /** Seconds a rocket idles on its pad with its engines lit before it climbs (so a desk view sees it go). */
+    holdSec: 1.6,
     /** Seconds before touchdown a landing rocket turns tail-first, and seconds it stays on its pad before it hides. */
     flipSec: 2.4,
     settleSec: 1.2,
@@ -407,6 +409,8 @@ export const LOOK = {
       homeSlack: 0.1,
       /** The largest turn between two samples a path is drawn to (the tests allow 6). */
       headingLimit: 5.2,
+      /** A return loop's: its two arms leave straight up the pad's axis (within the cone), so at rest speed its top turns a little tighter (the tests allow 7). */
+      returnHeadingLimit: 6.4,
       /** An ambient far end's height above or below the ring plane: base plus up to range. */
       heightBase: 8,
       heightRange: 16,
@@ -440,6 +444,8 @@ export const LOOK = {
       tiltRandom: 0.25,
       /** How strongly a take-off beside a desk camera leans away from it, per try. */
       awayPerTry: 1.6,
+      /** ...up to this much (a pad in front of the desk would otherwise lean every arm the same way and tighten the loop). */
+      awayMax: 0.6,
       /** A pad within this much more than cameraGap of its desk camera leans away from it. */
       awayReach: 5,
       /** A rocket leaves and lands within this many degrees of straight out of its pad (the tests allow 20). */

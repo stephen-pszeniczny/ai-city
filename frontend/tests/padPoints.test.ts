@@ -9,7 +9,7 @@ import { DECK_Y, ROCK_SCALE, rockSeed, spinRate } from "../src/belt/growth/deck.
 import { ASTEROIDS, orbitPosition } from "../src/belt/space/orbit.ts";
 import { rockGeometry } from "../src/belt/space/rock.ts";
 import { STATION_KEEP_OUT, STATION_TOP_PAD, intrudes } from "../src/belt/stationKeepOut.ts";
-import { padDeck, padWorld, postOfficePads } from "../src/belt/traffic/padPoints.ts";
+import { padDeck, padGeometryOf, padWorld, postOfficePads } from "../src/belt/traffic/padPoints.ts";
 import { featureLayout, type AsteroidId } from "../src/belt/surfaceLayout.ts";
 import { HUB } from "../src/interior/stationLayout.ts";
 
@@ -76,11 +76,14 @@ test("padWorld sits on the rock's surface near the pad spot, at t = 0 and t = 10
         const hits = ray.intersectObject(rock);
         body.remove(rock);
         assert.ok(hits.length > 0, `${id} t=${t} g=${growth}: the ray missed the rock`);
+        // The pad point is where the rocket rests: the platform deck or bay cradle, `top` above the
+        // spot's base plane, which is on the rock.
+        const top = padGeometryOf(id, 0).top * growth;
         const edge = hits[0]!.distance - 3;
-        const off = Math.abs(edge);
+        const off = Math.abs(edge - top);
         if (off > worst.d) Object.assign(worst, { d: off, id: `${id} g=${growth}` });
         assert.ok(
-          off <= 0.3 * growth,
+          off <= 0.4 * growth,
           `${id} t=${t} g=${growth}: ${off.toFixed(2)} off the rock's surface`,
         );
       }
@@ -89,7 +92,7 @@ test("padWorld sits on the rock's surface near the pad spot, at t = 0 and t = 10
   console.log(`pad to rock surface, worst of 56: ${worst.d.toFixed(3)} (${worst.id})`);
 });
 
-test("the Post Office's two flank pads are at least 1.5 apart", () => {
+test("the Post Office's two launch bays are at least 1.5 apart", () => {
   for (const growth of [1, 1.3]) {
     for (const t of [0, 100]) {
       const [a, b] = postOfficePads(t, SPEED, growth);

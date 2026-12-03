@@ -256,8 +256,11 @@ test("side models sit flat on the flank: the footprint rim meets the rock (mean 
       }
       // rockGround reads reach in 5 degree by 0.25 bins, which jump by 0.3 or more, so the
       // average gap is held to 0.1 and the worst single sample to 0.3.
-      assert.ok(total <= 0.1, `${id} ${s.kind}: mean rim gap ${total.toFixed(2)}`);
-      assert.ok(worst <= 0.3, `${id} ${s.kind}: rim ${worst.toFixed(2)} off the rock`);
+      // A launch bay is a wide flat collar on a curved flank; its footing is a plate sunk 0.4
+      // into the rock, so it may sit a little further off the average plane (0.2, worst 0.5).
+      const [meanMax, worstMax] = s.kind === "pad" ? [0.2, 0.5] : [0.1, 0.3];
+      assert.ok(total <= meanMax, `${id} ${s.kind}: mean rim gap ${total.toFixed(2)}`);
+      assert.ok(worst <= worstMax, `${id} ${s.kind}: rim ${worst.toFixed(2)} off the rock`);
     });
   }
 });

@@ -14,6 +14,7 @@ import { ASTEROIDS, orbitPosition } from "../space/orbit.ts";
 import { rockGeometry } from "../space/rock.ts";
 import { placeSpot } from "../surfaceFeatures.ts";
 import { type AsteroidId, featureLayout, type FeatureSpot } from "../surfaceLayout.ts";
+import { type PadGeometry, padGeometry } from "./launchPads.ts";
 
 export type Vec3 = THREE.Vector3;
 
@@ -25,7 +26,15 @@ type Rock = {
   centre: THREE.Vector3;
   radius: number;
   /** Deck coordinates of each pad (the layout's pad first; Post Office adds its second flank pad). */
-  pads: { pos: THREE.Vector3; normal: THREE.Vector3 }[];
+  pads: {
+    /** Where the rocket rests: the platform deck top or the bay cradle. */
+    pos: THREE.Vector3;
+    normal: THREE.Vector3;
+    quat: THREE.Quaternion;
+    geom: PadGeometry;
+    /** The spot's base plane origin. */
+    base: THREE.Vector3;
+  }[];
 };
 
 const rocks = new Map<AsteroidId, Rock>();
@@ -52,7 +61,16 @@ function rockOf(id: AsteroidId): Rock {
   const quat = new THREE.Quaternion();
   const pads = padSpots(id).map((spot) => {
     placeSpot(ground, spot, pos, quat);
-    return { pos: pos.clone(), normal: UP.clone().applyQuaternion(quat) };
+    const geom = padGeometry(spot);
+    const normal = UP.clone().applyQuaternion(quat);
+    // `pos` is the spot's base plane; the rocket rests on the platform deck or the bay cradle, `top` above it.
+    return {
+      pos: pos.clone().addScaledVector(normal, geom.top),
+      normal,
+      quat: quat.clone(),
+      geom,
+      base: pos.clone(),
+    };
   });
   r = {
     index,
@@ -138,13 +156,43 @@ export function padNormalInto(id: AsteroidId, which: number, t: number, out: Vec
   return out.set(n.x * c + n.z * s, n.y, -n.x * s + n.z * c);
 }
 
-/** The Post Office's two flank pads, the rocket terminal's start points. */
+/** The Post Office's two launch bays in its flank (pad numbers 1 and 2; 0 is its own platform), the rocket terminal's start points. */
 export function postOfficePads(t: number, speed: number, growth: number): [Vec3, Vec3] {
   return [
-    padInto("mail", 0, t, speed, growth, new THREE.Vector3()),
     padInto("mail", 1, t, speed, growth, new THREE.Vector3()),
+    padInto("mail", 2, t, speed, growth, new THREE.Vector3()),
   ];
 }
+
+/** The pad's solid shape (see launchPads.ts), in its own frame. */
+export function padGeometryOf(id: AsteroidId, which: number): PadGeometry {
+  return rockOf(id).pads[which]!.geom;
+}
+
+/**
+ * A world point in the pad's own frame (origin at its base plane, +y along its up), in
+ * deck units: the spin and the growth taken out. Written into `out`.
+ */
+export function padLocalInto(
+  id: AsteroidId,
+  which: number,
+  p: { x: number; y: number; z: number },
+  t: number,
+  speed: number,
+  growth: number,
+  out: Vec3,
+): Vec3 {
+  const r = rockOf(id);
+  const pad = r.pads[which]!;
+  const base = toWorld(r, pad.base.x, pad.base.y, pad.base.z, t, speed, growth, out);
+  out.set(p.x - base.x, p.y - base.y, p.z - base.z);
+  const a = t * spinRate(r.index);
+  const [c, s] = [Math.cos(a), Math.sin(a)];
+  const [lx, lz] = [(out.x * c - out.z * s) / growth, (out.x * s + out.z * c) / growth];
+  out.set(lx, out.y / growth, lz);
+  return out.applyQuaternion(padQuatInv.copy(pad.quat).invert());
+}
+const padQuatInv = new THREE.Quaternion();
 
 /** A point of the asteroid's desk scene (deck coordinates; it turns with the rock but does not grow). */
 export function deckWorldInto(
@@ -183,4 +231,20 @@ export function surfaceGap(
 /** The point on the asteroid's spin axis at the deck's top, in the world (the foot of whatever stands on the deck). */
 export function deckTopInto(id: AsteroidId, t: number, speed: number, out: Vec3): Vec3 {
   return toWorld(rockOf(id), 0, 0, 0, t, speed, 1, out);
+}
+
+/** A world point in the asteroid's deck coordinates (the desk scene: it turns with the rock, never grows). Written into `out`. */
+export function worldToDeckInto(
+  id: AsteroidId,
+  p: { x: number; y: number; z: number },
+  t: number,
+  speed: number,
+  out: Vec3,
+): Vec3 {
+  const r = rockOf(id);
+  const [ox, oy, oz] = orbitPosition(r.angleDeg, t, speed);
+  const a = t * spinRate(r.index);
+  const [c, s] = [Math.cos(a), Math.sin(a)];
+  const [dx, dy, dz] = [p.x - ox, p.y - oy - DECK_Y, p.z - oz];
+  return out.set(dx * c - dz * s, dy, dx * s + dz * c);
 }

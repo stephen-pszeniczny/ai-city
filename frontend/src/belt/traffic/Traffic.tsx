@@ -24,13 +24,11 @@ import type { AsteroidId } from "../surfaceLayout";
 import { padInto, padNormalInto, type Vec3 } from "./padPoints";
 import { buildRocket, legDeploy, setRocketPhase } from "./rocketKit";
 import { AMBIENT_STYLES, DATA_STYLE, ROCKET_STYLES, type RocketStyle } from "./rocketStyles";
-import { ease } from "./flightEase";
+import { flightPose, liftTime, poseTmp, type PoseEnv, type PoseOut } from "./rocketPose";
 import { createTrails } from "./trails";
 import { hoverText, pickRocket } from "./trafficHover";
 import {
   ambientPath,
-  headingAt,
-  pointAt,
   returnPath,
   shiftStart,
   type PathContext,
@@ -46,6 +44,13 @@ const MAX_ACTIVE = T.maxInAir + 5;
 const smooth01 = (x: number): number => {
   const k = x <= 0 ? 0 : x >= 1 ? 1 : x;
   return k * k * (3 - 2 * k);
+};
+const poseTmpV = poseTmp();
+const poseOut: PoseOut = {
+  p: new THREE.Vector3(),
+  h: new THREE.Vector3(),
+  heat: 0,
+  phase: "flight",
 };
 /** A pad a rocket leaves or lands on: an asteroid's pad, or the station's top pad when `id` is null. */
 type PadRef = { id: AsteroidId | null; pad: number };
@@ -279,6 +284,13 @@ export function Traffic({
       : out.copy(STATION_TOP_PAD);
   const padUp = (ref: PadRef, t: number, out: THREE.Vector3): THREE.Vector3 =>
     ref.id ? padNormalInto(ref.id, ref.pad, t, out) : out.set(0, 1, 0);
+  /** The pad the rocket being placed leaves and lands on, for the shared pose maths (no allocation). */
+  let posing: Active | null = null;
+  const poseEnvShared: PoseEnv = {
+    padLive: (end, t, out) => padLive(end === "start" ? posing!.start : posing!.end, t, out),
+    padUp: (end, t, out) => padUp(end === "start" ? posing!.start : posing!.end, t, out),
+  };
+  const poseEnv = (a: Active): PoseEnv => ((posing = a), poseEnvShared);
 
   /** Start showing a rocket for a path; null when every rocket of the style is already out. */
   const begin = (
@@ -340,7 +352,7 @@ export function Traffic({
 
   /** Where the rocket is and which way it points at time t; false when it is gone. */
   const place = (a: Active, t: number, dt: number): boolean => {
-    const { p, h, n, live, d, back, nozzle } = tmp;
+    const { p, h, n, live, back, nozzle } = tmp;
     const L = a.style.length;
     let scale = 1;
     let heat: number = T.cruiseHeat;
@@ -373,57 +385,13 @@ export function Traffic({
       } else {
         const u = elapsed / secs;
         a.u = u;
-        deploy = legDeploy(elapsed, secs - elapsed, a.hasStart, a.hasEnd);
-        const e = ease(u);
-        pointAt(path, e, p);
-        headingAt(path, e, h);
-        a.phase = "flight";
+        deploy = legDeploy(liftTime(elapsed, a.hasStart), secs - elapsed, a.hasStart, a.hasEnd);
+        poseOut.p = p;
+        poseOut.h = h;
+        flightPose(path, elapsed, t, L, a.hasStart, a.hasEnd, poseEnv(a), a, poseTmpV, poseOut);
+        a.phase = poseOut.phase;
+        heat = poseOut.heat;
         burning = true;
-        if (a.hasStart) {
-          // Lifting off: stand on the pad, follow it as it turns, leave along its up.
-          const w = 1 - smooth01(elapsed / T.padLiftSec);
-          if (w > 0) {
-            padLive(a.start, t, live);
-            padUp(a.start, t, n);
-            p.addScaledVector(d.copy(live).sub(path.from()), w);
-            p.addScaledVector(n, (L / 2) * w);
-            h.lerp(n, w).normalize();
-            heat = T.cruiseHeat + (1 - T.cruiseHeat) * w;
-            if (elapsed < 0.4) a.phase = "liftoff";
-          }
-        }
-        if (a.hasEnd) {
-          const left = secs - elapsed;
-          const w = 1 - smooth01(left / T.padLiftSec);
-          padUp(a.end, t, n);
-          if (w > 0) {
-            p.addScaledVector(n, (L / 2) * w);
-            heat = Math.max(heat, T.cruiseHeat + (1 - T.cruiseHeat) * w);
-          }
-          // Turn over, tail first, for the landing.
-          const s = smooth01(1 - left / T.flipSec);
-          if (s > 0) {
-            if (!a.flipSet) {
-              a.flipSet = true;
-              a.flipAxis.copy(h).cross(n);
-              if (a.flipAxis.lengthSq() < 1e-4) a.flipAxis.set(-h.z, 0, h.x);
-              if (a.flipAxis.lengthSq() < 1e-6) a.flipAxis.set(1, 0, 0);
-              a.flipAxis.normalize();
-            }
-            // Axis made square to the heading, then the heading turned by up to half a turn.
-            d.copy(a.flipAxis).addScaledVector(h, -a.flipAxis.dot(h));
-            if (d.lengthSq() < 1e-8) d.set(-h.z, 0, h.x);
-            d.normalize();
-            const ang = Math.PI * s;
-            const along = Math.cos(ang);
-            const across = Math.sin(ang);
-            back.copy(d).cross(h).multiplyScalar(across);
-            h.multiplyScalar(along).add(back);
-            // Down onto the pad: ease the nose to the pad's up for the last part.
-            h.lerp(n, smooth01((s - 0.6) / 0.4)).normalize();
-            a.phase = "landing";
-          }
-        }
         // A far end has no pad: grow in there, or shrink away.
         if (!a.hasStart) scale = Math.min(scale, smooth01(elapsed / T.fadeSec));
         if (!a.hasEnd) scale = Math.min(scale, smooth01((secs - elapsed) / T.fadeSec));
