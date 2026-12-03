@@ -13,6 +13,9 @@ type Module = "planner" | "finance";
 // The hub is an octagon; its radius is set so each side is wider than a hallway opening.
 export const HUB = { radius: 3.0, height: 2.8 } as const;
 
+/** Half the thickness of a hallway's side walls (boxes centred on z = HALL.z ± HALL.width / 2). */
+export const HALL_WALL_HALF = 0.05;
+
 /** Both hallways run along x at z = HALL.z, from the hub's wall to the room's side wall. */
 export const HALL = { z: 0, width: 2.3, height: 2.4, startX: 2.7, endX: 8.3 } as const;
 
@@ -185,10 +188,11 @@ export function vaultDoorOpenOutline(): THREE.Vector3[] {
 }
 
 /**
- * The Vault robot's seat in the hallway, on the window (-z) side, before the door. Far enough
- * in that the robot and seat (0.3 wide) clear the wall by 0.13, and still 0.46 off the camera's line.
+ * The Vault robot's seat in the hallway, on the window (-z) side, before the door. Far enough in
+ * that the robot and seat (0.3 radius) clear the wall's inner face by 0.11 (the wall is
+ * HALL_WALL_HALF thick either side of its centre plane), and well off the camera's line.
  */
-export const HALL_SEAT = new THREE.Vector3(HALL.endX - 1.0, FLOOR_Y, HALL.z - 0.72);
+export const HALL_SEAT = new THREE.Vector3(HALL.endX - 1.0, FLOOR_Y, HALL.z - 0.69);
 
 /** The hub's hatch (where the camera flies in from outside). */
 export const HATCH = { z: HUB.radius, centreY: FLOOR_Y + 1.2 } as const;

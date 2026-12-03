@@ -49,6 +49,34 @@ export function reachedHand(shoulder: THREE.Vector3, target: THREE.Vector3): THR
   return shoulder.clone().add(dir.setLength(reach));
 }
 
+/**
+ * A two-bone arm's elbow and clamped hand for a hand target: the elbow bends outward (`side` -1
+ * left, 1 right) and down, keeping the arm's length. The robot draws its arms with this, and tests
+ * use it to see where the elbows go.
+ */
+export function armPose(shoulder: THREE.Vector3, target: THREE.Vector3, side: number) {
+  const dir = target.clone().sub(shoulder);
+  const reach = Math.min(dir.length(), ARM.upper + ARM.lower - 0.001);
+  dir.setLength(reach);
+  const hand = shoulder.clone().add(dir);
+  const sag = Math.sqrt(Math.max(0, ARM.upper * ARM.upper - (reach / 2) * (reach / 2)));
+  const bend = new THREE.Vector3(side * 0.6, -0.8, 0).normalize();
+  bend.addScaledVector(dir, -bend.dot(dir) / dir.lengthSq()).normalize();
+  const elbow = shoulder.clone().addScaledVector(dir, 0.5).addScaledVector(bend, sag);
+  return { elbow, hand };
+}
+
+/** Hands while hovering with the arms hanging at its sides (left, right), robot-local. */
+export const HOVER_HANDS = [
+  new THREE.Vector3(-0.33, 0.74, 0.1),
+  new THREE.Vector3(0.33, 0.74, 0.1),
+] as const;
+/** Hands tucked in the lap, close to the body, for the waiting robot beside a wall. */
+export const LAP_HANDS = [
+  new THREE.Vector3(-0.12, 0.66, 0.24),
+  new THREE.Vector3(0.12, 0.66, 0.24),
+] as const;
+
 /** The body capsule's axis, robot-local: the centre of its rounded bottom and of its head. */
 export const BODY_AXIS = { low: 0.76, high: 1.06 } as const;
 /** The body leans about the hips (robot-local height), a little above the seat, not the floor. */

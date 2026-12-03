@@ -115,7 +115,7 @@ test("hallway seat is inside the hallway, before the door", () => {
 
 test("hallway is wide enough for the seat", () => {
   assert.ok(HALL.width >= 2.3);
-  assert.ok(Math.abs(HALL_SEAT.z - HALL.z) >= 0.7, "out of the camera's path");
+  assert.ok(Math.abs(HALL_SEAT.z - HALL.z) >= 0.65, "out of the camera's path");
   assert.ok(HALL.width / 2 - Math.abs(HALL_SEAT.z - HALL.z) >= 0.4, "clear of the wall");
 });
 

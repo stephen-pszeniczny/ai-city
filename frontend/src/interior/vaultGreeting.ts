@@ -9,6 +9,7 @@
 import * as THREE from "three";
 
 import { vaultDoor } from "../belt/vaultDoor.ts";
+import { HOVER_HANDS, LAP_HANDS } from "./robotPoses.ts";
 import {
   FLOOR_Y,
   HALL,
@@ -120,13 +121,20 @@ export function greetingAt(s: number, pts: GreetingPoints): GreetingFrame {
     onChair = false,
   ): GreetingFrame => ({ wheel, bolts, door, robot: { position, yaw, hands, onChair } });
 
-  if (s < 0) return frame(pts.seat.clone(), FACE_HALL);
+  // Waiting beside the wall, the hands rest in the lap (hanging arms would poke into the wall);
+  // they open to the hovering pose through the second half of the rise.
+  const lap = (open: number): GreetingFrame["robot"]["hands"] => [
+    LAP_HANDS[0].clone().lerp(HOVER_HANDS[0], open),
+    LAP_HANDS[1].clone().lerp(HOVER_HANDS[1], open),
+  ];
+  if (s < 0) return frame(pts.seat.clone(), FACE_HALL, lap(0));
   if (s < G.rise) {
     // Rise off the seat and turn from the hallway toward the desk side.
     const u = smooth(s / G.rise);
     return frame(
       pts.seat.clone().setY(THREE.MathUtils.lerp(pts.seat.y, 0, u)),
       FACE_HALL * (1 - u),
+      lap(smooth(phase(s, G.rise * 0.5, G.rise))),
     );
   }
   if (s < G.toWheel) {

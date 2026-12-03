@@ -21,7 +21,16 @@ import { ROBOT_HOVER } from "./stationLayout";
 import { BODY_R } from "./deskSize";
 import { Chair } from "./Chair";
 import { BODY_BOB, BODY_HOP, chairBackTilt } from "./chairLean";
-import { ARM, BODY_AXIS, BODY_PIVOT_Y, LEAN, ROBOT, type RobotPoses } from "./robotPoses";
+import {
+  ARM,
+  armPose,
+  BODY_AXIS,
+  BODY_PIVOT_Y,
+  HOVER_HANDS,
+  LEAN,
+  ROBOT,
+  type RobotPoses,
+} from "./robotPoses";
 
 export type RobotDetail = "near" | "far";
 /** Moves the robot off its chair (hovering), e.g. to open the vault door. Mutated by the parent. */
@@ -61,8 +70,6 @@ export function useRegisteredBrain(id: BuildingId, seedText: string): RobotBrain
 const BODY_LOW = BODY_AXIS.low; // centre of the bottom of the capsule
 const HEAD_Y = BODY_AXIS.high; // centre of the top of the capsule (the head)
 const SHOULDER = ARM.shoulder;
-const UPPER = ARM.upper;
-const LOWER = ARM.lower;
 
 const ease = (x: number) => x * x * (3 - 2 * x);
 /** 0 → 1 between a and b, eased; holds 1 after. */
@@ -82,15 +89,9 @@ function placeArm(
   handObj: THREE.Object3D,
   tmp: { elbow: THREE.Vector3; dir: THREE.Vector3; bend: THREE.Vector3 },
 ) {
-  const { elbow, dir, bend } = tmp;
-  dir.subVectors(hand, shoulder);
-  const reach = Math.min(dir.length(), UPPER + LOWER - 0.001);
-  dir.setLength(reach);
-  hand.copy(shoulder).add(dir);
-  const sag = Math.sqrt(Math.max(0, UPPER * UPPER - (reach / 2) * (reach / 2)));
-  bend.set(side * 0.6, -0.8, 0).normalize();
-  bend.addScaledVector(dir, -bend.dot(dir) / dir.lengthSq()).normalize(); // perpendicular to the arm
-  elbow.copy(shoulder).addScaledVector(dir, 0.5).addScaledVector(bend, sag);
+  const { elbow, hand: reached } = armPose(shoulder, hand, side);
+  hand.copy(reached);
+  tmp.elbow.copy(elbow);
   orient(upper, shoulder, elbow);
   orient(lower, elbow, hand);
   handObj.position.copy(hand);
@@ -299,8 +300,8 @@ export function Robot({
     const k = poses.keys;
     if (away?.active) {
       // Hovering: arms hang by its sides.
-      L.set(-0.33, 0.74, 0.1);
-      R.set(0.33, 0.74, 0.1);
+      L.copy(HOVER_HANDS[0]);
+      R.copy(HOVER_HANDS[1]);
     } else {
       L.set(k.x - 0.17, k.y + 0.02, k.z - 0.05);
       R.set(k.x + 0.17, k.y + 0.02, k.z - 0.05);

@@ -10,8 +10,16 @@ import { vaultDoor } from "../src/belt/vaultDoor.ts";
 import { routeIn } from "../src/belt/stationRoute.ts";
 import { CUSHION_R } from "../src/interior/chairLean.ts";
 import { BODY_R } from "../src/interior/deskSize.ts";
+import { ARM, armPose } from "../src/interior/robotPoses.ts";
 import { greetingAt, greetingClock, greetingPoints } from "../src/interior/vaultGreeting.ts";
-import { HALL, HALL_SEAT, VAULT_DOOR, VAULT_GREETING as G } from "../src/interior/stationLayout.ts";
+import {
+  HALL,
+  HALL_SEAT,
+  HALL_WALL_HALF,
+  MODULE_X,
+  VAULT_DOOR,
+  VAULT_GREETING as G,
+} from "../src/interior/stationLayout.ts";
 
 const pts = greetingPoints();
 const near = (a: { distanceTo(b: unknown): number }, b: unknown, eps = 1e-6) =>
@@ -118,10 +126,10 @@ test("greeting clock: waiting before the first visit, running after, finished if
 const SEATED_R = Math.max(BODY_R, CUSHION_R);
 
 test("the seated robot and seat lie inside the hallway walls, 0.1 to spare", () => {
-  const wall = HALL.z - HALL.width / 2;
-  const gap = HALL_SEAT.z - SEATED_R - wall;
-  assert.ok(gap >= 0.1, `${gap.toFixed(2)} from the window wall`);
-  const front = HALL.z + HALL.width / 2 - (HALL_SEAT.z + SEATED_R);
+  const face = HALL.z - HALL.width / 2 + HALL_WALL_HALF; // the wall's inner face, not its centre
+  const gap = HALL_SEAT.z - SEATED_R - face;
+  assert.ok(gap >= 0.1, `${gap.toFixed(3)} from the window wall's face`);
+  const front = HALL.z + HALL.width / 2 - HALL_WALL_HALF - (HALL_SEAT.z + SEATED_R);
   assert.ok(front >= 0.1, `${front.toFixed(2)} from the panel wall`);
 });
 
@@ -145,4 +153,54 @@ test("the seat stays clear of the door's swing and in reach of the wheel", () =>
   const wheel = pts.wheel;
   const seat = pts.seat;
   assert.ok(Math.hypot(wheel.x - seat.x, wheel.z - seat.z) < 1.5, "wheel a short glide away");
+});
+
+/** Station-frame (x, y, z) of the robot's elbows and hands at `s`: arms as the robot draws them. */
+function armPoints(s: number) {
+  const f = greetingAt(s, pts);
+  const hands = f.robot.hands ?? [
+    new THREE.Vector3(-0.33, 0.74, 0.1),
+    new THREE.Vector3(0.33, 0.74, 0.1),
+  ];
+  const origin = new THREE.Vector3(MODULE_X.finance, 0, 0);
+  const out: THREE.Vector3[] = [];
+  for (const side of [-1, 1]) {
+    const shoulder = new THREE.Vector3(side * ARM.shoulder.x, ARM.shoulder.y, ARM.shoulder.z);
+    const { elbow, hand } = armPose(shoulder, hands[side < 0 ? 0 : 1]!, side);
+    for (const p of [elbow, hand])
+      out.push(
+        p
+          .applyAxisAngle(new THREE.Vector3(0, 1, 0), f.robot.yaw)
+          .add(f.robot.position)
+          .add(origin),
+      );
+  }
+  return out;
+}
+
+test("while it waits and rises, its elbows and hands stay inside the wall's face", () => {
+  const face = HALL.z - HALL.width / 2 + HALL_WALL_HALF;
+  for (const s of frames(-0.5, G.toWheel)) {
+    for (const p of armPoints(s))
+      assert.ok(p.z >= face + 0.03, `s ${s.toFixed(2)}: z ${p.z.toFixed(3)}`);
+  }
+});
+
+test("while it waits and rises, its arms keep 0.3 from the camera's hallway path", () => {
+  const r = routeIn(
+    "finance",
+    { position: new THREE.Vector3(0, 22, 78), target: new THREE.Vector3() },
+    { stopAtDoor: true },
+  );
+  const path: THREE.Vector3[] = [];
+  for (let t = 0; t <= r.duration; t += 1 / 30) {
+    const p = r.sample(t).position;
+    if (p.x >= HALL.startX) path.push(p);
+  }
+  for (const s of frames(-0.5, G.rise)) {
+    for (const a of armPoints(s)) {
+      const d = Math.min(...path.map((p) => Math.hypot(p.x - a.x, p.z - a.z)));
+      assert.ok(d >= 0.3, `s ${s.toFixed(2)}: ${d.toFixed(2)}`);
+    }
+  }
 });
