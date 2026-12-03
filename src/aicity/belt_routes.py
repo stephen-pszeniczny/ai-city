@@ -21,7 +21,7 @@ router = APIRouter(prefix="/api/belt")
 @router.get("/events")
 def get_events(
     request: Request,
-    after: Annotated[int, Query(ge=0)] = 0,
+    after: Annotated[int, Query(ge=0, le=2**62)] = 0,
     mode: str | None = None,  # not used by the server, see the module note
 ) -> dict:
     # Read once, so a mode switch during the request can't mix the two databases.

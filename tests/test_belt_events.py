@@ -272,3 +272,25 @@ def test_sample_and_personal_read_their_own_databases(app, client):
     body = client.get("/api/belt/events?mode=personal").json()
     assert [e["route"] for e in body["events"]] == ["jobs>finance", "jobs>finance"]
     assert body["latest"] == 2
+
+
+def test_a_huge_cursor_is_refused_cleanly_and_the_error_leaks_nothing(client):
+    conn, _store = store_for(DbKind.SAMPLE)
+    flight = FlightStore(
+        conn, TaskStore(conn, stale_after_days=7, clock=lambda: NOW), clock=lambda: NOW
+    )
+    [pid] = flight.add_proposals("2026-11", [resume_change()])
+    flight.decide(pid, "accept")
+    JobsStore(conn, JOBS, clock=lambda: NOW).add_project(
+        platform_id="platform_zed",
+        title=SECRET_TITLE,
+        pay_cents=987654,
+        currency="USD",
+        hours_per_week=5,
+    )
+    conn.close()
+    for bad in ("99999999999999999999", "-1", "abc"):
+        reply = client.get(f"/api/belt/events?after={bad}")
+        assert reply.status_code == 422
+        for secret in (SECRET_TITLE, SECRET_PLATFORM, SECRET_TEXT, "987654"):
+            assert secret not in reply.text
