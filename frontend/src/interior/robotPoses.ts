@@ -15,6 +15,40 @@ export const ROBOT = {
   gadget: new THREE.Vector3(-0.6, 0.85, 0.66),
 } as const;
 
+/** What the robot's hands reach for: where the keyboard, the mouse, its glass and the gadget stand. */
+export type RobotPoses = {
+  keys: THREE.Vector3;
+  mouse: THREE.Vector3;
+  glass: THREE.Vector3;
+  gadget: THREE.Vector3;
+};
+
+/**
+ * The station rooms' poses: the rounded control desk's top is at 0.78 and its inner edge 0.62 from
+ * the chair, so the keyboard stands on a small shelf at the inner edge (the arms reach about 0.55
+ * ahead), the trackpad to its right, the glass beyond them and the gadget front left.
+ */
+export const STATION_POSES: RobotPoses = {
+  keys: new THREE.Vector3(0, 0.8, 0.64),
+  mouse: new THREE.Vector3(0.48, 0.8, 0.6),
+  glass: new THREE.Vector3(0.74, 0.78, 0.48),
+  gadget: new THREE.Vector3(-0.56, 0.88, 0.68),
+};
+
+/** The robot's arms: right shoulder (the left is mirrored in x) and the two bone lengths. */
+export const ARM = {
+  shoulder: new THREE.Vector3(0.3, 0.97, 0.04),
+  upper: 0.27,
+  lower: 0.27,
+} as const;
+
+/** Where a hand ends up reaching for `target` from `shoulder`: the arm is only so long. */
+export function reachedHand(shoulder: THREE.Vector3, target: THREE.Vector3): THREE.Vector3 {
+  const dir = target.clone().sub(shoulder);
+  const reach = Math.min(dir.length(), ARM.upper + ARM.lower - 0.001);
+  return shoulder.clone().add(dir.setLength(reach));
+}
+
 /** The body capsule's axis, robot-local: the centre of its rounded bottom and of its head. */
 export const BODY_AXIS = { low: 0.76, high: 1.06 } as const;
 /** The body leans about the hips (robot-local height), a little above the seat, not the floor. */

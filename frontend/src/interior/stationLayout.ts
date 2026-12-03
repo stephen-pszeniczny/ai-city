@@ -116,6 +116,27 @@ export const ROOM_BACK_SPOTS = (m: Module): (WallRect & { name: string })[] => {
  */
 export const CONSOLE_DESK = { innerR: 0.62, depth: 0.48, sweepDeg: 150, topY: 0.78, z: 0 } as const;
 
+/**
+ * Where the camera shows the station's inside (and hides the outside model): all of both rooms
+ * and the hallways and hub, with 0.2 to spare. Derived from the rooms' size, so a camera in a
+ * room never flips to the exterior view. The hatch (z = HUB.radius) stays outside it.
+ */
+export const STATION_INSIDE = {
+  x: MODULE_X.finance + ROOM_SIZE.far + 0.2,
+  zMin: ROOM_SIZE.back - 0.2,
+  zMax: 2.55,
+  yMin: -1.3,
+  yMax: 2.2,
+} as const;
+
+/** Is this point (station coordinates) inside STATION_INSIDE? */
+export const insideStation = (c: { x: number; y: number; z: number }): boolean =>
+  Math.abs(c.x) < STATION_INSIDE.x &&
+  c.y > STATION_INSIDE.yMin &&
+  c.y < STATION_INSIDE.yMax &&
+  c.z > STATION_INSIDE.zMin &&
+  c.z < STATION_INSIDE.zMax;
+
 /** Is a floor point (room coordinates) inside the room, away from the walls and off the desk? */
 export function roomClear(m: Module, p: { x: number; z: number }): boolean {
   const [lo, hi] = roomSpanX(m);

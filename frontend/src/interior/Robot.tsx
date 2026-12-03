@@ -21,7 +21,7 @@ import { ROBOT_HOVER } from "./stationLayout";
 import { BODY_R } from "./deskSize";
 import { Chair } from "./Chair";
 import { BODY_BOB, BODY_HOP, chairBackTilt } from "./chairLean";
-import { BODY_AXIS, BODY_PIVOT_Y, LEAN, ROBOT } from "./robotPoses";
+import { ARM, BODY_AXIS, BODY_PIVOT_Y, LEAN, ROBOT, type RobotPoses } from "./robotPoses";
 
 export type RobotDetail = "near" | "far";
 /** Moves the robot off its chair (hovering), e.g. to open the vault door. Mutated by the parent. */
@@ -60,9 +60,9 @@ export function useRegisteredBrain(id: BuildingId, seedText: string): RobotBrain
 
 const BODY_LOW = BODY_AXIS.low; // centre of the bottom of the capsule
 const HEAD_Y = BODY_AXIS.high; // centre of the top of the capsule (the head)
-const SHOULDER = new THREE.Vector3(0.3, 0.97, 0.04);
-const UPPER = 0.27; // upper-arm length
-const LOWER = 0.27; // forearm length
+const SHOULDER = ARM.shoulder;
+const UPPER = ARM.upper;
+const LOWER = ARM.lower;
 
 const ease = (x: number) => x * x * (3 - 2 * x);
 /** 0 → 1 between a and b, eased; holds 1 after. */
@@ -112,11 +112,14 @@ export function Robot({
   brain,
   detail = "near",
   away,
+  poses = ROBOT,
 }: {
   tint: string;
   brain: RobotBrain;
   detail?: RobotDetail;
   away?: RobotAway;
+  /** Where the keyboard, mouse, glass and gadget are (the asteroid desks' by default). */
+  poses?: RobotPoses;
 }) {
   const reducedMotion = useMemo(() => matchMedia("(prefers-reduced-motion: reduce)").matches, []);
   const swivel = useRef<THREE.Group>(null);
@@ -293,7 +296,7 @@ export function Robot({
 
     // Hands (every detail level, so robots always have arms). Default: resting near the keyboard.
     const [L, R] = tmp.hands;
-    const k = ROBOT.keys;
+    const k = poses.keys;
     if (away?.active) {
       // Hovering: arms hang by its sides.
       L.set(-0.33, 0.74, 0.1);
@@ -316,7 +319,7 @@ export function Robot({
       case "switchTab": {
         // Right hand to the mouse, two clicks; left hand presses a shortcut.
         const m = ramp(p, 0, 0.3) - ramp(p, 0.8, 1);
-        R.lerp(ROBOT.mouse, m);
+        R.lerp(poses.mouse, m);
         R.y += (p > 0.4 && p < 0.47) || (p > 0.55 && p < 0.62) ? -0.015 : 0;
         L.y += window01(p, 0.3, 0.6) * 0.02;
         break;
@@ -329,7 +332,7 @@ export function Robot({
         // Reach for the glass, lift it to the visor, put it back.
         const reach = window01(p, 0, 1, 0.2);
         glassLift = window01(p, 0.2, 0.8, 0.2);
-        tmp.glassAt.copy(ROBOT.glass).setY(ROBOT.glass.y + 0.08);
+        tmp.glassAt.copy(poses.glass).setY(poses.glass.y + 0.08);
         tmp.glassAt.lerp(tmp.mouth, glassLift);
         R.lerp(tmp.glassAt, reach);
         break;
@@ -350,7 +353,7 @@ export function Robot({
       case "gadget": {
         // Left hand reaches over to the gadget and taps it.
         const reach = window01(p, 0.1, 0.9, 0.2);
-        const g = ROBOT.gadget.clone();
+        const g = poses.gadget.clone();
         g.y += Math.max(0, Math.sin(tt * 7)) * 0.03 * reach;
         L.lerp(g, reach);
         break;
@@ -389,7 +392,7 @@ export function Robot({
     if (glass.current) {
       if (glassLift > 0.001)
         glass.current.position.copy(tmp.hands[1]).add(new THREE.Vector3(0, -0.04, 0.03));
-      else glass.current.position.copy(ROBOT.glass);
+      else glass.current.position.copy(poses.glass);
     }
   });
 
@@ -528,7 +531,7 @@ export function Robot({
 
       {/* The robot's water glass (outside the swivel so it stays on the desk). */}
       {near && (
-        <group ref={glass} position={ROBOT.glass}>
+        <group ref={glass} position={poses.glass}>
           <mesh position={[0, 0.06, 0]} material={mats.glass}>
             <cylinderGeometry args={[0.04, 0.034, 0.12, 16, 1, true]} />
           </mesh>

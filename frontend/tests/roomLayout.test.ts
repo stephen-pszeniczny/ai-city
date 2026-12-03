@@ -14,8 +14,11 @@ import {
   HALL,
   MODULE_X,
   ROOM_BACK_SPOTS,
+  insideStation,
   ROOM_DOOR,
+  ROOM_OFFSET,
   ROOM_SIZE,
+  roomSpanX,
   ROOM_WINDOWS,
   roomClear,
   roomView,
@@ -61,9 +64,13 @@ test("the wider room fits the module hull lengthwise, and the hallway door fits 
   assert.ok(ROOM_DOOR.half * 2 > HALL.width && ROOM_DOOR.half < -ROOM_SIZE.back - 0.5);
   assert.ok(ROOM_DOOR.half < ROOM_SIZE.front - 0.5, "the front wall's frame clears the door");
   assert.ok(ROOM_DOOR.top < ROOM_SIZE.height);
-  // The box's floor corners reach beyond the cylinder, as today's do; keep that bounded.
-  const reach = Math.hypot(ROOM_SIZE.back, 1);
-  assert.ok(reach < 3.2, `back floor corner ${reach.toFixed(2)} from the module axis`);
+  // The box's back corners (floor and ceiling) stand proud of the hull's round section, as
+  // today's room did; that bounded protrusion is hidden by the inside/outside swap (below). Keep it
+  // bounded: no corner farther from the module axis than 3.6 (the ceiling corners are the farthest).
+  const protrusion = Math.max(
+    ...[0, ROOM_SIZE.height].map((y) => Math.hypot(ROOM_SIZE.back, y + ROOM_OFFSET.y)),
+  );
+  assert.ok(protrusion < 3.6, `back corner ${protrusion.toFixed(2)} from the module axis`);
 });
 
 test("roomView frames the robot and the desk from the same direction, at most the added depth further back", () => {
@@ -119,8 +126,7 @@ test("windows stay inside their wall's frame and never overlap each other, the d
   for (const id of ROOMS) {
     const rects = roomWindowRects(id);
     assert.equal(rects.length, ROOM_WINDOWS.length);
-    const lo = -ROOM_SIZE.far * 0 - (doorSide(id) > 0 ? ROOM_SIZE.far : ROOM_SIZE.near);
-    const hi = doorSide(id) > 0 ? ROOM_SIZE.near : ROOM_SIZE.far;
+    const [lo, hi] = roomSpanX(id);
     rects.forEach((a, i) => {
       assert.ok(
         a.x0 >= lo + FRAME - 1e-9 && a.x1 <= hi - FRAME + 1e-9,
@@ -206,8 +212,7 @@ test("every interior level-up spot lands on a solid wall section, not a window",
     const group = make("#64d2ff", stubKit().kit).group;
     group.updateMatrixWorld(true);
     const box = new THREE.Box3().setFromObject(group);
-    const lo = doorSide(id) > 0 ? -ROOM_SIZE.far : -ROOM_SIZE.near;
-    const hi = doorSide(id) > 0 ? ROOM_SIZE.near : ROOM_SIZE.far;
+    const [lo, hi] = roomSpanX(id);
     assert.ok(
       box.min.x > lo - 0.001 && box.max.x < hi + 0.001,
       `${name} x ${box.min.x}..${box.max.x}`,
@@ -235,4 +240,25 @@ test("every interior level-up spot lands on a solid wall section, not a window",
   }
   // The gold vault door is the door itself, in the hallway end wall.
   assert.ok(Math.abs(VAULT_DOOR.x - MODULE_X.finance + ROOM_SIZE.near) < 1e-9);
+});
+
+test("no camera inside a room ever flips to the exterior view", () => {
+  for (const id of ROOMS) {
+    const [lo, hi] = roomSpanX(id);
+    const view = roomView(id);
+    const at = (p: THREE.Vector3) => ({
+      x: MODULE_X[id] + p.x,
+      y: ROOM_OFFSET.y + p.y,
+      z: p.z,
+    });
+    // every corner of the room, the room camera and the screen camera
+    const spots = [lo, hi].flatMap((x) =>
+      [ROOM_SIZE.back, ROOM_SIZE.front].flatMap((z) =>
+        [0, ROOM_SIZE.height].map((y) => new THREE.Vector3(x, y, z)),
+      ),
+    );
+    for (const p of [...spots, view.camera, view.screenCamera]) {
+      assert.ok(insideStation(at(p)), `${id} ${p.toArray()} shows the exterior`);
+    }
+  }
 });

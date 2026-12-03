@@ -46,7 +46,7 @@ import { createSpace, type Space } from "./space";
 import { createStation, type StationModule } from "./station";
 import type { DayNight } from "./useDayNight";
 import { useXp } from "./useXp";
-import { HATCH, MODULE_X } from "../interior/stationLayout";
+import { HATCH, insideStation, MODULE_X } from "../interior/stationLayout";
 
 /** Pointer movement (px) below which a press counts as a click, not a drag. */
 const CLICK_SLOP = 5;
@@ -315,7 +315,7 @@ export function BeltScene({
       const showsThrough = doorOpen > LOOK.flights.hatchDoor.viewFrom;
       // Inside the station's box (hatch, hub, hallways, rooms): show the inside.
       const c = cam.position;
-      const inBox = Math.abs(c.x) < 12.9 && c.y > -1.3 && c.y < 2.2 && Math.abs(c.z) < 2.55;
+      const inBox = insideStation(c);
       // Lining up with the open hatch: a close near plane, so it doesn't cut through the
       // door's rim or the doorway mask (the inside would vanish) before the camera is in.
       const onAxis = showsThrough && c.z > 0 && Math.hypot(c.x, c.y) < DOOR.radius;

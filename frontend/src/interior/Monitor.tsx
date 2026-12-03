@@ -204,7 +204,12 @@ function draw(
   g.globalAlpha = 1;
 }
 
-export function Monitor({
+/**
+ * The work screen's picture as a material: redrawn as the robot works (and when the title, the
+ * live counts or the build state change). Monitor wears it on a stand; the station's console
+ * desk has it built in.
+ */
+export function useWorkScreen({
   id,
   title,
   tint,
@@ -219,8 +224,8 @@ export function Monitor({
   brain: RobotBrain;
   /** Redraw as the robot works (off when far away: the last picture stays). */
   live?: boolean;
-}) {
-  const { g, texture, screenMat, bezelMat, standMat } = useMemo(() => {
+}): THREE.MeshBasicMaterial {
+  const { g, texture, screenMat } = useMemo(() => {
     const canvas = document.createElement("canvas");
     canvas.width = W;
     canvas.height = H;
@@ -233,35 +238,15 @@ export function Monitor({
       g,
       texture,
       screenMat: new THREE.MeshBasicMaterial({ map: texture, toneMapped: false }),
-      bezelMat: new THREE.MeshStandardMaterial({
-        color: 0x0d0f14,
-        roughness: 0.35,
-        metalness: 0.7,
-      }),
-      standMat: new THREE.MeshStandardMaterial({ color: 0x8c93a3, roughness: 0.3, metalness: 0.9 }),
     };
   }, []);
   useEffect(
     () => () => {
       texture.dispose();
       screenMat.dispose();
-      bezelMat.dispose();
-      standMat.dispose();
     },
-    [texture, screenMat, bezelMat, standMat],
+    [texture, screenMat],
   );
-
-  // The display's shapes (rounded, so it looks like a current monitor, not a box).
-  const shapes = useMemo(() => {
-    const { width, height } = SCREEN;
-    return {
-      bezel: new RoundedBoxGeometry(width + 0.03, height + 0.03, 0.022, 4, 0.012),
-      back: new RoundedBoxGeometry(width * 0.96, height * 0.96, 0.026, 4, 0.02),
-      arm: new RoundedBoxGeometry(0.1, 0.26, 0.014, 2, 0.006),
-      base: new RoundedBoxGeometry(0.3, 0.012, 0.19, 3, 0.005),
-    };
-  }, []);
-  useEffect(() => () => Object.values(shapes).forEach((g) => g.dispose()), [shapes]);
 
   const last = useRef({ key: "", at: 0 });
   const stat = useLiveStat(id);
@@ -283,6 +268,56 @@ export function Monitor({
     draw(g, title, tint, workScreen(id, built, s.tick, stat), typing);
     texture.needsUpdate = true;
   });
+  return screenMat;
+}
+
+export function Monitor({
+  id,
+  title,
+  tint,
+  built,
+  brain,
+  live = true,
+}: {
+  id: BuildingId;
+  title: string;
+  tint: string;
+  built: boolean;
+  brain: RobotBrain;
+  /** Redraw as the robot works (off when far away: the last picture stays). */
+  live?: boolean;
+}) {
+  const screenMat = useWorkScreen({ id, title, tint, built, brain, live });
+  const { bezelMat, standMat } = useMemo(
+    () => ({
+      bezelMat: new THREE.MeshStandardMaterial({
+        color: 0x0d0f14,
+        roughness: 0.35,
+        metalness: 0.7,
+      }),
+      standMat: new THREE.MeshStandardMaterial({ color: 0x8c93a3, roughness: 0.3, metalness: 0.9 }),
+    }),
+    [],
+  );
+  useEffect(
+    () => () => {
+      bezelMat.dispose();
+      standMat.dispose();
+    },
+    [bezelMat, standMat],
+  );
+
+  // The display's shapes (rounded, so it looks like a current monitor, not a box).
+  const shapes = useMemo(() => {
+    const { width, height } = SCREEN;
+    return {
+      bezel: new RoundedBoxGeometry(width + 0.03, height + 0.03, 0.022, 4, 0.012),
+      back: new RoundedBoxGeometry(width * 0.96, height * 0.96, 0.026, 4, 0.02),
+      arm: new RoundedBoxGeometry(0.1, 0.26, 0.014, 2, 0.006),
+      base: new RoundedBoxGeometry(0.3, 0.012, 0.19, 3, 0.005),
+    };
+  }, []);
+  useEffect(() => () => Object.values(shapes).forEach((g) => g.dispose()), [shapes]);
 
   const { width, height } = SCREEN;
   return (

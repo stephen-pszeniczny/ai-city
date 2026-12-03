@@ -17,7 +17,9 @@ import {
   MODULE_X,
   ROBOT_HOVER,
   ROOM_OFFSET,
+  insideStation,
   ROOM_SIZE,
+  roomSpanX,
   roomView,
   VAULT_DOOR,
   VAULT_GREETING,
@@ -221,8 +223,7 @@ function buildSurfaceGrid() {
 }
 
 /** The camera is showing the station's inside here, so the outside is hidden (BeltScene). */
-const insideBox = (c: THREE.Vector3) =>
-  Math.abs(c.x) < 12.9 && c.y > -1.3 && c.y < 2.2 && Math.abs(c.z) < 2.55;
+const insideBox = insideStation;
 
 // These views only. Sampled much more finely, some from the nearest zoom behind the
 // station (24 to 28 out, 25 to 40 degrees up) do pass within 0.65 of a tall new part.
@@ -316,8 +317,9 @@ test("everything outside hides with the station, so inside and outside do not ov
     r.room.updateMatrixWorld(true);
     const box = new THREE.Box3().setFromObject(r.interior.pieces);
     const x = MODULE_X[id];
-    assert.ok(box.min.x > x - ROOM_SIZE.far - 0.05, `${id} ${box.min.x}`);
-    assert.ok(box.max.x < x + ROOM_SIZE.far + 0.05, `${id} ${box.max.x}`);
+    const [lo, hi] = roomSpanX(id);
+    assert.ok(box.min.x > x + lo - 0.05, `${id} ${box.min.x}`);
+    assert.ok(box.max.x < x + hi + 0.05, `${id} ${box.max.x}`);
     assert.ok(box.min.z > ROOM_SIZE.back && box.max.z < ROOM_SIZE.front - 0.07, `${id} z`);
     assert.ok(box.min.y > FLOOR_Y - 0.05 && box.max.y < FLOOR_Y + ROOM_SIZE.height, `${id} y`);
   }
