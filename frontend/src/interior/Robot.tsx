@@ -18,6 +18,7 @@ import { LOOK, motionScale } from "../belt/look";
 import { robotBrains, RobotBrain } from "./robotBrain";
 import type { BuildingId } from "../api";
 import { ROBOT_HOVER } from "./stationLayout";
+import { BODY_R } from "./deskSize";
 
 export type RobotDetail = "near" | "far";
 /** Moves the robot off its chair (hovering), e.g. to open the vault door. Mutated by the parent. */
@@ -67,7 +68,6 @@ export const ROBOT = {
   gadget: new THREE.Vector3(-0.6, 0.85, 0.66),
 } as const;
 
-const BODY_R = 0.26;
 const BODY_LOW = 0.76; // centre of the bottom of the capsule
 const HEAD_Y = 1.06; // centre of the top of the capsule (the head)
 const SHOULDER = new THREE.Vector3(0.3, 0.97, 0.04);
