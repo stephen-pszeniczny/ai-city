@@ -4,9 +4,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import * as THREE from "three";
+
 import { vaultDoor } from "../src/belt/vaultDoor.ts";
+import { routeIn } from "../src/belt/stationRoute.ts";
+import { CUSHION_R } from "../src/interior/chairLean.ts";
+import { BODY_R } from "../src/interior/deskSize.ts";
 import { greetingAt, greetingClock, greetingPoints } from "../src/interior/vaultGreeting.ts";
-import { VAULT_GREETING as G } from "../src/interior/stationLayout.ts";
+import { HALL, HALL_SEAT, VAULT_DOOR, VAULT_GREETING as G } from "../src/interior/stationLayout.ts";
 
 const pts = greetingPoints();
 const near = (a: { distanceTo(b: unknown): number }, b: unknown, eps = 1e-6) =>
@@ -107,4 +112,37 @@ test("greeting clock: waiting before the first visit, running after, finished if
   vaultDoor.scheduleOpening(3000);
   assert.ok(greetingClock(2000) < 0, "scheduled later: still waiting");
   assert.equal(greetingClock(4500), 1.5);
+});
+
+// The seated robot's footprint: its body, or the seat's cushion if wider.
+const SEATED_R = Math.max(BODY_R, CUSHION_R);
+
+test("the seated robot and seat lie inside the hallway walls, 0.1 to spare", () => {
+  const wall = HALL.z - HALL.width / 2;
+  const gap = HALL_SEAT.z - SEATED_R - wall;
+  assert.ok(gap >= 0.1, `${gap.toFixed(2)} from the window wall`);
+  const front = HALL.z + HALL.width / 2 - (HALL_SEAT.z + SEATED_R);
+  assert.ok(front >= 0.1, `${front.toFixed(2)} from the panel wall`);
+});
+
+test("the camera's hallway path keeps 0.3 clear of the seated robot", () => {
+  const r = routeIn(
+    "finance",
+    { position: new THREE.Vector3(0, 22, 78), target: new THREE.Vector3() },
+    { stopAtDoor: true },
+  );
+  let least = Infinity;
+  for (let t = 0; t <= r.duration; t += 1 / 60) {
+    const p = r.sample(t).position;
+    if (p.x < HALL.startX) continue;
+    least = Math.min(least, Math.hypot(p.x - HALL_SEAT.x, p.z - HALL_SEAT.z) - SEATED_R);
+  }
+  assert.ok(least >= 0.3, `closest ${least.toFixed(2)}`);
+});
+
+test("the seat stays clear of the door's swing and in reach of the wheel", () => {
+  assert.ok(HALL_SEAT.x + SEATED_R < VAULT_DOOR.x - VAULT_DOOR.thickness / 2, "short of the door");
+  const wheel = pts.wheel;
+  const seat = pts.seat;
+  assert.ok(Math.hypot(wheel.x - seat.x, wheel.z - seat.z) < 1.5, "wheel a short glide away");
 });

@@ -184,8 +184,11 @@ export function vaultDoorOpenOutline(): THREE.Vector3[] {
   ].map(([dx, dz]) => new THREE.Vector3(dx, 0, dz).applyEuler(turn).add(hinge));
 }
 
-/** The Vault robot's seat in the hallway, against the window (-z) wall, before the door. */
-export const HALL_SEAT = new THREE.Vector3(HALL.endX - 1.0, FLOOR_Y, HALL.z - 0.92);
+/**
+ * The Vault robot's seat in the hallway, on the window (-z) side, before the door. Far enough
+ * in that the robot and seat (0.3 wide) clear the wall by 0.13, and still 0.46 off the camera's line.
+ */
+export const HALL_SEAT = new THREE.Vector3(HALL.endX - 1.0, FLOOR_Y, HALL.z - 0.72);
 
 /** The hub's hatch (where the camera flies in from outside). */
 export const HATCH = { z: HUB.radius, centreY: FLOOR_Y + 1.2 } as const;
