@@ -82,6 +82,10 @@ export const LOOK = {
       glow: 1.0,
       /** Size of the little personal desk items (1 = as designed; keep at 1 or less to clear the desk). */
       size: 1.0,
+      /** Strength of the soft halo round the career desk's floating orb (0 = off; Balanced scales it by effectScale). */
+      orbHalo: 0.45,
+      /** How far the orb bobs up and down, in desk-item units (0 = still). */
+      orbBob: 0.012,
     },
     chair: {
       /** How far the chair back tilts per radian the robot leans back (1 = the same angle). */

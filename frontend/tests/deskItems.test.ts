@@ -7,10 +7,14 @@ import * as THREE from "three";
 
 import type { BuildingId } from "../src/api.ts";
 import { LOOK } from "../src/belt/look.ts";
+import { qualityPreset } from "../src/belt/quality.ts";
 import { CURVED_DESK, PROP_ANCHORS, SIDE_MONITORS } from "../src/interior/deskLayout.ts";
 import { DESK_ITEMS, ITEM_RADIUS, deskItemsFor, itemPlace } from "../src/interior/deskItems.ts";
 import {
+  ORB_BOB,
+  ORB_REST_Y,
   buildDeskItem,
+  orbLift,
   deskItemMaterials,
   disposeDeskItemMaterials,
 } from "../src/interior/deskItemModels.ts";
@@ -40,6 +44,7 @@ function obstacles(): { name: string; x: number; z: number; r: number }[] {
     { name: "gadget", x: ROBOT.gadget.x, z: ROBOT.gadget.z, r: 0.1 },
     { name: "plant", x: PROP_ANCHORS.plant.x, z: PROP_ANCHORS.plant.z, r: 0.07 },
     { name: "lamp", x: PROP_ANCHORS.lamp.x, z: PROP_ANCHORS.lamp.z, r: 0.08 },
+    { name: "desk rocket", x: PROP_ANCHORS.deskRocket.x, z: PROP_ANCHORS.deskRocket.z, r: 0.1 },
     { name: "projector", x: PROP_ANCHORS.projector.x, z: PROP_ANCHORS.projector.z, r: 0.11 },
     // the main screen's foot (0.3 wide, 0.19 deep) as a circle
     { name: "screen foot", x: MONITOR_AT.x, z: MONITOR_AT.z, r: 0.17 },
@@ -246,4 +251,28 @@ test("seen from the desk camera, each item is clear of the robot and big enough 
   }
   disposeDeskItemMaterials(mats);
   assert.ok(WORK_SCALE > 0);
+});
+
+test("Flight School's signature item is a floating orb with a bob and a halo that follow the settings", () => {
+  assert.equal(deskItemsFor("career")[0]!.kind, "orb");
+  assert.ok(!deskItemsFor("career").some((it) => it.kind === "rocket"));
+  const high = deskItemMaterials("#9b7bff", "high");
+  const balanced = deskItemMaterials("#9b7bff", "balanced");
+  const orb = buildDeskItem("orb", high, true);
+  const bob = orb.getObjectByName(ORB_BOB)!;
+  assert.ok(bob, "a bobbing group");
+  assert.ok(bob.position.y >= ORB_REST_Y - 1e-9, "hovers over the plinth");
+  assert.ok(LOOK.interiors.deskItems.orbBob > 0 && LOOK.interiors.deskItems.orbHalo > 0);
+  const amp = LOOK.interiors.deskItems.orbBob;
+  assert.equal(orbLift(1.3, amp, true), 0, "still on reduced motion");
+  assert.ok(Math.abs(orbLift(0.98, amp, false)) > 0, "bobs otherwise");
+  assert.ok(Math.abs(orbLift(0.98, amp, false)) <= amp + 1e-9);
+  const fx = qualityPreset("balanced").effectScale;
+  assert.ok(
+    Math.abs(balanced.orbHalo.opacity - Math.min(1, high.orbHalo.opacity * fx)) < 1e-9 ||
+      high.orbHalo.opacity === 1,
+  );
+  assert.ok(balanced.orbHalo.opacity < high.orbHalo.opacity);
+  disposeDeskItemMaterials(high);
+  disposeDeskItemMaterials(balanced);
 });

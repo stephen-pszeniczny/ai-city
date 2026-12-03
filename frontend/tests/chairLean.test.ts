@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { LOOK } from "../src/belt/look.ts";
 import {
   BODY_BOB,
   BODY_HOP,
@@ -15,7 +16,8 @@ import { BODY_PIVOT_Y, LEAN, LEAN_CHEER_PEAK, ROBOT } from "../src/interior/robo
 
 /** Every lean the robot reaches (stretch to read), every lift (low bob, high bob, hop peak). */
 function* poses(): Generator<{ lean: number; lift: number }> {
-  const lifts = [-BODY_BOB, 0, BODY_BOB, BODY_HOP - BODY_BOB, BODY_HOP + BODY_BOB];
+  const bob = BODY_BOB * LOOK.robot.bob;
+  const lifts = [-bob, 0, bob, BODY_HOP - bob, BODY_HOP + bob];
   for (let lean = LEAN.stretch; lean <= LEAN.read + 1e-9; lean += 0.005)
     for (const lift of lifts) yield { lean, lift };
 }
@@ -28,7 +30,7 @@ test("the body clears the chair back by 1 cm in every pose", () => {
 
 test("the named poses clear the back (rest, read, cheer peak, stretch, hop)", () => {
   for (const lean of [0.06, LEAN.read, LEAN_CHEER_PEAK, LEAN.stretch])
-    for (const lift of [-BODY_BOB, BODY_BOB, BODY_HOP])
+    for (const lift of [-BODY_BOB * LOOK.robot.bob, BODY_BOB * LOOK.robot.bob, BODY_HOP])
       assert.ok(backClearance(lean, lift) >= 0.01);
 });
 

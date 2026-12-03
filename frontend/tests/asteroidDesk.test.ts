@@ -27,6 +27,7 @@ import {
   SIDE_MONITOR_R,
 } from "../src/interior/deskLayout.ts";
 import { SIDE_MONITOR_SIZE } from "../src/interior/deskSize.ts";
+import { deskItemsFor, ITEM_RADIUS, itemPlace } from "../src/interior/deskItems.ts";
 import { ROBOT } from "../src/interior/robotPoses.ts";
 import {
   DESK_SPOT,
@@ -329,4 +330,66 @@ test("one desk set shares one material set, which is freed once", () => {
   disposeDeskMaterials(mats);
   assert.equal(freed.size, shared.size);
   for (const n of freed.values()) assert.equal(n, 1);
+});
+
+test("at every tier what stands on the desk top keeps clear of the monitors, props, items and poses", () => {
+  const CLEAR_GAP = 0.04;
+  for (const id of ASTEROIDS) {
+    const a = make(id);
+    for (let tier = 0; tier <= 10; tier++) {
+      a.growth.setTier(tier);
+      a.growth.update(0);
+      a.world.updateMatrixWorld(true);
+      const circles: { name: string; x: number; z: number; r: number }[] = [
+        { name: "mouse", x: ROBOT.mouse.x, z: ROBOT.mouse.z, r: 0.13 },
+        { name: "glass", x: ROBOT.glass.x, z: ROBOT.glass.z, r: 0.06 },
+        { name: "gadget", x: ROBOT.gadget.x, z: ROBOT.gadget.z, r: 0.1 },
+        { name: "plant", x: PROP_ANCHORS.plant.x, z: PROP_ANCHORS.plant.z, r: 0.07 },
+        { name: "lamp", x: PROP_ANCHORS.lamp.x, z: PROP_ANCHORS.lamp.z, r: 0.08 },
+        { name: "screen foot", x: MONITOR_AT.x, z: MONITOR_AT.z, r: 0.17 },
+      ];
+      for (const it of deskItemsFor(id)) {
+        const p = itemPlace(it);
+        circles.push({ name: it.kind, x: p.x, z: p.z, r: ITEM_RADIUS[it.kind] });
+      }
+      for (const m of SIDE_MONITORS) {
+        const s = standOf(m.angleDeg);
+        // the stand and the panel above it: a line across the monitor, 0.05 thick
+        const t = rad(m.angleDeg);
+        for (let k = -5; k <= 5; k++) {
+          const u = (k / 5) * (SIDE_MONITOR_SIZE.width / 2);
+          circles.push({
+            name: `side monitor ${m.angleDeg}`,
+            x: s.x + u * Math.cos(t),
+            z: s.z - u * Math.sin(t),
+            r: 0.05,
+          });
+        }
+      }
+      const onDesk3 = a.desk.children.flatMap((c) => c.children);
+      const v = new THREE.Vector3();
+      const inverse = new THREE.Matrix4();
+      for (const piece of onDesk3) {
+        inverse.copy(piece.parent!.matrixWorld).invert();
+        piece.traverse((o) => {
+          const mesh = o as THREE.Mesh;
+          if (!mesh.isMesh) return;
+          const pos = mesh.geometry.attributes.position as THREE.BufferAttribute;
+          for (let i = 0; i < pos.count; i++) {
+            v.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld).applyMatrix4(inverse);
+            assert.ok(onDesk(v.x, v.z), `${id} tier ${tier} ${piece.name} on the desk top`);
+            for (const c of circles) {
+              const gap = Math.hypot(v.x - c.x, v.z - c.z) - c.r;
+              assert.ok(gap >= CLEAR_GAP, `${id} tier ${tier} ${piece.name} to ${c.name}: ${gap}`);
+            }
+            const dx = Math.max(Math.abs(v.x - ROBOT.keys.x) - 0.3, 0);
+            const dz = Math.max(Math.abs(v.z - ROBOT.keys.z) - 0.13, 0);
+            assert.ok(Math.hypot(dx, dz) >= CLEAR_GAP, `${id} tier ${tier} ${piece.name} to keys`);
+          }
+        });
+      }
+      if (id === "career" && tier >= 5)
+        assert.ok(onDesk3.length > 0, "the desk rocket is on the desk");
+    }
+  }
 });

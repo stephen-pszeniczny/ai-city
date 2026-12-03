@@ -11,11 +11,13 @@ import { CURVED_DESK } from "./deskLayout.ts";
  */
 export type DeskItemSpot = { kind: string; angleDeg: number; inset: number; yaw: number };
 
+type AsteroidId = Exclude<BuildingId, "planner" | "finance">;
+
 /** Each item's footprint radius (work units): the clearances are measured with it. */
 export const ITEM_RADIUS: Record<string, number> = {
   dish: 0.105,
   folders: 0.13,
-  rocket: 0.09,
+  orb: 0.09,
   logbook: 0.09,
   parcels: 0.135,
   letterTray: 0.125,
@@ -36,13 +38,13 @@ const A = { angleDeg: -54, inset: 0.2 };
 const B = { angleDeg: 20, inset: 0.5 };
 
 /** Every asteroid's items: its signature item at A, the second at B (the station has none). */
-export const DESK_ITEMS: Record<string, DeskItemSpot[]> = {
+export const DESK_ITEMS: Record<AsteroidId, DeskItemSpot[]> = {
   jobs: [
     { kind: "dish", ...A, yaw: 0.3 },
     { kind: "folders", ...B, yaw: -0.2 },
   ],
   career: [
-    { kind: "rocket", ...A, yaw: 0 },
+    { kind: "orb", ...A, yaw: 0 },
     { kind: "logbook", ...B, yaw: 0.25 },
   ],
   mail: [
@@ -68,7 +70,7 @@ export const DESK_ITEMS: Record<string, DeskItemSpot[]> = {
 };
 
 export function deskItemsFor(id: BuildingId): DeskItemSpot[] {
-  return DESK_ITEMS[id] ?? [];
+  return (DESK_ITEMS as Partial<Record<BuildingId, DeskItemSpot[]>>)[id] ?? [];
 }
 
 /** Where an item stands: x, z and the desk top's y, plus the turn that faces it to the seat. */

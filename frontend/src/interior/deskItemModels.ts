@@ -32,6 +32,22 @@ export function deskItemMaterials(tint: string, level: QualityLevel) {
         .multiplyScalar(2 * glow),
       toneMapped: false,
     }),
+    orb: new THREE.MeshBasicMaterial({
+      color: t
+        .clone()
+        .lerp(new THREE.Color(0xffffff), 0.45)
+        .multiplyScalar(2 * glow),
+      toneMapped: false,
+    }),
+    // the soft halo: additive, its strength scaled by the quality level's effectScale
+    orbHalo: new THREE.MeshBasicMaterial({
+      color: t.clone().lerp(new THREE.Color(0xffffff), 0.2),
+      transparent: true,
+      opacity: Math.min(1, LOOK.interiors.deskItems.orbHalo * qualityPreset(level).effectScale),
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      toneMapped: false,
+    }),
     paper: std(0xe8e4da, 0.8),
     kraft: std(0xb8905a, 0.85),
     metal: std(0x9aa3b2, 0.3, 0.9),
@@ -68,10 +84,18 @@ const cyl = (rt: number, rb: number, h: number, seg = 12) =>
   new THREE.CylinderGeometry(rt, rb, h, seg);
 const HALF_PI = Math.PI / 2;
 
+/** The orb's group name, its resting height over the plinth (before scaling) and the bob. */
+export const ORB_BOB = "orbBob";
+export const ORB_REST_Y = 0.1;
+/** The orb's lift at time t (seconds): a gentle bob of `amplitude`; none on reduced motion. */
+export function orbLift(t: number, amplitude: number, reducedMotion: boolean): number {
+  return reducedMotion ? 0 : Math.sin(t * 1.6) * amplitude;
+}
+
 /** How much bigger than drawn each model stands (they must read from the desk camera). */
 export const KIND_SCALE: Record<string, number> = {
   dish: 1.4,
-  rocket: 1.3,
+  orb: 1.5,
   parcels: 1.45,
   dumbbell: 1.4,
   blueprint: 1.4,
@@ -121,33 +145,33 @@ const BUILDERS: Record<string, Builder> = {
     if (fine) add(g, box(0.09, 0.002, 0.12), m.paper, 0, 0.09, 0, [0, 0.12, 0]);
     return g;
   },
-  /** A model rocket on a little launch stand. */
-  rocket: (m, fine) => {
+  /** A small glowing orb hovering over a round plinth, with a soft halo (the bob is in orbLift). */
+  orb: (m, fine) => {
     const g = new THREE.Group();
-    add(g, cyl(0.05, 0.055, 0.012), m.dark, 0, 0.006, 0);
-    add(g, cyl(0.006, 0.006, 0.04, 6), m.metal, 0, 0.03, 0);
-    add(g, cyl(0.02, 0.02, 0.1, 12), m.paper, 0, 0.1, 0);
-    add(g, cyl(0.002, 0.02, 0.045, 12), m.red, 0, 0.1725, 0);
-    add(g, cyl(0.02, 0.016, 0.012, 12), m.dark, 0, 0.044, 0);
-    add(g, new THREE.SphereGeometry(0.009, 8, 6), m.glow, 0, 0.12, 0.018);
-    for (let i = 0; i < 3; i++) {
-      const a = (i * Math.PI * 2) / 3;
-      const fin = add(
-        g,
-        box(0.004, 0.04, 0.03),
-        m.tint,
-        Math.sin(a) * 0.03,
-        0.07,
-        Math.cos(a) * 0.03,
-      );
-      fin.rotation.y = a;
-      if (fine)
-        add(g, box(0.003, 0.03, 0.04), m.metal, Math.sin(a) * 0.045, 0.026, Math.cos(a) * 0.045, [
-          0,
-          a,
-          0,
-        ]);
-    }
+    add(g, cyl(0.04, 0.045, 0.012, 14), m.dark, 0, 0.006, 0);
+    add(g, cyl(0.024, 0.028, 0.006, 14), m.glow, 0, 0.015, 0);
+    const bob = new THREE.Group();
+    bob.name = ORB_BOB;
+    bob.position.y = ORB_REST_Y;
+    const ball = add(
+      bob,
+      new THREE.SphereGeometry(0.03, fine ? 16 : 10, fine ? 12 : 8),
+      m.orb,
+      0,
+      0,
+      0,
+    );
+    ball.castShadow = false;
+    const halo = add(
+      bob,
+      new THREE.SphereGeometry(0.052, fine ? 16 : 10, fine ? 12 : 8),
+      m.orbHalo,
+      0,
+      0,
+      0,
+    );
+    halo.castShadow = false;
+    g.add(bob);
     return g;
   },
   /** A pilot's logbook standing upright on a little block: cover band and ribbon. */

@@ -62,6 +62,11 @@ export const PROP_SPOTS = {
   plant: { x: 1.115, z: 0.296 },
   /** Mirror of the plant on the left. */
   lamp: { x: -0.976, z: 0.178 },
+  /**
+   * The career asteroid's second toy rocket (level-up tier 5): on the strip's front edge on the
+   * robot's right, beyond the water glass and clear of the right side monitor, so it shows.
+   */
+  deskRocket: { x: 0.647, z: 0.236 },
   /** The monitor cable, dropping over the back edge behind the main screen. */
   cable: { x: 0.06, z: 1.05 },
 } as const;
@@ -72,6 +77,7 @@ export const PROP_ANCHORS = {
   plant: { ...PROP_SPOTS.plant, y: CURVED_DESK.topY },
   lamp: { ...PROP_SPOTS.lamp, y: CURVED_DESK.topY },
   cable: { ...PROP_SPOTS.cable, y: CURVED_DESK.topY },
+  deskRocket: { ...PROP_SPOTS.deskRocket, y: CURVED_DESK.topY },
   /** The hologram projector (only while the building is unbuilt). */
   projector: { x: PROJECTOR_LENS.x, y: CURVED_DESK.topY, z: PROJECTOR_LENS.z },
 } as const;

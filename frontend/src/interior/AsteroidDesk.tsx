@@ -126,7 +126,7 @@ export function AsteroidDesk({
             live={near}
             reducedMotion={reducedMotion}
           />
-          <DeskItems id={id} mats={itemMats} detail={detail} />
+          <DeskItems reducedMotion={reducedMotion} id={id} mats={itemMats} detail={detail} />
           <DeskProps tint={tint} detail={detail} projector={!built} lampMark={lampMark} />
           <Gadget id={id} tint={tint} detail={detail} reducedMotion={reducedMotion} orbit={orbit} />
           <group position={MONITOR_AT} rotation={MONITOR_TURN} visible={!atScreen}>

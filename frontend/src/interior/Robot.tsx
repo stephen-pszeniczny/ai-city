@@ -20,7 +20,7 @@ import type { BuildingId } from "../api";
 import { ROBOT_HOVER } from "./stationLayout";
 import { BODY_R } from "./deskSize";
 import { Chair } from "./Chair";
-import { chairBackTilt } from "./chairLean";
+import { BODY_BOB, BODY_HOP, chairBackTilt } from "./chairLean";
 import { BODY_AXIS, BODY_PIVOT_Y, LEAN, ROBOT } from "./robotPoses";
 
 export type RobotDetail = "near" | "far";
@@ -235,7 +235,7 @@ export function Robot({
       yaw = Math.atan2(tmp.camera.x, tmp.camera.z) * ramp(cheer, 0, 1);
     }
     // Three hops off the seat.
-    const hop = cheer > 0 && p < 0.86 ? Math.abs(Math.sin((p / 0.86) * Math.PI * 3)) * 0.2 : 0;
+    const hop = cheer > 0 && p < 0.86 ? Math.abs(Math.sin((p / 0.86) * Math.PI * 3)) * BODY_HOP : 0;
     // Off the chair: hover at the given spot, legs tucked away (the chair stays still).
     const off = away?.active === true;
     if (off) yaw = 0;
@@ -252,7 +252,7 @@ export function Robot({
     if (legs.current) legs.current.visible = !off;
 
     // Body: gentle bob always; leans back to stretch, forward to read.
-    const bob = Math.sin(tt * 1.7) * 0.012 * LOOK.robot.bob;
+    const bob = Math.sin(tt * 1.7) * BODY_BOB * LOOK.robot.bob;
     let lean = LEAN.rest;
     if (s.action === "stretch") lean = LEAN.stretch * window01(p, 0, 1, 0.3);
     if (s.action === "read") lean = LEAN.read * window01(p, 0, 1, 0.25);
