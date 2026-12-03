@@ -14,8 +14,9 @@ import { LOOK, motionScale } from "../belt/look";
 type PanelTextures = { bars: THREE.CanvasTexture; wave: THREE.CanvasTexture };
 const Ctx = createContext<PanelTextures | null>(null);
 
-const W = 256;
-const H = 384;
+/** The panel canvases' drawing size (the drawers draw in these units). */
+export const W = 256;
+export const H = 384;
 
 function canvas() {
   const c = document.createElement("canvas");
@@ -36,7 +37,7 @@ function frame(g: CanvasRenderingContext2D) {
   g.strokeRect(6, 6, W - 12, H - 12);
 }
 
-function drawBars(g: CanvasRenderingContext2D, t: number) {
+export function drawBars(g: CanvasRenderingContext2D, t: number) {
   frame(g);
   // Eight bar meters.
   for (let i = 0; i < 8; i++) {
@@ -74,7 +75,7 @@ function drawBars(g: CanvasRenderingContext2D, t: number) {
   }
 }
 
-function drawWave(g: CanvasRenderingContext2D, t: number) {
+export function drawWave(g: CanvasRenderingContext2D, t: number) {
   frame(g);
   // Scrolling waveform.
   g.strokeStyle = "rgba(100, 210, 255, 0.25)";

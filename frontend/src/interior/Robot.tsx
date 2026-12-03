@@ -19,6 +19,7 @@ import { robotBrains, RobotBrain } from "./robotBrain";
 import type { BuildingId } from "../api";
 import { ROBOT_HOVER } from "./stationLayout";
 import { BODY_R } from "./deskSize";
+import { ROBOT } from "./robotPoses";
 
 export type RobotDetail = "near" | "far";
 /** Moves the robot off its chair (hovering), e.g. to open the vault door. Mutated by the parent. */
@@ -54,19 +55,6 @@ export function useRegisteredBrain(id: BuildingId, seedText: string): RobotBrain
   }, [id, brain]);
   return brain;
 }
-
-/** Robot-local layout, shared with the desk so hands land on the keys. */
-export const ROBOT = {
-  seatY: 0.5,
-  /** Centre of the keyboard, robot-local. */
-  keys: new THREE.Vector3(0, 0.78, 0.6),
-  /** The mouse, to the right of the keyboard. */
-  mouse: new THREE.Vector3(0.42, 0.77, 0.6),
-  /** Where the robot's water glass stands on the desk. */
-  glass: new THREE.Vector3(0.62, 0.75, 0.48),
-  /** The desk gadget (front left of the desk). */
-  gadget: new THREE.Vector3(-0.6, 0.85, 0.66),
-} as const;
 
 const BODY_LOW = 0.76; // centre of the bottom of the capsule
 const HEAD_Y = 1.06; // centre of the top of the capsule (the head)

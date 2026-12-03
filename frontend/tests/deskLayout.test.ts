@@ -3,10 +3,19 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { DECK_R } from "../src/belt/growth/deck.ts";
-import { CURVED_DESK, PAD, SIDE_MONITORS, deskFootprint } from "../src/interior/deskLayout.ts";
+import {
+  CURVED_DESK,
+  PAD,
+  SIDE_MONITORS,
+  SIDE_MONITOR_FOOT,
+  SIDE_MONITOR_R,
+  deskFootprint,
+} from "../src/interior/deskLayout.ts";
 import { BODY_R, SCREEN } from "../src/interior/deskSize.ts";
 import { MONITOR_AT, WORK_AT, WORK_SCALE } from "../src/interior/workspace.ts";
 
+/** Rounding allowance when comparing the desk ratio to its 10 percent bound. */
+const RATIO_EPS = 1e-9;
 const rad = (d: number) => (d * Math.PI) / 180;
 /** Polar position of a work-space point about the desk's arc centre: radius and angle from +z. */
 const polar = (x: number, z: number) => ({
@@ -66,12 +75,22 @@ test("two vertical side monitors mirror each other and stand on the desk", () =>
     const abs = Math.abs(m.angleDeg);
     assert.ok(abs >= 35 && abs <= 60, `angle ${m.angleDeg}`);
     assert.ok(abs < CURVED_DESK.sweepDeg / 2, "inside the arc's sweep");
-    // its middle sits on the desk strip; both of its edges stay inside the strip
-    const mid = CURVED_DESK.innerR + CURVED_DESK.depth / 2;
-    const x = mid * Math.sin(rad(m.angleDeg));
-    const z = CURVED_DESK.centreZ + mid * Math.cos(rad(m.angleDeg));
-    assert.ok(onDesk(x, z));
-    assert.ok(m.width / 2 < CURVED_DESK.depth / 2, "its base fits the desk depth");
+    // its stand's four base corners (turned to face the arc centre) all stay on the strip
+    const x = SIDE_MONITOR_R * Math.sin(rad(m.angleDeg));
+    const z = CURVED_DESK.centreZ + SIDE_MONITOR_R * Math.cos(rad(m.angleDeg));
+    for (const [u, v] of [
+      [-1, -1],
+      [-1, 1],
+      [1, -1],
+      [1, 1],
+    ] as const) {
+      const [du, dv] = [(u * SIDE_MONITOR_FOOT.width) / 2, (v * SIDE_MONITOR_FOOT.depth) / 2];
+      const t = rad(m.angleDeg);
+      assert.ok(
+        onDesk(x + du * Math.cos(t) + dv * Math.sin(t), z - du * Math.sin(t) + dv * Math.cos(t)),
+      );
+    }
+    assert.ok(m.width / 2 < SIDE_MONITOR_R, "panel clear of the arc centre");
   }
 });
 
@@ -91,7 +110,7 @@ test("the robot can swivel: the desk's nearest point to the seat is clear of the
 
 test("the desk is 5 to 10 percent larger than the 0.62/0.58 desk", () => {
   const ratio = (CURVED_DESK.innerR + CURVED_DESK.depth) / (0.62 + 0.58);
-  assert.ok(ratio >= 1.05 && ratio <= 1.1001, `ratio ${ratio}`);
+  assert.ok(ratio >= 1.05 && ratio <= 1.1 + RATIO_EPS, `ratio ${ratio}`);
   assert.equal(CURVED_DESK.innerR, 0.68);
   assert.equal(CURVED_DESK.depth, 0.64);
   assert.equal(CURVED_DESK.sweepDeg, 150);

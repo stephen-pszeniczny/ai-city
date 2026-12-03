@@ -13,11 +13,12 @@ import { DECK_R } from "../belt/asteroids";
 import { deskLights } from "../belt/deskLights";
 import { detailFor, type Detail } from "../belt/lod";
 import { levelUp } from "../belt/levelUpRun";
-import { Desk, DESK_Z } from "./Desk";
+import { CurvedDesk, DeskPad } from "./CurvedDesk";
 import { DeskProps } from "./DeskProps";
 import { Gadget } from "./Gadget";
 import { Monitor } from "./Monitor";
 import { Robot, useRegisteredBrain } from "./Robot";
+import { SideMonitor } from "./SideMonitor";
 import { deckToWork, MONITOR_AT, MONITOR_TURN, WORK_AT, WORK_SCALE } from "./workspace";
 
 export { DESK_SPOT } from "./workspace";
@@ -99,9 +100,10 @@ export function AsteroidDesk({
           <Robot tint={tint} brain={brain} detail={detail} />
         </group>
         <group onClick={click(false)}>
-          <group position={[0, 0, DESK_Z]}>
-            <Desk tint={tint} detail={detail} />
-          </group>
+          <DeskPad id={id} tint={tint} />
+          <CurvedDesk id={id} tint={tint} detail={detail} />
+          <SideMonitor id={id} side="left" tint={tint} live={near} reducedMotion={reducedMotion} />
+          <SideMonitor id={id} side="right" tint={tint} live={near} reducedMotion={reducedMotion} />
           <DeskProps tint={tint} detail={detail} projector={!built} lampMark={lampMark} />
           <Gadget id={id} tint={tint} detail={detail} reducedMotion={reducedMotion} orbit={orbit} />
           <group position={MONITOR_AT} rotation={MONITOR_TURN} visible={!atScreen}>

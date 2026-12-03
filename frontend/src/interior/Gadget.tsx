@@ -19,7 +19,7 @@ import { useHold } from "../belt/HoldContext";
 import type { BuildingId } from "../api";
 import { LOOK } from "../belt/look";
 import type { Detail } from "../belt/lod";
-import { ROBOT } from "./Robot";
+import { ROBOT } from "./robotPoses";
 
 const TOP = 0.75;
 const ease = (x: number) => x * x * (3 - 2 * x);

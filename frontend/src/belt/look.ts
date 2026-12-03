@@ -67,6 +67,18 @@ export const LOOK = {
     },
   },
 
+  /** The robots' rooms: the open desks on the asteroids. */
+  interiors: {
+    desk: {
+      /** Glow of the round pad's edge (0 = off; scales down with the quality level). */
+      padEdgeGlow: 0.9,
+      /** Brightness of the two side monitors' screens (1 = as drawn). */
+      sideMonitorBrightness: 1.0,
+      /** Glow of the thin light under the desk's front edge (0 = off). */
+      deskTrimLight: 1.0,
+    },
+  },
+
   warmUp: {
     /** How long after the belt appears to quietly prepare the station's inside. */
     interiorAfterMs: 1500,
