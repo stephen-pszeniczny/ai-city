@@ -4,9 +4,8 @@ import { useEffect, useMemo } from "react";
 import * as THREE from "three";
 
 import type { BuildingId } from "../api";
-import { LOOK } from "../belt/look";
 import type { Detail } from "../belt/lod";
-import { buildCurvedDesk, buildPad, deskMaterials, stampBuilding } from "./deskParts";
+import { buildCurvedDesk, buildPad, stampBuilding, type DeskMats } from "./deskParts";
 import { CURVED_DESK } from "./deskLayout";
 import { Keyboard } from "./Keyboard";
 import { ROBOT } from "./robotPoses";
@@ -21,14 +20,15 @@ function freeAll(root: THREE.Object3D) {
 export function CurvedDesk({
   id,
   tint,
+  mats,
   detail = "near",
 }: {
   id: BuildingId;
   tint: string;
+  /** The desk's one shared material set (the parent frees it). */
+  mats: DeskMats;
   detail?: Detail;
 }) {
-  const mats = useMemo(() => deskMaterials(tint, LOOK.quality.level), [tint]);
-  useEffect(() => () => Object.values(mats).forEach((m) => m.dispose()), [mats]);
   const desk = useMemo(() => {
     const g = buildCurvedDesk(mats, detail === "near");
     stampBuilding(g, id);
@@ -44,9 +44,7 @@ export function CurvedDesk({
 }
 
 /** The pad under the desk and the chair, with its glowing edge. */
-export function DeskPad({ id, tint }: { id: BuildingId; tint: string }) {
-  const mats = useMemo(() => deskMaterials(tint, LOOK.quality.level), [tint]);
-  useEffect(() => () => Object.values(mats).forEach((m) => m.dispose()), [mats]);
+export function DeskPad({ id, mats }: { id: BuildingId; mats: DeskMats }) {
   const pad = useMemo(() => {
     const g = buildPad(mats);
     stampBuilding(g, id);

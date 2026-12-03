@@ -55,6 +55,11 @@ export function deskMaterials(tint: string, level: QualityLevel) {
   };
 }
 
+/** Frees a desk's material set (one set per desk, shared by every part). */
+export function disposeDeskMaterials(mats: DeskMats): void {
+  for (const m of Object.values(mats)) m.dispose();
+}
+
 /** The side monitors' canvas size: half on Balanced. */
 export function sideCanvasSize(level: QualityLevel): { width: number; height: number } {
   const k = level === "balanced" ? 0.5 : 1;

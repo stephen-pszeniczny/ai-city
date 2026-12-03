@@ -13,7 +13,9 @@ import { DECK_R } from "../belt/asteroids";
 import { deskLights } from "../belt/deskLights";
 import { detailFor, type Detail } from "../belt/lod";
 import { levelUp } from "../belt/levelUpRun";
+import { LOOK } from "../belt/look";
 import { CurvedDesk, DeskPad } from "./CurvedDesk";
+import { deskMaterials, disposeDeskMaterials } from "./deskParts";
 import { DeskProps } from "./DeskProps";
 import { Gadget } from "./Gadget";
 import { Monitor } from "./Monitor";
@@ -92,6 +94,9 @@ export function AsteroidDesk({
     [],
   );
   const near = detail === "near";
+  // One material set for the whole desk: curved desk, pad and both side monitors share it.
+  const deskMats = useMemo(() => deskMaterials(tint, LOOK.quality.level), [tint]);
+  useEffect(() => () => disposeDeskMaterials(deskMats), [deskMats]);
 
   return (
     <group>
@@ -100,10 +105,22 @@ export function AsteroidDesk({
           <Robot tint={tint} brain={brain} detail={detail} />
         </group>
         <group onClick={click(false)}>
-          <DeskPad id={id} tint={tint} />
-          <CurvedDesk id={id} tint={tint} detail={detail} />
-          <SideMonitor id={id} side="left" tint={tint} live={near} reducedMotion={reducedMotion} />
-          <SideMonitor id={id} side="right" tint={tint} live={near} reducedMotion={reducedMotion} />
+          <DeskPad id={id} mats={deskMats} />
+          <CurvedDesk id={id} tint={tint} mats={deskMats} detail={detail} />
+          <SideMonitor
+            id={id}
+            side="left"
+            mats={deskMats}
+            live={near}
+            reducedMotion={reducedMotion}
+          />
+          <SideMonitor
+            id={id}
+            side="right"
+            mats={deskMats}
+            live={near}
+            reducedMotion={reducedMotion}
+          />
           <DeskProps tint={tint} detail={detail} projector={!built} lampMark={lampMark} />
           <Gadget id={id} tint={tint} detail={detail} reducedMotion={reducedMotion} orbit={orbit} />
           <group position={MONITOR_AT} rotation={MONITOR_TURN} visible={!atScreen}>

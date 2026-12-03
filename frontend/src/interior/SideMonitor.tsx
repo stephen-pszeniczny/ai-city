@@ -9,19 +9,20 @@ import type { BuildingId } from "../api";
 import { shouldAnimate } from "../belt/hold";
 import { useHold } from "../belt/HoldContext";
 import { LOOK, motionScale } from "../belt/look";
-import { buildSideMonitor, deskMaterials, sideCanvasSize, stampBuilding } from "./deskParts";
+import { buildSideMonitor, sideCanvasSize, stampBuilding, type DeskMats } from "./deskParts";
 import { drawBars, drawWave, H, W } from "./WallPanels";
 
 export function SideMonitor({
   id,
   side,
-  tint,
+  mats,
   live,
   reducedMotion,
 }: {
   id: BuildingId;
   side: "left" | "right";
-  tint: string;
+  /** The desk's one shared material set (the parent frees it). */
+  mats: DeskMats;
   /** Redraw (near desks only); far away it keeps its last picture. */
   live: boolean;
   reducedMotion: boolean;
@@ -37,16 +38,14 @@ export function SideMonitor({
     map.colorSpace = THREE.SRGBColorSpace;
     const screen = new THREE.MeshBasicMaterial({ map, toneMapped: false });
     screen.color.setScalar(LOOK.interiors.desk.sideMonitorBrightness);
-    const mats = deskMaterials(tint, LOOK.quality.level);
     const group = buildSideMonitor(side, mats, screen);
     stampBuilding(group, id);
-    return { g, map, screen, mats, group, width, height };
-  }, [id, side, tint]);
+    return { g, map, screen, group, width, height };
+  }, [id, side, mats]);
   useEffect(
     () => () => {
       parts.map.dispose();
       parts.screen.dispose();
-      Object.values(parts.mats).forEach((m) => m.dispose());
       parts.group.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
     },
     [parts],

@@ -14,6 +14,7 @@ import {
   buildPad,
   buildSideMonitor,
   deskMaterials,
+  disposeDeskMaterials,
   sideCanvasSize,
   stampBuilding,
 } from "../src/interior/deskParts.ts";
@@ -302,4 +303,30 @@ test("at tier 10 no level-up piece or landmark part reaches the pad, with a marg
     console.log("tier 10 closest piece to the pad rim", id, which, closest.toFixed(3));
     assert.ok(closest >= 0.03, `${which} ${closest.toFixed(3)}`);
   }
+});
+
+test("one desk set shares one material set, which is freed once", () => {
+  const mats = deskMaterials("#41c9d6", "high");
+  const screens = [new THREE.MeshBasicMaterial(), new THREE.MeshBasicMaterial()];
+  const root = new THREE.Group();
+  root.add(
+    buildCurvedDesk(mats, true),
+    buildSideMonitor("left", mats, screens[0]!),
+    buildSideMonitor("right", mats, screens[1]!),
+    buildPad(mats),
+  );
+  const shared = new Set<THREE.Material>(Object.values(mats));
+  const used = new Set<THREE.Material>();
+  root.traverse((o) => {
+    const m = (o as THREE.Mesh).material as THREE.Material | undefined;
+    if (m) used.add(m);
+  });
+  for (const m of used) assert.ok(shared.has(m) || screens.includes(m as never), "own material");
+  assert.equal(shared.size, Object.keys(mats).length, "no material appears twice in the set");
+  const freed = new Map<THREE.Material, number>();
+  for (const m of shared)
+    m.addEventListener("dispose", () => freed.set(m, (freed.get(m) ?? 0) + 1));
+  disposeDeskMaterials(mats);
+  assert.equal(freed.size, shared.size);
+  for (const n of freed.values()) assert.equal(n, 1);
 });
