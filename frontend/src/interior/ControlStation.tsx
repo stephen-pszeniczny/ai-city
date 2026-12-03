@@ -11,6 +11,7 @@ import * as THREE from "three";
 
 import type { BuildingId } from "../api";
 import type { InteriorGrowth } from "../belt/growth/applyGrowth";
+import { LOOK } from "../belt/look";
 import { levelUp } from "../belt/levelUpRun";
 import { ConsoleDesk } from "./ConsoleDesk";
 import { Gadget } from "./Gadget";
@@ -168,7 +169,12 @@ export function ControlStation({
       </group>
 
       {/* Light: warm from the ceiling, cool from the screen. */}
-      <pointLight position={[0, H - 0.3, -0.4]} intensity={6} distance={7} color={0xffe2c0} />
+      <pointLight
+        position={[0, H - LOOK.interiors.room.keyLightDrop, -0.4]}
+        intensity={LOOK.interiors.room.keyLight}
+        distance={7}
+        color={0xffe2c0}
+      />
       <pointLight position={[0, 1.3, 0.7]} intensity={2.2} distance={3} color={0x8aa4ff} />
     </group>
   );

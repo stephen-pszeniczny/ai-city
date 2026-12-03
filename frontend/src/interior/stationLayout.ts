@@ -240,13 +240,13 @@ export const ROBOT_HOVER = 0.14;
 /** Room origin relative to its module's centre (floor below the module axis). */
 export const ROOM_OFFSET = new THREE.Vector3(0, -1.0, 0);
 
-const MONITOR_AT = new THREE.Vector3(0, 1.36, 1.1);
+const MONITOR_AT = new THREE.Vector3(0, 1.268, 1.03);
 const SCREEN_VIEW_DISTANCE = 1.24;
 
 /** Camera points for a room (room coordinates). */
 export function roomView(m: Module) {
   const side = doorSide(m);
-  const turn = new THREE.Euler(0.2, -0.25 * side, 0, "YXZ");
+  const turn = new THREE.Euler(0.28, -0.25 * side, 0, "YXZ");
   const normal = new THREE.Vector3(0, 0, -1).applyEuler(turn);
   return {
     turn,

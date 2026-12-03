@@ -215,11 +215,14 @@ export function buildConsoleDesk(
     g.add(control(slider, "lights"));
   });
 
-  // The built-in screen: a thin bezel and shell on a short neck rising from the bolster.
+  // The built-in screen: its bezel sits on the spine, wrapped by a console hood that rises out
+  // of the desk (a base block, cheeks and a cap round the bezel, and a shell behind it).
   const { width: w, height: h } = SCREEN;
-  const neck = rounded(0.56, 0.2, 0.14, 0.03, mats.body);
-  neck.name = "consoleNeck";
-  neck.position.set(0, topY + 0.1, view.screen.z - 0.03);
+  const hood = named(new THREE.Group(), "consoleHood");
+  const base = rounded(1.5, 0.3, 0.26, 0.03, mats.body);
+  base.name = "consoleHoodBase";
+  base.position.set(0, topY + 0.07 - 0.15, view.screen.z - 0.03);
+  hood.add(base);
   const screenGroup = named(new THREE.Group(), "consoleScreenGroup");
   screenGroup.position.copy(view.screen);
   screenGroup.rotation.copy(view.turn);
@@ -229,14 +232,24 @@ export function buildConsoleDesk(
   const picture = named(new THREE.Mesh(new THREE.PlaneGeometry(w, h), screenMat), "consoleScreen");
   picture.position.z = -0.022;
   picture.rotation.y = Math.PI;
-  const shell = rounded(w * 0.9, h * 0.9, 0.06, 0.03, mats.body);
+  const shell = rounded(w + 0.2, h + 0.16, 0.08, 0.04, mats.body);
   shell.name = "consoleShell";
-  shell.position.z = 0.05;
+  shell.position.set(0, 0.04, 0.07);
+  for (const s of [-1, 1]) {
+    const cheek = rounded(0.07, h + 0.14, 0.12, 0.025, mats.body);
+    cheek.name = "consoleHoodCheek";
+    cheek.position.set(s * (w / 2 + 0.07), 0.03, 0.02);
+    screenGroup.add(cheek);
+  }
+  const cap = rounded(w + 0.22, 0.07, 0.12, 0.025, mats.body);
+  cap.name = "consoleHoodCap";
+  cap.position.set(0, h / 2 + 0.065, 0.02);
   const glowBar = new THREE.Mesh(new THREE.BoxGeometry(w * 0.7, 0.008, 0.004), mats.trim);
   glowBar.name = "consoleScreenLight";
-  glowBar.position.set(0, -h / 2 - 0.022, -0.012);
-  screenGroup.add(bezel, picture, shell, glowBar);
+  glowBar.position.set(0, h / 2 + 0.03, -0.024);
+  screenGroup.add(bezel, picture, shell, cap, glowBar);
   control(picture, "screen");
-  g.add(neck, screenGroup);
+  hood.add(screenGroup);
+  g.add(hood);
   return g;
 }

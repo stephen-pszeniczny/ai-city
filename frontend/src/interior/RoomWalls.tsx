@@ -7,10 +7,12 @@ import * as THREE from "three";
 import { LOOK } from "../belt/look";
 import { buildRoomWalls, disposeRoomMaterials, roomMaterials } from "./roomParts";
 import { doorSide, ROOM_BACK_PANELS, ROOM_SIZE, roomMidX } from "./stationLayout";
+import { ROOM_PANELS } from "./panelKinds";
 import { WallPanel } from "./WallPanels";
 
 export function RoomWalls({ id, tint }: { id: "planner" | "finance"; tint: string }) {
   const side = doorSide(id);
+  const panels = ROOM_PANELS[id];
   const mid = roomMidX(id);
   const mats = useMemo(() => roomMaterials(id, tint, LOOK.quality.level), [id, tint]);
   useEffect(() => () => disposeRoomMaterials(mats), [mats]);
@@ -32,7 +34,7 @@ export function RoomWalls({ id, tint }: { id: "planner" | "finance"; tint: strin
       {[-1.3, 0, 1.3].map((z, i) => (
         <WallPanel
           key={z}
-          kind={i % 2 ? "wave" : "bars"}
+          kind={panels.far[i] ?? "bars"}
           width={1.0}
           height={1.35}
           position={[farFace + side * 0.03, 1.5, midZ + z]}
@@ -40,18 +42,18 @@ export function RoomWalls({ id, tint }: { id: "planner" | "finance"; tint: strin
         />
       ))}
       <WallPanel
-        kind="bars"
+        kind={panels.door}
         width={0.5}
         height={0.8}
         position={[doorFace - side * 0.03, 1.4, -1.7]}
         rotation={[0, (-side * Math.PI) / 2, 0]}
       />
       {/* Back wall of Mission Control: two displays (the Vault has its deposit boxes). */}
-      {id === "planner" &&
+      {panels.back.length > 0 &&
         ROOM_BACK_PANELS.xs.map((x, i) => (
           <WallPanel
             key={x}
-            kind={i ? "wave" : "bars"}
+            kind={panels.back[i] ?? "orbit"}
             width={ROOM_BACK_PANELS.w}
             height={ROOM_BACK_PANELS.h}
             position={[mid + x, ROOM_BACK_PANELS.y, ROOM_SIZE.back + 0.07]}

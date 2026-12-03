@@ -58,7 +58,7 @@ export function ConsoleDesk({
     [desk],
   );
   useLayoutEffect(() => {
-    const screen = desk.getObjectByName("consoleScreenGroup");
+    const screen = desk.getObjectByName("consoleHood");
     if (screen) screen.visible = !atScreen;
   }, [desk, atScreen]);
 

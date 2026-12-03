@@ -249,7 +249,92 @@ export function buildRoomWalls(id: Module, mats: RoomMats, level: QualityLevel):
 
   // Ceiling with a recessed light panel and a cove along each wall.
   box(g, "ceiling", mats.ceiling, [hi - lo, 0.1, depth], [mid, H + 0.05, midZ]);
-  box(g, "ceilingPanel", mats.ceilingLight, [1.8, 0.01, 1.0], [0, H - 0.005, -0.6]);
+  // A dropped soffit round the edge (the coves sit on it), then a grid of recessed plates with
+  // seams between them and three long light troughs running front to back.
+  const SOF = 0.3;
+  const SOF_DROP = 0.1;
+  box(
+    g,
+    "ceilingSoffit",
+    mats.frame,
+    [hi - lo, SOF_DROP, SOF],
+    [mid, H - SOF_DROP / 2, FRONT - SOF / 2],
+  );
+  box(
+    g,
+    "ceilingSoffit",
+    mats.frame,
+    [hi - lo, SOF_DROP, SOF],
+    [mid, H - SOF_DROP / 2, BACK + SOF / 2],
+  );
+  box(
+    g,
+    "ceilingSoffit",
+    mats.frame,
+    [SOF, SOF_DROP, depth],
+    [lo + SOF / 2, H - SOF_DROP / 2, midZ],
+  );
+  box(
+    g,
+    "ceilingSoffit",
+    mats.frame,
+    [SOF, SOF_DROP, depth],
+    [hi - SOF / 2, H - SOF_DROP / 2, midZ],
+  );
+  const cx0 = lo + SOF;
+  const cx1 = hi - SOF;
+  const cz0 = BACK + SOF;
+  const cz1 = FRONT - SOF;
+  const COLS = 4;
+  const ROWS = 3;
+  for (let c = 0; c < COLS; c++) {
+    for (let r = 0; r < ROWS; r++) {
+      const pw = (cx1 - cx0) / COLS;
+      const pd = (cz1 - cz0) / ROWS;
+      box(
+        g,
+        "ceilingPlate",
+        mats.ceiling,
+        [pw - 0.04, 0.012, pd - 0.04],
+        [cx0 + pw * (c + 0.5), H - 0.006, cz0 + pd * (r + 0.5)],
+      );
+    }
+  }
+  for (let c = 1; c < COLS; c++) {
+    box(
+      g,
+      "ceilingSeam",
+      mats.seam,
+      [0.014, 0.01, cz1 - cz0],
+      [cx0 + ((cx1 - cx0) / COLS) * c, H - 0.002, (cz0 + cz1) / 2],
+    );
+  }
+  for (let r = 1; r < ROWS; r++) {
+    box(
+      g,
+      "ceilingSeam",
+      mats.seam,
+      [cx1 - cx0, 0.01, 0.014],
+      [(cx0 + cx1) / 2, H - 0.002, cz0 + ((cz1 - cz0) / ROWS) * r],
+    );
+  }
+  for (const dx of [-1.4, 0, 1.4]) {
+    const x = mid + dx;
+    box(
+      g,
+      "ceilingTroughHousing",
+      mats.frame,
+      [0.26, 0.04, cz1 - cz0 - 0.4],
+      [x, H - 0.02, (cz0 + cz1) / 2],
+    );
+    box(
+      g,
+      "ceilingTrough",
+      mats.ceilingLight,
+      [0.14, 0.012, cz1 - cz0 - 0.5],
+      [x, H - 0.046, (cz0 + cz1) / 2],
+    );
+  }
   const cove = (
     name: string,
     along: "x" | "z",

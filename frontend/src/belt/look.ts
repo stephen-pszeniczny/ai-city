@@ -96,6 +96,10 @@ export const LOOK = {
       panelBrightness: 1.0,
       /** Brightness of the thin light strips in the walls, floor and desk. */
       stripLight: 1.0,
+      /** How far below the ceiling the warm key light hangs (higher = no hot spot on the ceiling). */
+      keyLightDrop: 1.0,
+      /** Brightness of the warm key light. */
+      keyLight: 4,
     },
     chair: {
       /** How far the chair back tilts per radian the robot leans back (1 = the same angle). */

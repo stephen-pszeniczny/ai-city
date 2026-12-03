@@ -19,6 +19,8 @@ import {
   panelCanvasSize,
   roomMaterials,
 } from "../src/interior/roomParts.ts";
+import { LOOK } from "../src/belt/look.ts";
+import { PANEL_DESIGN, PANEL_KINDS, ROOM_PANELS } from "../src/interior/panelKinds.ts";
 import { openOnClick, robotOnClick } from "../src/interior/stationClicks.ts";
 import {
   CONSOLE_DESK,
@@ -205,4 +207,64 @@ test("clicking the desk or its screen opens the building; drags over 5 px are ig
   const s = ev(0);
   swallowed(s);
   assert.deepEqual([reacted, s.stopped], [1, true]);
+});
+
+test("the screen is built into the desk: its bezel sits on the spine under a hood, with no neck", () => {
+  for (const id of ROOMS) {
+    const { group } = consoleFor(id);
+    const spine = new THREE.Box3().setFromObject(named(group, "consoleSpine")[0]!);
+    const bezel = new THREE.Box3().setFromObject(named(group, "consoleBezel")[0]!);
+    assert.ok(
+      Math.abs(bezel.min.y - spine.max.y) <= 0.01,
+      `${id} bezel bottom ${bezel.min.y.toFixed(3)} spine top ${spine.max.y.toFixed(3)}`,
+    );
+    assert.equal(named(group, "consoleNeck").length, 0, "no neck");
+    assert.equal(named(group, "consoleHood").length, 1, "one hood group");
+    const hood = named(group, "consoleHood")[0]!;
+    for (const n of ["consoleScreen", "consoleBezel", "consoleHoodBase", "consoleHoodCheek"]) {
+      assert.ok(named(hood, n).length >= 1, `${id} hood holds ${n}`);
+    }
+    // the hood wraps the bezel's sides and back
+    const hb = new THREE.Box3().setFromObject(hood);
+    assert.ok(hb.min.x < bezel.min.x - 0.03 && hb.max.x > bezel.max.x + 0.03);
+  }
+});
+
+test("the ceiling is finished: a soffit, a grid of recessed plates with seams, light troughs, a soft key light", () => {
+  for (const id of ROOMS) {
+    const mats = roomMaterials(id, "#64d2ff", "high");
+    const shell = buildRoomWalls(id, mats, "high");
+    assert.ok(named(shell, "ceilingSoffit").length >= 4, "a soffit round the edge");
+    assert.ok(named(shell, "ceilingPlate").length >= 6, "recessed plates");
+    assert.ok(named(shell, "ceilingSeam").length >= 4, "plate seams");
+    assert.ok(named(shell, "ceilingTrough").length >= 2, "light troughs front to back");
+    assert.equal(named(shell, "ceilingPanel").length, 0, "no lone panel out of shot");
+    shell.updateMatrixWorld(true);
+    for (const t of named(shell, "ceilingTrough")) {
+      const b = new THREE.Box3().setFromObject(t);
+      assert.ok(b.max.z - b.min.z > 2.5 && b.max.x - b.min.x < 0.4, "runs front to back");
+    }
+    disposeRoomMaterials(mats);
+  }
+  assert.ok(LOOK.interiors.room.keyLightDrop >= 0.8, "the warm light is well below the ceiling");
+});
+
+test("each room has its own wall panels: Mission Control nav and status, the Vault security; none repeats", () => {
+  const list = (id: (typeof ROOMS)[number]) => {
+    const p = ROOM_PANELS[id];
+    return [...p.far, p.door, ...p.back];
+  };
+  const [a, b] = [list("planner"), list("finance")];
+  assert.equal(new Set(a).size, a.length, "planner repeats a panel");
+  assert.equal(new Set(b).size, b.length, "finance repeats a panel");
+  assert.deepEqual(
+    a.filter((k) => b.includes(k)),
+    [],
+    "the rooms share a panel",
+  );
+  assert.ok(ROOM_PANELS.planner.far.includes("nav") && ROOM_PANELS.planner.far.includes("station"));
+  assert.ok(ROOM_PANELS.finance.far.includes("security"));
+  for (const k of [...a, ...b]) assert.ok((PANEL_KINDS as readonly string[]).includes(k), k);
+  // the panel canvas matches the 1.0 x 1.35 panel
+  assert.ok(Math.abs(PANEL_DESIGN.room.w / PANEL_DESIGN.room.h - 1.0 / 1.35) < 0.01);
 });
