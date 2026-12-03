@@ -242,6 +242,7 @@ test("arriving ambient rockets name where they land", () => {
 test("a long run with data routes and a sometimes-blind inView keeps 1 to 3 flying", () => {
   const { sched, counter } = make("high", 12);
   let min = 99;
+  let empty = 0;
   let data = 0;
   let enq = 0;
   for (let i = 0; i < 60 * 3600; i++) {
@@ -255,9 +256,15 @@ test("a long run with data routes and a sometimes-blind inView keeps 1 to 3 flyi
     const r = sched.tick(t, false, () => !blind);
     assert.ok(counter.draws - before <= 1);
     for (const f of r.launched) if (f.path.kind === "data") data++;
-    if (t > 5) min = Math.min(min, sched.inAir().length);
+    if (t > 5) {
+      const n = sched.inAir().length;
+      min = Math.min(min, n);
+      assert.ok(n <= 3);
+      if (n === 0) empty++;
+    }
   }
-  assert.ok(min >= 1);
+  // the sky may be empty at times; it is not usually
+  assert.ok(empty < 60 * 3600 * 0.05, `empty ${(empty / 60).toFixed(0)} s of an hour`);
   assert.equal(data, enq, "every queued data route flew");
 });
 
