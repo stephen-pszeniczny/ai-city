@@ -47,9 +47,9 @@ export const poseTmp = (): PoseTmp => ({
 export const liftTime = (elapsed: number, hasStart: boolean): number =>
   hasStart ? Math.max(0, elapsed - T.holdSec) : elapsed;
 
-/** Own-asteroid take-offs only: the others (ambient flights from a bay) leave at the usual pace. */
+/** Own-asteroid take-offs only (a return, or a visit leaving its own pad): the others (ambient flights, a visitor leaving a bay) leave at the usual pace. */
 const slowStart = (path: TrafficPath, hasStart: boolean): number =>
-  hasStart && path.kind === "return" ? T.startEaseSec : 0;
+  hasStart && (path.kind === "return" || path.kind === "visit") ? T.startEaseSec : 0;
 const slowLag = (path: TrafficPath, hasStart: boolean): number => slowStart(path, hasStart) / 2;
 /**
  * The slow start puts the climb's clock this far behind; a return path's `seconds` includes it

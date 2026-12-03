@@ -36,7 +36,7 @@ const build = (id: Id) => {
 };
 const spotsOf = (id: Id): FeatureSpot[] => {
   const l = featureLayout(id);
-  return [...l.features, l.pad];
+  return [...l.features, l.pad, ...(l.bay ? [l.bay] : [])];
 };
 
 /** Every vertex of every mesh under `root` (instances included), in world space. */
@@ -83,7 +83,10 @@ test("every model fits its spot's footprint and height cap, and stands on the ro
         assert.ok(radius <= s.size + TOL, `${label} t=${t}: radius ${radius} > ${s.size}`);
         assert.ok(top <= s.height + TOL, `${label} t=${t}: height ${top} > ${s.height}`);
         // (A launch hangar's struts and anchors reach down into the rock under its deck.)
-        assert.ok(bottom >= (s.kind === "pad" ? -1.6 : -0.4), `${label}: sinks ${bottom}`);
+        assert.ok(
+          bottom >= (s.kind === "pad" || s.kind === "visitorBay" ? -1.6 : -0.4),
+          `${label}: sinks ${bottom}`,
+        );
         assert.ok(top > 0.04, `${label}: has no height`);
       }
       // The base sits on the rock.
@@ -91,7 +94,7 @@ test("every model fits its spot's footprint and height cap, and stands on the ro
       const { x, z } = placed.position;
       if (s.onSide) {
         // Seating on the flank is checked by its own test (rim against the rock).
-        if (s.kind === "pad") {
+        if (s.kind === "pad" || s.kind === "visitorBay") {
           // A launch hangar picks its own level on the flank (the least ragged stretch).
           assert.ok(
             placed.position.y <= -1.2 && placed.position.y >= -3.1,
@@ -241,7 +244,7 @@ test("side models sit flat on the flank: the footprint rim meets the rock (mean 
     const ground = groundOf(id);
     spotsOf(id).forEach((s, i) => {
       // (Launch hangars are seated level, and tested in launchPads.test.ts.)
-      if (!s.onSide || s.kind === "pad") return;
+      if (!s.onSide || s.kind === "pad" || s.kind === "visitorBay") return;
       const placed = fx.group.children[i]!;
       placed.updateMatrixWorld(true);
       const u = new THREE.Vector3(1, 0, 0).applyQuaternion(placed.quaternion);

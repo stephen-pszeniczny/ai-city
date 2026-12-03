@@ -37,6 +37,8 @@ import {
   padGeometryOf,
   padLocalInto,
   deckWorldInto,
+  featureColumns,
+  worldToGrownInto,
   padInto,
   padNormalInto,
   rockCentreWorld,
@@ -45,7 +47,8 @@ import {
   type Vec3,
 } from "./padPoints.ts";
 
-export type PathKind = "outbound" | "inbound" | "return" | "data";
+/** "visit": an asteroid's own pad to another asteroid's visitor bay; "leave": a bay back to the rocket's own pad. */
+export type PathKind = "outbound" | "inbound" | "return" | "data" | "visit" | "leave";
 
 export type TrafficPath = {
   kind: PathKind;
@@ -61,8 +64,11 @@ export type TrafficPath = {
   t0: number;
   /** The asteroid whose pad this path starts or ends at, if any (its rock is passed near there). */
   home?: AsteroidId;
-  /** Which of the home asteroid's pads (0 is its layout pad; the Post Office has a second). */
+  /** Which of the home asteroid's pads (0 is its layout pad; the Post Office has two hangars, 1 and 2; every other asteroid's visitor bay is 1). */
   homePad: number;
+  /** A visit or homecoming ends at another asteroid's pad or bay: that asteroid and its pad (otherwise the end is at `home`). */
+  dest?: AsteroidId;
+  destPad?: number;
   /** @internal draws the path again for a new start time. */
   redraw: (t0: number) => void;
 };
@@ -339,12 +345,24 @@ export const padCheckSpan = (path: TrafficPath): number =>
 
 /** The rocket a path flies from or to its home pad: its length and its real outline (reach at seven stations, tail to nose). */
 function homeRocket(path: TrafficPath): { length: number; profile: readonly number[] } {
-  const own = path.kind === "return" && path.home;
+  const own = rocketIdOf(path);
   return {
-    length: own ? ROCKET_STYLES[path.home!].length : AMBIENT_LENGTH,
-    profile: P.rocketProfile[own ? path.home! : "ambient"],
+    length: own ? ROCKET_STYLES[own].length : AMBIENT_LENGTH,
+    profile: P.rocketProfile[own ?? "ambient"],
   };
 }
+
+/** The asteroid whose own rocket flies the path (a return, a visit out, or the way home), if any. */
+export function rocketIdOf(path: TrafficPath): AsteroidId | undefined {
+  if (path.kind === "return" || path.kind === "visit") return path.home;
+  if (path.kind === "leave") return path.dest;
+  return undefined;
+}
+/** Where the path ends: its destination asteroid and pad, or the home pad it started from. */
+export const endPadOf = (path: TrafficPath): { id: AsteroidId; pad: number } => ({
+  id: (path.dest ?? path.home)!,
+  pad: path.dest ? (path.destPad ?? 0) : path.homePad,
+});
 
 /**
  * The pose of the rocket on its home path `elapsed` seconds in, exactly as it is drawn
@@ -352,12 +370,17 @@ function homeRocket(path: TrafficPath): { length: number; profile: readonly numb
  * Traffic.tsx does), for the checks that look at the take-off and landing.
  */
 export function homePoseRunner(path: TrafficPath, ctx: PathContext, length: number) {
-  const id = path.home!;
-  const g = ctx.growthOf(id);
   const { start: hasStart, end: hasEnd } = padEnds(path.kind);
+  const stop = endPadOf(path);
   const env: PoseEnv = {
-    padLive: (_end, t, out) => padInto(id, path.homePad, t, ctx.speed, g, out),
-    padUp: (_end, t, out) => padNormalInto(id, path.homePad, t, out),
+    padLive: (e, t, out) =>
+      e === "start"
+        ? padInto(path.home!, path.homePad, t, ctx.speed, ctx.growthOf(path.home!), out)
+        : padInto(stop.id, stop.pad, t, ctx.speed, ctx.growthOf(stop.id), out),
+    padUp: (e, t, out) =>
+      e === "start"
+        ? padNormalInto(path.home!, path.homePad, t, out)
+        : padNormalInto(stop.id, stop.pad, t, out),
   };
   const st: PoseState = { flipSet: false, flipAxis: new THREE.Vector3() };
   const tmp = poseTmp();
@@ -393,35 +416,38 @@ export function padHits(
   profile: readonly number[] = homeRocket(path).profile,
   length = homeRocket(path).length,
 ): number {
-  const id = path.home;
-  if (!id) return 0;
-  const geom = padGeometryOf(id, path.homePad);
-  const g = ctx.growthOf(id);
+  if (!path.home) return 0;
   const { start: hasStart, end: hasEnd } = padEnds(path.kind);
   const pose = homePoseRunner(path, ctx, length);
-  // Local lengths are in deck units (growth taken out); so is the reach.
-  const scaled = profile.map((r) => r / g);
   const q = new THREE.Vector3();
   const axis: Vec3[] = Array.from({ length: 7 }, () => new THREE.Vector3());
   const local = new THREE.Vector3();
   const along = new THREE.Vector3();
-  let hits = 0;
-  const times: number[] = [];
   const span = padCheckSpan(path);
-  for (let e = 0; e <= span; e += PAD_CHECK.step) {
-    if (hasStart) times.push(e);
-    if (hasEnd) times.push(path.seconds - e);
-  }
-  for (const elapsed of times) {
-    const o = pose(elapsed);
-    const t = path.t0 + elapsed;
-    // The rocket's axis, tail to nose, in the pad's own frame.
-    for (let k = 0; k < axis.length; k++) {
-      along.copy(o.h).multiplyScalar((k / (axis.length - 1) - 0.5) * length);
-      q.copy(o.p).add(along);
-      axis[k]!.copy(padLocalInto(id, path.homePad, q, t, ctx.speed, g, local));
+  const stop = endPadOf(path);
+  // Each end with a pad is checked against that pad's own geometry (a visit lands on another asteroid's bay).
+  const sides = [
+    ...(hasStart ? [{ id: path.home, pad: path.homePad, end: false }] : []),
+    ...(hasEnd ? [{ id: stop.id, pad: stop.pad, end: true }] : []),
+  ];
+  let hits = 0;
+  for (const side of sides) {
+    const geom = padGeometryOf(side.id, side.pad);
+    const g = ctx.growthOf(side.id);
+    // Local lengths are in deck units (growth taken out); so is the reach.
+    const scaled = profile.map((r) => r / g);
+    for (let e = 0; e <= span; e += PAD_CHECK.step) {
+      const elapsed = side.end ? path.seconds - e : e;
+      const o = pose(elapsed);
+      const t = path.t0 + elapsed;
+      // The rocket's axis, tail to nose, in the pad's own frame.
+      for (let k = 0; k < axis.length; k++) {
+        along.copy(o.h).multiplyScalar((k / (axis.length - 1) - 0.5) * length);
+        q.copy(o.p).add(along);
+        axis[k]!.copy(padLocalInto(side.id, side.pad, q, t, ctx.speed, g, local));
+      }
+      if (rocketHitsPad(geom, axis, scaled) !== null) hits++;
     }
-    if (rocketHitsPad(geom, axis, scaled) !== null) hits++;
   }
   return hits;
 }
@@ -430,14 +456,20 @@ export function padHits(
  * How many samples of the whole flight have the rocket (as drawn, along its length) standing
  * between the home desk camera and the robot, the desk or the screen.
  */
-function hidesCount(path: TrafficPath, ctx: PathContext, n: number): number {
-  const id = path.home!;
+function hidesCount(
+  path: TrafficPath,
+  ctx: PathContext,
+  n: number,
+  id: AsteroidId = path.home!,
+  from = 0,
+  to = n,
+): number {
   const { length, profile } = homeRocket(path);
   const pose = homePoseRunner(path, ctx, length);
   const view = new THREE.Vector3();
   const q = new THREE.Vector3();
   let hides = 0;
-  for (let i = 0; i <= n; i++) {
+  for (let i = from; i <= to; i++) {
     const elapsed = (i / n) * path.seconds;
     const t = path.t0 + elapsed;
     const o = pose(elapsed);
@@ -480,9 +512,18 @@ export function measure(path: TrafficPath, ctx: PathContext): Measure {
   };
   let intruded = 0;
   let homeShort = 0;
-  const reachOf =
-    path.kind === "return" && path.home ? P.rocketRadius[path.home] : P.rocketRadius.ambient;
+  const rocketId = rocketIdOf(path);
+  const reachOf = rocketId ? P.rocketRadius[rocketId] : P.rocketRadius.ambient;
+  // A visit or homecoming has a home rock at each end: each is exempt (sphere test, post, own camera) near its own end only.
+  const stop = endPadOf(path);
+  const twoEnds = path.dest !== undefined;
+  const homeEnd = (id: string, u: number, w: number): boolean =>
+    twoEnds
+      ? (id === path.home && u < w) || (id === stop.id && u > 1 - w)
+      : id === path.home && (u < w || u > 1 - w);
   let stationShort = 0;
+  let featureShort = 0;
+  const grown = new THREE.Vector3();
   let surfaceShort = 0;
   const foot = new THREE.Vector3();
   const axis = new THREE.Vector3();
@@ -498,6 +539,20 @@ export function measure(path: TrafficPath, ctx: PathContext): Measure {
     }
     h0.copy(h);
     const ends = u < ENDS || u > 1 - ENDS;
+    // Near a visitor bay (behind the robot, among the surface features) the rocket keeps clear of them.
+    if (twoEnds && (u < 4 * ENDS || u > 1 - 4 * ENDS)) {
+      const e = u < 0.5 ? { id: path.home!, pad: path.homePad } : stop;
+      if (e.pad >= 1 && e.id !== "mail") {
+        const g = ctx.growthOf(e.id);
+        worldToGrownInto(e.id, p, t, ctx.speed, g, grown);
+        const reach = reachOf / g;
+        for (const f of featureColumns(e.id)) {
+          if (grown.y < f.y0 - reach || grown.y > f.y1 + reach) continue;
+          const room = Math.hypot(grown.x - f.x, grown.z - f.z) - f.r - reach - 0.1;
+          featureShort = Math.max(featureShort, -room * g);
+        }
+      }
+    }
     const gap = stationGap(p);
     m.station = Math.min(m.station, gap);
     stationShort = Math.max(stationShort, BODY_HALF - (ends ? HOME_SLACK : 0) - gap);
@@ -520,10 +575,10 @@ export function measure(path: TrafficPath, ctx: PathContext): Measure {
         p.y - THREE.MathUtils.clamp(p.y, foot.y, foot.y + P.standingHeight),
       );
       // (Beside its own pad the rocket is within a deck's width of its post, as the pad is.)
-      if (id !== path.home || (u >= STANDING_WINDOW * ENDS && u <= 1 - STANDING_WINDOW * ENDS)) {
+      if (!homeEnd(id, u, STANDING_WINDOW * ENDS)) {
         m.standing = Math.min(m.standing, post - P.standingRadius);
       }
-      if (id === path.home) {
+      if (id === path.home || id === path.dest) {
         m.reach = Math.max(m.reach, out);
         // The home rock is not a sphere, so its own surface model decides, not the bounding
         // sphere. Off and on, the rocket's centre line stays outside the surface by the
@@ -544,9 +599,9 @@ export function measure(path: TrafficPath, ctx: PathContext): Measure {
     }
     const cams = trafficCameras(t, ctx.speed, ctx.growthOf);
     for (let k = 0; k < cams.length; k++) {
-      const owner = k < 2 * ASTEROIDS.length ? ASTEROIDS[k >> 1]!.id : null;
+      const owner = k < 2 * ASTEROIDS.length ? (ASTEROIDS[k >> 1]!.id as AsteroidId) : null;
       const d = p.distanceTo(cams[k]!);
-      if (owner === path.home && (u < 2 * ENDS || u > 1 - 2 * ENDS)) {
+      if (owner && homeEnd(owner, u, 2 * ENDS)) {
         // Beside its own pad the rocket may be nearer the desk camera than cameraGap, but only
         // behind or beside the camera: more than viewHalfAngle off its view axis.
         deskAxisInto(owner, k & 1, t, ctx.speed, axis);
@@ -569,13 +624,18 @@ export function measure(path: TrafficPath, ctx: PathContext): Measure {
   if (path.home) {
     m.padHits = padHits(path, ctx);
     // The rocket is never between the home desk's camera and the robot, desk or screen.
-    m.hides = hidesCount(path, ctx, n);
+    if (twoEnds) {
+      m.hides =
+        hidesCount(path, ctx, n, path.home, 0, n >> 1) +
+        hidesCount(path, ctx, n, stop.id, (n >> 1) + 1, n);
+    } else m.hides = hidesCount(path, ctx, n);
   }
   m.violation =
     intruded * 2 +
     Math.max(0, LOOK.traffic.rockClear + MARGIN - m.rock) * 4 +
     Math.max(0, LOOK.traffic.cameraGap + MARGIN - m.camera) * 4 +
     Math.max(0, m.heading - (path.kind === "return" ? P.returnHeadingLimit : P.headingLimit)) * 2 +
+    featureShort * 4 +
     Math.max(0, surfaceShort) * 6 +
     Math.max(0, LOOK.traffic.rockClear + MARGIN - m.standing) * 4 +
     Math.max(0, stationShort) * 4 +
@@ -916,6 +976,153 @@ function returnVia(id: AsteroidId, pad: number, seed: number, t0: number, ctx: P
       const m = measure(path, ctx);
       const reachMiss = Math.max(0, P.returnReach[0] - 1 - m.reach, m.reach - P.returnReach[1] - 1);
       const v = m.violation + reachMiss * 2;
+      if (!best || v < best.v) best = save(path, v);
+      if (v === 0) break;
+      yield;
+    }
+    restore(path, best!);
+    return best!.v;
+  };
+  path.redraw = (t) => finish(draw(t));
+  return { path, steps: draw(t0) };
+}
+
+// ---------------------------------------------------------------- visits
+
+/**
+ * A visit: the asteroid's own rocket from its pad to another asteroid's visitor bay (pad 1), leaving and
+ * landing within LOOK's coneDeg of straight out of the pad and bay. Same poses, hold and eased climb as a
+ * return flight; its length is the arc at cruise speed (plus the slow start's lag).
+ */
+export function visitPath(
+  from: AsteroidId,
+  to: AsteroidId,
+  seed: number,
+  t0: number,
+  ctx: PathContext,
+): TrafficPath {
+  return finishDrawing(visitDrawing(from, to, seed, t0, ctx));
+}
+/** `visitPath`, one try per `step()`. */
+export function visitDrawing(
+  from: AsteroidId,
+  to: AsteroidId,
+  seed: number,
+  t0: number,
+  ctx: PathContext,
+): Drawing {
+  return tripDrawing("visit", { id: from, pad: 0 }, { id: to, pad: 1 }, seed, t0, ctx);
+}
+/** The way home: a rocket parked in `host`'s bay flies to its own pad at `own`. The take-off is at the usual pace. */
+export function leavePath(
+  host: AsteroidId,
+  own: AsteroidId,
+  seed: number,
+  t0: number,
+  ctx: PathContext,
+): TrafficPath {
+  return finishDrawing(leaveDrawing(host, own, seed, t0, ctx));
+}
+export function leaveDrawing(
+  host: AsteroidId,
+  own: AsteroidId,
+  seed: number,
+  t0: number,
+  ctx: PathContext,
+): Drawing {
+  return tripDrawing("leave", { id: host, pad: 1 }, { id: own, pad: 0 }, seed, t0, ctx);
+}
+
+type Stop = { id: AsteroidId; pad: number };
+function tripDrawing(
+  kind: "visit" | "leave",
+  a: Stop,
+  b: Stop,
+  seed: number,
+  t0: number,
+  ctx: PathContext,
+): Drawing {
+  let cur: Steps | null = null;
+  return {
+    step() {
+      cur ??= tripVia(kind, a, b, seed, t0, ctx);
+      const r = cur.steps.next();
+      if (!r.done) return null;
+      return cur.path;
+    },
+  };
+}
+
+function tripVia(
+  kind: "visit" | "leave",
+  a: Stop,
+  b: Stop,
+  seed: number,
+  t0: number,
+  ctx: PathContext,
+): Steps {
+  const path = newPath(kind, a, b, ctx, a.id, a.pad);
+  path.dest = b.id;
+  path.destPad = b.pad;
+  const lag = kind === "visit" ? startLagSec : 0;
+  const [c1, c2, from, to, nA, nB, upA, upB, tmp, tmp2, side, chord] = vectors(12);
+  const draw = function* (start: number): Generator<void, number, void> {
+    const r = mulberry32(seed * 49979687 + 17);
+    let best: Saved | null = null;
+    for (let k = 0; k < P.visitTries; k++) {
+      drawStats.tries++;
+      const armA = P.visitArm[0] + r() * P.visitArm[1];
+      const armB = P.visitArm[0] + r() * P.visitArm[1];
+      const lead = P.leadBase + r() * P.leadRange;
+      // Later tries lift the middle up or down and bow it sideways, away from whatever the first ones met.
+      const lift =
+        (k % 2 ? -1 : 1) * (k === 0 ? 0 : P.visitLift[0] + k * P.visitLift[1] * 0.5 + r() * 2);
+      const bow = (r() - 0.5) * 2 * P.visitBow * Math.min(1, k / 6);
+      let seconds = 15;
+      for (let it = 0; it < 3; it++) {
+        endPoint(a, start, ctx, from);
+        endPoint(b, start + seconds + lag, ctx, to);
+        endNormal(a, start, upA);
+        endNormal(b, start + seconds + lag, upB);
+        chord.copy(to).sub(from);
+        const len = chord.length();
+        chord.divideScalar(len || 1);
+        side.set(-chord.z, 0, chord.x).normalize();
+        nA.copy(upA);
+        nB.copy(upB);
+        leanToward(
+          nA,
+          awayFromDesk(a.id, a.pad, start, ctx, tmp),
+          (k % 2) * k * P.awayPerTry * 0.3,
+        );
+        leanToward(nA, tmp.copy(chord), lead);
+        leanToward(
+          nB,
+          awayFromDesk(b.id, b.pad, start + seconds + lag, ctx, tmp),
+          (k % 2) * k * P.awayPerTry * 0.3,
+        );
+        leanToward(nB, tmp.copy(chord).negate(), lead);
+        // The lift and the sideways bow bend the arms; the cone is applied last, so both ends still leave within it.
+        for (const [arm, n, up, c, e] of [
+          [armA, nA, upA, c1, from],
+          [armB, nB, upB, c2, to],
+        ] as const) {
+          n.multiplyScalar(arm * len);
+          n.y += lift;
+          n.addScaledVector(side, bow);
+          const mag = n.length();
+          coneLimit(n.divideScalar(mag || 1), up, P.coneDeg - 3, tmp2);
+          c.copy(e).addScaledVector(n, mag);
+        }
+        fill(path, start, seconds + lag, c1, c2);
+        seconds = THREE.MathUtils.clamp(
+          arcLength(path) / SPEED_OF(),
+          P.visitSeconds[0],
+          P.visitSeconds[1],
+        );
+      }
+      fill(path, start, seconds + lag, c1, c2);
+      const v = measure(path, ctx).violation;
       if (!best || v < best.v) best = save(path, v);
       if (v === 0) break;
       yield;

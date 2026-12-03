@@ -14,8 +14,15 @@ import { LOOK } from "./look.ts";
 import type { Kit } from "./materials.ts";
 import { qualityPreset } from "./quality.ts";
 import { ASTEROIDS } from "./space/orbit.ts";
-import { featureLayout, SIDE_Y, type FeatureSpot } from "./surfaceLayout.ts";
-import { buildLaunchPad, hangarSeat, isPadKind, type HangarSeat } from "./traffic/launchPads.ts";
+import { type AsteroidId, featureLayout, SIDE_Y, type FeatureSpot } from "./surfaceLayout.ts";
+import {
+  buildLaunchPad,
+  hangarSeat,
+  hangarSizeOf,
+  isHangarKind,
+  isPadKind,
+  type HangarSeat,
+} from "./traffic/launchPads.ts";
 
 type At = [number, number, number];
 type Anim = (t: number) => void;
@@ -688,9 +695,9 @@ export function placeSpot(
   quat: THREE.Quaternion,
 ): void {
   const az = rad(spot.angleDeg);
-  if (spot.onSide && spot.kind === "pad") {
-    // A launch hangar: its deck is level, whatever the flank's slope.
-    hangarSeat(ground, az, pos, quat);
+  if (spot.onSide && isHangarKind(spot.kind)) {
+    // A launch hangar or visitor bay: its deck is level, whatever the flank's slope.
+    hangarSeat(ground, az, pos, quat, hangarSizeOf(spot.kind));
   } else if (spot.onSide) {
     seatOnFlank(ground, az, spot.size, pos, quat);
   } else {
@@ -760,17 +767,23 @@ export function createSurfaceFeatures(id: BuildingId, kit: Kit, ground: Ground):
   const anims: Anim[] = [];
   const seen = new Map<string, number>();
 
-  for (const spot of [...layout.features, layout.pad]) {
+  for (const spot of [...layout.features, layout.pad, ...(layout.bay ? [layout.bay] : [])]) {
     if (isPadKind(spot.kind)) {
       // A launch pad is drawn to its own exact geometry (padGeometry), so it is not fitted.
       const placed = new THREE.Group();
       placed.name = spot.kind;
       const anim: Anim[] = [];
       const seat: HangarSeat | undefined =
-        spot.onSide && spot.kind === "pad"
-          ? hangarSeat(ground, rad(spot.angleDeg), placed.position, placed.quaternion)
+        spot.onSide && isHangarKind(spot.kind)
+          ? hangarSeat(
+              ground,
+              rad(spot.angleDeg),
+              placed.position,
+              placed.quaternion,
+              hangarSizeOf(spot.kind),
+            )
           : undefined;
-      placed.add(buildLaunchPad(spot, kit, { tint, anim, lite, seat }));
+      placed.add(buildLaunchPad(spot, kit, { tint, anim, lite, seat, style: id as AsteroidId }));
       if (!seat) placeSpot(ground, spot, placed.position, placed.quaternion);
       group.add(placed);
       anims.push(...anim);

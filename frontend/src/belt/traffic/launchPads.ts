@@ -16,7 +16,7 @@ import { builder, palette, type Builder, type Palette } from "../growth/parts.ts
 import type { Ground } from "../growth/ground.ts";
 import { LOOK } from "../look.ts";
 import type { Kit } from "../materials.ts";
-import type { FeatureSpot } from "../surfaceLayout.ts";
+import type { AsteroidId, FeatureSpot } from "../surfaceLayout.ts";
 
 type Anim = (t: number) => void;
 type At = [number, number, number];
@@ -67,29 +67,56 @@ const PLATFORMS: Record<string, Style> = {
   mailPad: { deck: 0.88, top: 0.4, rocket: "mail", tower: 1.7 },
 };
 const H = LOOK.traffic.hangar;
+/** A hangar's solid dimensions (deck units): the Post Office's own, or the smaller visitor bay's. */
+export type HangarSize = {
+  deckR: number;
+  deckThick: number;
+  depth: number;
+  mouthH: number;
+  frame: number;
+  cradleZ: number;
+  cradleH: number;
+  cradleR: number;
+  lean: number;
+  anchorSink: number;
+  strutDrop: number;
+  chainRise: number;
+  chainOut: number;
+  roomMin: number;
+  /** The second strut under each side of the deck: how far back along it stands and how far in from the rim (default 0.55 each). */
+  strutZ2?: number;
+  strutIn2?: number;
+};
+export const BAY_SIZE: HangarSize = LOOK.traffic.visitorBay.size;
 const BAY_KIND = "pad";
+/** The layout's kind for a visitor bay (an asteroid's own, on its flank, empty until a visitor lands). */
+const BAY_SPOT = "visitorBay";
+/** The size a hangar spot is built to. */
+export const hangarSizeOf = (kind: string): HangarSize => (kind === BAY_SPOT ? BAY_SIZE : H);
+/** Is this spot's kind a hangar built into the flank (the Post Office's, or a visitor bay)? */
+export const isHangarKind = (kind: string): boolean => kind === BAY_KIND || kind === BAY_SPOT;
 /** The hangar's gantry tower: beside the deck's rim, clear of the rocket and the chains. */
 const HANGAR_TOWER: Tower = { x: -(H.deckR - 0.22), z: 0.7, r: TOWER_R, h: 1.6 };
-/** Half the opening's width (inside the portal frame). */
-const MOUTH_HALF = H.deckR - H.frame;
 
-export const isPadKind = (kind: string): boolean => kind === BAY_KIND || kind in PLATFORMS;
+export const isPadKind = (kind: string): boolean => isHangarKind(kind) || kind in PLATFORMS;
 
-const lean = (): At => [0, Math.cos(H.lean), Math.sin(H.lean)];
+const lean = (S: HangarSize): At => [0, Math.cos(S.lean), Math.sin(S.lean)];
 
 /** The pad's solid shape in the spot's frame. A hangar's supports are added by `withSupports`. */
 export function padGeometry(spot: FeatureSpot): PadGeometry {
-  if (spot.onSide || spot.kind === BAY_KIND) {
-    const axis = lean();
+  if (spot.onSide || isHangarKind(spot.kind)) {
+    const S = hangarSizeOf(spot.kind);
+    const axis = lean(S);
     return {
       kind: "hangar",
-      rest: [0, H.cradleH + 0.03 * axis[1], H.cradleZ + 0.03 * axis[2]],
+      rest: [0, S.cradleH + 0.03 * axis[1], S.cradleZ + 0.03 * axis[2]],
       axis,
-      top: H.cradleH,
-      radius: H.cradleR,
-      towers: [HANGAR_TOWER],
+      top: S.cradleH,
+      radius: S.cradleR,
+      // A visitor bay has no tower: its parts stay clear of the rocket's corridor.
+      towers: spot.kind === BAY_SPOT ? [] : [HANGAR_TOWER],
       supports: [],
-      hangar: { deckR: H.deckR, depth: H.depth, mouthH: H.mouthH },
+      hangar: { deckR: S.deckR, depth: S.depth, mouthH: S.mouthH },
     };
   }
   const s = PLATFORMS[spot.kind];
@@ -114,6 +141,7 @@ export function withSupports(g: PadGeometry, supports: Support[]): PadGeometry {
 
 /** Footprint radius a pad needs (deck or hangar, and its tower), for the layout's `size`. */
 export function padFootprint(kind: string, onSide = false): number {
+  if (kind === BAY_SPOT) return 2.3;
   if (onSide || kind === BAY_KIND) return 2.6;
   const s = PLATFORMS[kind]!;
   const d = LOOK.traffic.paths.rocketRadius[s.rocket] + TOWER_GAP;
@@ -161,13 +189,14 @@ export function hangarSeat(
   az: number,
   pos: THREE.Vector3,
   quat: THREE.Quaternion,
+  S: HangarSize = H,
 ): HangarSeat {
   const [c, s] = [Math.cos(az), Math.sin(az)];
-  const xs = [-1, -0.5, 0, 0.5, 1].map((k) => k * H.deckR);
+  const xs = [-1, -0.5, 0, 0.5, 1].map((k) => k * S.deckR);
   const reachSpread = (y0: number) => {
     let [lo, hi] = [Infinity, -Infinity];
     for (const x of xs)
-      for (const dy of [0, H.mouthH / 2, H.mouthH]) {
+      for (const dy of [0, S.mouthH / 2, S.mouthH]) {
         const z = reachAlong(ground, az, x, y0 + dy);
         lo = Math.min(lo, z);
         hi = Math.max(hi, z);
@@ -189,28 +218,28 @@ export function hangarSeat(
   for (const sx of [-1, 1]) {
     // Two struts under each side of the deck, slanting back and down into the rock.
     for (const [z, x, drop] of [
-      [0.15, H.deckR - 0.2, H.strutDrop],
-      [0.55, H.deckR - 0.55, H.strutDrop + 0.3],
+      [0.15, S.deckR - 0.2, S.strutDrop],
+      [S.strutZ2 ?? 0.55, S.deckR - (S.strutIn2 ?? 0.55), S.strutDrop + 0.3],
     ] as const) {
       const bx = sx * (x - 0.1);
       supports.push({
         kind: "strut",
         a: [sx * x, -0.05, z],
-        b: [bx, -drop, edge(bx, -drop) - H.anchorSink],
+        b: [bx, -drop, edge(bx, -drop) - S.anchorSink],
         r: 0.05,
       });
     }
     // A chain from the deck's side edge, up and out to the rock beside the opening.
-    const ax = sx * (H.deckR - 0.1);
-    const bx = sx * (H.deckR + H.chainOut);
+    const ax = sx * (S.deckR - 0.1);
+    const bx = sx * (S.deckR + S.chainOut);
     supports.push({
       kind: "chain",
       a: [ax, 0.04, 0.3],
-      b: [bx, H.chainRise, edge(bx, H.chainRise) - H.anchorSink],
+      b: [bx, S.chainRise, edge(bx, S.chainRise) - S.anchorSink],
       r: 0.04,
     });
   }
-  return { back, depth: Math.max(H.depth, back + H.roomMin), supports };
+  return { back, depth: Math.max(S.depth, back + S.roomMin), supports };
 }
 
 // ---------------------------------------------------------------- the rocket against the pad
@@ -315,6 +344,8 @@ type Ctx = {
   lite: boolean;
   parts: string[];
   tint: string;
+  /** A visitor bay is styled after this asteroid. */
+  style?: AsteroidId;
 };
 const part = (c: Ctx, name: string) => void c.parts.push(name);
 const ring = (
@@ -581,7 +612,9 @@ const INSIDE_ORDER = -3;
 function hangar(c: Ctx, kit: Kit, spot: FeatureSpot, seat: HangarSeat) {
   const { b, P, root } = c;
   const g = padGeometry(spot);
-  const wi = MOUTH_HALF;
+  const bay = spot.kind === BAY_SPOT;
+  const h = bay ? BAY_SIZE : H;
+  const wi = h.deckR - h.frame;
   const inner = new THREE.Group();
   inner.name = "hangar-inside";
   root.add(inner);
@@ -592,12 +625,12 @@ function hangar(c: Ctx, kit: Kit, spot: FeatureSpot, seat: HangarSeat) {
   const front = seat.back;
   // Deck: a half circle and a rectangle, level, its top at y = 0.
   const outline = new THREE.Shape();
-  outline.moveTo(H.deckR, -D);
-  outline.lineTo(H.deckR, 0);
-  outline.absarc(0, 0, H.deckR, 0, Math.PI, false);
-  outline.lineTo(-H.deckR, -D);
-  outline.lineTo(H.deckR, -D);
-  const slab = new THREE.ExtrudeGeometry(outline, { depth: H.deckThick, bevelEnabled: false });
+  outline.moveTo(h.deckR, -D);
+  outline.lineTo(h.deckR, 0);
+  outline.absarc(0, 0, h.deckR, 0, Math.PI, false);
+  outline.lineTo(-h.deckR, -D);
+  outline.lineTo(h.deckR, -D);
+  const slab = new THREE.ExtrudeGeometry(outline, { depth: h.deckThick, bevelEnabled: false });
   slab.rotateX(Math.PI / 2);
   const deck = new THREE.Mesh(kit.keep(slab), P.steel);
   deck.name = "deck";
@@ -605,15 +638,15 @@ function hangar(c: Ctx, kit: Kit, spot: FeatureSpot, seat: HangarSeat) {
   root.add(deck);
   part(c, "deck");
   // A lit edge round the half circle, and guide lines on the deck.
-  b.add(new THREE.TorusGeometry(H.deckR, 0.03, 4, 36, Math.PI), P.lit, [0, -0.01, 0], {
+  b.add(new THREE.TorusGeometry(h.deckR, 0.03, 4, 36, Math.PI), P.lit, [0, -0.01, 0], {
     turn: [Math.PI / 2, 0, 0],
   });
-  b.add(new THREE.TorusGeometry(H.cradleR + 0.22, 0.016, 4, 28), P.lit, [0, 0.02, H.cradleZ], {
+  b.add(new THREE.TorusGeometry(h.cradleR + 0.22, 0.016, 4, 28), P.lit, [0, 0.02, h.cradleZ], {
     turn: [Math.PI / 2, 0, 0],
   });
   for (const x of [-0.3, 0.3])
-    b.box(0.03, 0.012, H.deckR - 0.15, P.lit, [x, 0.015, (H.deckR - 0.15) / 2 - 0.1]);
-  ring(c.lite ? 6 : 10, H.deckR - 0.06, 0.03, (x, y, z, a) => {
+    b.box(0.03, 0.012, h.deckR - 0.15, P.lit, [x, 0.015, (h.deckR - 0.15) / 2 - 0.1]);
+  ring(c.lite ? 6 : 10, h.deckR - 0.06, 0.03, (x, y, z, a) => {
     if (a < Math.PI + 0.001 && z >= 0) b.ball(0.035, P.lamp, [x, y, z]);
   });
   part(c, "lights");
@@ -622,122 +655,132 @@ function hangar(c: Ctx, kit: Kit, spot: FeatureSpot, seat: HangarSeat) {
   const run = seat.back + 0.15;
   const zMid = (0.15 - seat.back) / 2;
   for (const sx of [-1, 1])
-    b.box(H.frame, H.mouthH + H.frame, run, P.dark, [
-      sx * (wi + H.frame / 2),
-      (H.mouthH + H.frame) / 2,
+    b.box(h.frame, h.mouthH + h.frame, run, P.dark, [
+      sx * (wi + h.frame / 2),
+      (h.mouthH + h.frame) / 2,
       zMid,
     ]);
-  b.box(2 * (wi + H.frame), H.frame, run, P.dark, [0, H.mouthH + H.frame / 2, zMid]);
+  b.box(2 * (wi + h.frame), h.frame, run, P.dark, [0, h.mouthH + h.frame / 2, zMid]);
   for (const sx of [-1, 1])
-    b.box(0.03, H.mouthH, 0.03, P.lit, [sx * (wi - 0.02), H.mouthH / 2, 0.14]);
-  b.box(2 * wi, 0.03, 0.03, P.lit, [0, H.mouthH - 0.02, 0.14]);
+    b.box(0.03, h.mouthH, 0.03, P.lit, [sx * (wi - 0.02), h.mouthH / 2, 0.14]);
+  b.box(2 * wi, 0.03, 0.03, P.lit, [0, h.mouthH - 0.02, 0.14]);
   part(c, "portal");
 
   // Inside: dark walls (the box turned inside out, open at the mouth), lit panels, back wall.
   const roomZ = (0.05 - front - D) / 2;
-  bi.add(inside(new THREE.BoxGeometry(2 * wi, H.mouthH, D - front + 0.05)), P.deep, [
+  bi.add(inside(new THREE.BoxGeometry(2 * wi, h.mouthH, D - front + 0.05)), P.deep, [
     0,
-    H.mouthH / 2 - 0.01,
+    h.mouthH / 2 - 0.01,
     roomZ,
   ]);
   const strips = c.lite ? 3 : 5;
   for (let i = 0; i < strips; i++) {
     const z = -front - ((i + 0.5) / strips) * (D - front - 0.1);
     for (const sx of [-1, 1])
-      bi.box(0.03, H.mouthH * 0.7, 0.07, P.lit, [sx * (wi - 0.02), H.mouthH * 0.5, z]);
-    bi.box(0.5, 0.025, 0.07, P.lit, [0, H.mouthH - 0.03, z]);
+      bi.box(0.03, h.mouthH * 0.7, 0.07, P.lit, [sx * (wi - 0.02), h.mouthH * 0.5, z]);
+    bi.box(0.5, 0.025, 0.07, P.lit, [0, h.mouthH - 0.03, z]);
   }
   // The back wall: a big lit door outline and a row of status lights.
-  bi.box(1.4, 0.04, 0.03, P.lit, [0, H.mouthH * 0.82, -D + 0.04]);
-  bi.box(0.04, H.mouthH * 0.7, 0.03, P.lit, [-0.7, H.mouthH * 0.45, -D + 0.04]);
-  bi.box(0.04, H.mouthH * 0.7, 0.03, P.lit, [0.7, H.mouthH * 0.45, -D + 0.04]);
+  bi.box(1.4, 0.04, 0.03, P.lit, [0, h.mouthH * 0.82, -D + 0.04]);
+  bi.box(0.04, h.mouthH * 0.7, 0.03, P.lit, [-0.7, h.mouthH * 0.45, -D + 0.04]);
+  bi.box(0.04, h.mouthH * 0.7, 0.03, P.lit, [0.7, h.mouthH * 0.45, -D + 0.04]);
   for (let i = 0; i < 5; i++)
-    bi.ball(0.025, P.white_lamp, [-0.4 + i * 0.2, H.mouthH * 0.3, -D + 0.06]);
-  // Floor rails for the cart, ceiling rails for the crane.
-  for (const x of [-0.62, -0.38]) bi.box(0.025, 0.012, D - front - 0.2, P.lit, [x, 0.015, roomZ]);
-  for (const sx of [-1, 1])
-    bi.box(0.07, 0.07, D - front - 0.1, P.steel, [sx * (wi - 0.05), H.mouthH - 0.12, roomZ]);
+    bi.ball(0.025, P.white_lamp, [-0.4 + i * 0.2, h.mouthH * 0.3, -D + 0.06]);
+  // Floor rails for the cart, ceiling rails for the crane (the Post Office's only: a bay is quiet).
+  if (!bay) {
+    for (const x of [-0.62, -0.38]) bi.box(0.025, 0.012, D - front - 0.2, P.lit, [x, 0.015, roomZ]);
+    for (const sx of [-1, 1])
+      bi.box(0.07, 0.07, D - front - 0.1, P.steel, [sx * (wi - 0.05), h.mouthH - 0.12, roomZ]);
+  }
   // Crates and drums in the far corners.
-  for (const [x, z, s, y] of [
-    [0.95, 0.3, 0.34, 0],
-    [0.95, 0.3, 0.26, 0.34],
-    [0.62, 0.22, 0.28, 0],
-    [-1.0, 0.25, 0.32, 0],
-  ] as const) {
+  for (const [x, z, s, y] of bay
+    ? ([] as const)
+    : ([
+        [0.95, 0.3, 0.34, 0],
+        [0.95, 0.3, 0.26, 0.34],
+        [0.62, 0.22, 0.28, 0],
+        [-1.0, 0.25, 0.32, 0],
+      ] as const)) {
     bi.box(s, s, s, P.paint, [x, y + s / 2, z - D]);
     bi.box(s + 0.01, 0.03, s + 0.01, P.dark, [x, y + s * 0.5, z]);
   }
-  for (const [x, z] of [
-    [-0.72, 0.2],
-    [-0.52, 0.18],
-  ] as const)
+  for (const [x, z] of bay
+    ? ([] as const)
+    : ([
+        [-0.72, 0.2],
+        [-0.52, 0.18],
+      ] as const))
     bi.cylinder(0.09, 0.09, 0.26, P.white, [x, 0.13, z - D], { sides: 10 });
-  part(c, "crates");
+  if (!bay) part(c, "crates");
   bi.into(inner);
   part(c, "hangar");
   part(c, "lit-walls");
   inner.children.forEach((m) => (m.renderOrder = INSIDE_ORDER));
 
-  // The overhead crane: a bridge that runs along the rails, a trolley across it, a crate on a line.
-  const crane = new THREE.Group();
-  crane.name = "crane";
-  const bridge = box(kit, crane, 2 * wi - 0.1, 0.08, 0.12, P.paint, [0, H.mouthH - 0.2, 0]);
-  const trolley = box(kit, bridge, 0.26, 0.1, 0.24, P.steel, [0, -0.08, 0]);
-  const line = box(kit, trolley, 0.015, 0.4, 0.015, P.steel, [0, -0.25, 0]);
-  const load = box(kit, trolley, 0.2, 0.2, 0.2, P.paint, [0, -0.55, 0]);
-  void line;
-  inner.add(crane);
-  const [bridgeLo, bridgeHi] = [-D + 0.35, -front - 0.3];
-  c.anim.push((t) => {
-    const u = (t % H.craneSec) / H.craneSec;
-    bridge.position.z = (bridgeLo + bridgeHi) / 2 + Math.sin(u * TAU) * (bridgeHi - bridgeLo) * 0.5;
-    trolley.position.x = Math.sin(u * TAU * 2 + 1) * (wi - 0.4);
-    load.position.y = -0.5 - (Math.sin(u * TAU * 3) * 0.5 + 0.5) * 0.12;
-  });
-  part(c, "crane");
+  if (!bay) {
+    // The overhead crane: a bridge that runs along the rails, a trolley across it, a crate on a line.
+    const crane = new THREE.Group();
+    crane.name = "crane";
+    const bridge = box(kit, crane, 2 * wi - 0.1, 0.08, 0.12, P.paint, [0, h.mouthH - 0.2, 0]);
+    const trolley = box(kit, bridge, 0.26, 0.1, 0.24, P.steel, [0, -0.08, 0]);
+    const line = box(kit, trolley, 0.015, 0.4, 0.015, P.steel, [0, -0.25, 0]);
+    const load = box(kit, trolley, 0.2, 0.2, 0.2, P.paint, [0, -0.55, 0]);
+    void line;
+    inner.add(crane);
+    const [bridgeLo, bridgeHi] = [-D + 0.35, -front - 0.3];
+    c.anim.push((t) => {
+      const u = (t % H.craneSec) / H.craneSec;
+      bridge.position.z =
+        (bridgeLo + bridgeHi) / 2 + Math.sin(u * TAU) * (bridgeHi - bridgeLo) * 0.5;
+      trolley.position.x = Math.sin(u * TAU * 2 + 1) * (wi - 0.4);
+      load.position.y = -0.5 - (Math.sin(u * TAU * 3) * 0.5 + 0.5) * 0.12;
+    });
+    part(c, "crane");
 
-  // A cargo cart on a short loop along the floor rails, with a crate on it.
-  const cart = new THREE.Group();
-  cart.name = "cart";
-  box(kit, cart, 0.32, 0.07, 0.34, P.steel, [0, 0.07, 0]);
-  box(kit, cart, 0.2, 0.2, 0.2, P.paint, [0, 0.21, 0]);
-  const lamp = box(kit, cart, 0.04, 0.04, 0.04, P.white_lamp, [0.12, 0.14, 0.18]);
-  cart.position.set(-0.5, 0, roomZ);
-  inner.add(cart);
-  c.anim.push((t) => {
-    const u = (t % H.cartSec) / H.cartSec;
-    cart.position.z = roomZ + Math.sin(u * TAU) * ((D - front) / 2 - 0.45);
-    lamp.scale.setScalar(u < 0.5 ? 1 : H.cartLampLow);
-  });
-  part(c, "cart");
+    // A cargo cart on a short loop along the floor rails, with a crate on it.
+    const cart = new THREE.Group();
+    cart.name = "cart";
+    box(kit, cart, 0.32, 0.07, 0.34, P.steel, [0, 0.07, 0]);
+    box(kit, cart, 0.2, 0.2, 0.2, P.paint, [0, 0.21, 0]);
+    const lamp = box(kit, cart, 0.04, 0.04, 0.04, P.white_lamp, [0.12, 0.14, 0.18]);
+    cart.position.set(-0.5, 0, roomZ);
+    inner.add(cart);
+    c.anim.push((t) => {
+      const u = (t % H.cartSec) / H.cartSec;
+      cart.position.z = roomZ + Math.sin(u * TAU) * ((D - front) / 2 - 0.45);
+      lamp.scale.setScalar(u < 0.5 ? 1 : H.cartLampLow);
+    });
+    part(c, "cart");
 
-  // A small worker robot walking to and fro, turning at each end.
-  const worker = new THREE.Group();
-  worker.name = "worker";
-  box(kit, worker, 0.13, 0.17, 0.1, P.white, [0, 0.19, 0]);
-  box(kit, worker, 0.05, 0.12, 0.05, P.steel, [-0.045, 0.06, 0]);
-  box(kit, worker, 0.05, 0.12, 0.05, P.steel, [0.045, 0.06, 0]);
-  const head = new THREE.Mesh(kit.keep(new THREE.SphereGeometry(0.06, 8, 6)), P.paint);
-  head.position.set(0, 0.34, 0);
-  worker.add(head);
-  box(kit, worker, 0.07, 0.025, 0.02, P.white_lamp, [0, 0.35, 0.05]);
-  worker.position.set(0.25, 0, -D + 0.55);
-  inner.add(worker);
-  c.anim.push((t) => {
-    const a = (t % H.workerSec) / H.workerSec;
-    const x = Math.sin(a * TAU);
-    worker.position.x = 0.25 + x * H.workerStride;
-    worker.rotation.y = Math.cos(a * TAU) > 0 ? Math.PI / 2 : -Math.PI / 2;
-    worker.position.y = Math.abs(Math.sin(t * H.workerBobSpeed)) * H.workerBobHeight;
-  });
-  part(c, "worker");
-  inner.traverse((o) => (o.renderOrder = INSIDE_ORDER));
+    // A small worker robot walking to and fro, turning at each end.
+    const worker = new THREE.Group();
+    worker.name = "worker";
+    box(kit, worker, 0.13, 0.17, 0.1, P.white, [0, 0.19, 0]);
+    box(kit, worker, 0.05, 0.12, 0.05, P.steel, [-0.045, 0.06, 0]);
+    box(kit, worker, 0.05, 0.12, 0.05, P.steel, [0.045, 0.06, 0]);
+    const head = new THREE.Mesh(kit.keep(new THREE.SphereGeometry(0.06, 8, 6)), P.paint);
+    head.position.set(0, 0.34, 0);
+    worker.add(head);
+    box(kit, worker, 0.07, 0.025, 0.02, P.white_lamp, [0, 0.35, 0.05]);
+    worker.position.set(0.25, 0, -D + 0.55);
+    inner.add(worker);
+    c.anim.push((t) => {
+      const a = (t % H.workerSec) / H.workerSec;
+      const x = Math.sin(a * TAU);
+      worker.position.x = 0.25 + x * H.workerStride;
+      worker.rotation.y = Math.cos(a * TAU) > 0 ? Math.PI / 2 : -Math.PI / 2;
+      worker.position.y = Math.abs(Math.sin(t * H.workerBobSpeed)) * H.workerBobHeight;
+    });
+    part(c, "worker");
+    inner.traverse((o) => (o.renderOrder = INSIDE_ORDER));
+  }
 
   // Work lights that blink in turn, and a turning beacon over the mouth.
+  const blinkSec = bay ? LOOK.traffic.visitorBay.blinkSec : H.blinkSec;
   const blinks: THREE.Mesh[] = [];
   for (let i = 0; i < 4; i++) {
     const m = new THREE.Mesh(kit.keep(new THREE.SphereGeometry(0.04, 8, 6)), P.lamp);
-    m.position.set(i % 2 ? 0.45 : -0.45, H.mouthH - 0.06, -front - 0.2 - i * 0.2);
+    m.position.set(i % 2 ? 0.45 : -0.45, h.mouthH - 0.06, -front - 0.2 - i * 0.2);
     m.renderOrder = INSIDE_ORDER;
     inner.add(m);
     blinks.push(m);
@@ -745,12 +788,12 @@ function hangar(c: Ctx, kit: Kit, spot: FeatureSpot, seat: HangarSeat) {
   c.anim.push((t) => {
     for (let i = 0; i < blinks.length; i++)
       blinks[i]!.scale.setScalar(
-        (t / H.blinkSec + i * 0.25) % 1 < H.blinkDuty ? H.blinkOn : H.blinkOff,
+        (t / blinkSec + i * 0.25) % 1 < H.blinkDuty ? H.blinkOn : H.blinkOff,
       );
   });
   const beacon = new THREE.Group();
-  beacon.position.set(0, H.mouthH + H.frame, 0.06);
-  b.cylinder(0.07, 0.09, 0.06, P.dark, [0, H.mouthH + H.frame + 0.03, 0.06], { sides: 10 });
+  beacon.position.set(0, h.mouthH + h.frame, 0.06);
+  b.cylinder(0.07, 0.09, 0.06, P.dark, [0, h.mouthH + h.frame + 0.03, 0.06], { sides: 10 });
   box(kit, beacon, 0.03, 0.03, 0.34, P.white_lamp, [0, 0.1, 0]);
   root.add(beacon);
   c.anim.push((t) => (beacon.rotation.y = ((t % H.beaconSec) / H.beaconSec) * TAU));
@@ -758,23 +801,23 @@ function hangar(c: Ctx, kit: Kit, spot: FeatureSpot, seat: HangarSeat) {
 
   // The mask: invisible, writes depth over the opening so the rock's skin is not drawn across it.
   const mask = new THREE.Mesh(
-    kit.keep(new THREE.PlaneGeometry(2 * wi, H.mouthH)),
+    kit.keep(new THREE.PlaneGeometry(2 * wi, h.mouthH)),
     kit.keep(new THREE.MeshBasicMaterial({ colorWrite: false })),
   );
-  mask.position.set(0, H.mouthH / 2, 0.04);
+  mask.position.set(0, h.mouthH / 2, 0.04);
   mask.renderOrder = INSIDE_ORDER + 1;
   mask.name = "mouth-mask";
   root.add(mask);
-  root.add(glowFan(kit, H.glowReach, H.deckR * 0.9, c.tint));
+  root.add(glowFan(kit, H.glowReach, h.deckR * 0.9, c.tint));
   part(c, "glow");
 
   // The cradle: a plate square to the leaning axis on a tall rear post and two angled braces.
   const axis = new THREE.Vector3(...g.axis);
-  const seatPoint = new THREE.Vector3(0, H.cradleH, H.cradleZ);
+  const seatPoint = new THREE.Vector3(0, h.cradleH, h.cradleZ);
   const turn = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), axis);
   b.cylinder(
-    H.cradleR,
-    H.cradleR + 0.05,
+    h.cradleR,
+    h.cradleR + 0.05,
     0.08,
     P.steel,
     seatPoint.clone().addScaledVector(axis, -0.04),
@@ -784,7 +827,7 @@ function hangar(c: Ctx, kit: Kit, spot: FeatureSpot, seat: HangarSeat) {
     },
   );
   b.add(
-    new THREE.TorusGeometry(H.cradleR - 0.06, 0.016, 4, 24),
+    new THREE.TorusGeometry(h.cradleR - 0.06, 0.016, 4, 24),
     P.lit,
     seatPoint.clone().addScaledVector(axis, 0.01),
     {
@@ -797,7 +840,7 @@ function hangar(c: Ctx, kit: Kit, spot: FeatureSpot, seat: HangarSeat) {
     const out = new THREE.Vector3(Math.cos(a), 0, Math.sin(a)).applyQuaternion(turn);
     const at = seatPoint
       .clone()
-      .addScaledVector(out, H.cradleR - 0.08)
+      .addScaledVector(out, h.cradleR - 0.08)
       .addScaledVector(axis, 0.1);
     b.box(0.07, 0.2, 0.09, P.paint, at, { turn });
   }
@@ -807,14 +850,14 @@ function hangar(c: Ctx, kit: Kit, spot: FeatureSpot, seat: HangarSeat) {
       .clone()
       .addScaledVector(new THREE.Vector3(x, 0, z).applyQuaternion(turn), 0.85)
       .addScaledVector(axis, -0.08);
-  const rear = under(0, -H.cradleR);
+  const rear = under(0, -h.cradleR);
   b.rod(new THREE.Vector3(0, 0, rear.z - 0.05), rear, 0.06, P.steel, { sides: 8 });
   for (const sx of [-1, 1]) {
-    const foot = new THREE.Vector3(sx * 0.62, 0, H.cradleZ + 0.2);
+    const foot = new THREE.Vector3(sx * 0.62, 0, h.cradleZ + 0.2);
     b.rod(foot, under(sx * 0.6, 0.15), 0.045, P.steel, { sides: 8 });
     b.box(0.14, 0.04, 0.14, P.dark, [foot.x, 0.02, foot.z]);
   }
-  b.rod(new THREE.Vector3(0, 0, H.cradleZ + 0.5), under(0, 0.45), 0.04, P.steel, { sides: 8 });
+  b.rod(new THREE.Vector3(0, 0, h.cradleZ + 0.5), under(0, 0.45), 0.04, P.steel, { sides: 8 });
   part(c, "cradle");
 
   // Struts and chains: the deck's anchors in the rock.
@@ -848,7 +891,152 @@ function hangar(c: Ctx, kit: Kit, spot: FeatureSpot, seat: HangarSeat) {
   }
   part(c, "supports");
 
-  gantry(c, kit, g.towers[0]!);
+  if (g.towers[0]) gantry(c, kit, g.towers[0]);
+  if (bay) bayParts(c, kit, spot);
+}
+
+// ---------------------------------------------------------------- a visitor bay's own parts
+
+/**
+ * What makes each asteroid's visitor bay its own, on top of the shared kit (deck, portal, lit room, glow,
+ * cradle, supports): one distinctive part, standing at the mouth's sides or on its lintel, clear of the
+ * corridor a rocket takes (the tests check the footprint and height; the solid geometry stays the kit's).
+ */
+function bayParts(c: Ctx, kit: Kit, spot: FeatureSpot) {
+  const { b, P, root } = c;
+  const B = BAY_SIZE;
+  const V = LOOK.traffic.visitorBay;
+  const wi = B.deckR - B.frame;
+  const lintel = B.mouthH + B.frame;
+  const lamps = c.lite ? 4 : 7;
+  const mesh = (geo: THREE.BufferGeometry, mat: THREE.Material, at: At) => {
+    const m = new THREE.Mesh(kit.keep(geo), mat);
+    m.position.set(...at);
+    root.add(m);
+    return m;
+  };
+  switch (c.style ?? "jobs") {
+    case "jobs": {
+      // A scanning arch over the mouth with a lamp that sweeps along it, like the observatory's dish.
+      const arch = b.add(new THREE.TorusGeometry(wi * 0.92, 0.03, 5, 28, Math.PI), P.lit, [
+        0,
+        lintel,
+        0.3,
+      ]);
+      void arch;
+      const lamp = mesh(new THREE.SphereGeometry(0.055, 8, 6), P.white_lamp, [
+        0,
+        lintel + wi * 0.92,
+        0.3,
+      ]);
+      c.anim.push((t) => {
+        const a = Math.PI * 0.5 + Math.sin((t / V.partSec) * Math.PI * 2) * Math.PI * 0.45;
+        lamp.position.set(Math.cos(a) * wi * 0.92, lintel + Math.sin(a) * wi * 0.92, 0.3);
+      });
+      part(c, "bay-scan-arch");
+      break;
+    }
+    case "gym": {
+      // A lit ring over the lintel and chevrons down both sides: the hoop track's gate.
+      b.add(new THREE.TorusGeometry(0.3, 0.025, 5, 24), P.lit, [0, lintel + 0.42, 0.18], {});
+      for (const sx of [-1, 1])
+        for (let i = 0; i < (c.lite ? 2 : 3); i++)
+          b.box(0.22, 0.014, 0.05, P.lamp, [sx * 1.08, 0.02, 0.1 + i * 0.16], {
+            turn: [0, sx * 0.6, 0],
+          });
+      part(c, "bay-hoop-ring");
+      break;
+    }
+    case "projects": {
+      // A hoist: a mast beside the portal, a jib over the lintel and a hook that bobs on its line.
+      b.rod(
+        new THREE.Vector3(-1.12, -0.1, 0.0),
+        new THREE.Vector3(-1.12, lintel + 0.5, 0.0),
+        0.05,
+        P.steel,
+        { sides: 8 },
+      );
+      b.rod(
+        new THREE.Vector3(-1.12, lintel + 0.5, 0.0),
+        new THREE.Vector3(0.5, lintel + 0.5, 0.0),
+        0.035,
+        P.paint,
+        { sides: 6 },
+      );
+      const hook = mesh(new THREE.BoxGeometry(0.07, 0.1, 0.07), P.lamp, [0.2, lintel + 0.2, 0.0]);
+      c.anim.push(
+        (t) => (hook.position.y = lintel + 0.22 + Math.sin((t / V.partSec) * Math.PI * 2) * 0.1),
+      );
+      part(c, "bay-hoist");
+      break;
+    }
+    case "relationships": {
+      // Two planters at the mouth's sides and a garland of warm lamps along the lintel.
+      for (const sx of [-1, 1]) {
+        b.box(0.3, 0.14, 0.2, P.paint, [sx * 1.08, 0.07, 0.2]);
+        b.ball(0.12, P.lamp, [sx * 1.08, 0.22, 0.2]);
+      }
+      for (let i = 0; i < lamps; i++)
+        b.ball(0.035, P.white_lamp, [-wi + ((i + 0.5) / lamps) * 2 * wi, lintel + 0.05, 0.08]);
+      part(c, "bay-planters");
+      break;
+    }
+    case "career": {
+      // Runway lights climbing both portal posts, and a windsock arm turning on the lintel.
+      for (const sx of [-1, 1])
+        for (let i = 0; i < (c.lite ? 3 : 5); i++)
+          b.box(0.05, 0.05, 0.05, i % 2 ? P.white_lamp : P.lamp, [
+            sx * (wi + B.frame + 0.03),
+            0.12 + i * 0.22,
+            0.12,
+          ]);
+      const sock = new THREE.Group();
+      sock.position.set(0.7, lintel + 0.04, 0.06);
+      const arm = new THREE.Mesh(kit.keep(new THREE.CylinderGeometry(0.02, 0.02, 0.5, 6)), P.steel);
+      arm.rotation.z = Math.PI / 2;
+      arm.position.x = 0.25;
+      sock.add(arm);
+      const cone = new THREE.Mesh(kit.keep(new THREE.ConeGeometry(0.07, 0.2, 8)), P.lamp);
+      cone.rotation.z = -Math.PI / 2;
+      cone.position.x = 0.55;
+      sock.add(cone);
+      root.add(sock);
+      c.anim.push((t) => (sock.rotation.y = Math.sin((t / V.partSec) * Math.PI * 2) * 0.6));
+      part(c, "bay-runway-lights");
+      break;
+    }
+    case "library": {
+      // A pair of crystal spires on the frame's top corners, and a row of server lamps that blink.
+      for (const sx of [-1, 1]) {
+        b.add(new THREE.ConeGeometry(0.1, 0.5, 6), P.lit, [sx * (wi + 0.1), lintel + 0.25, 0.05], {
+          turn: [0, 0, -sx * 0.18],
+        });
+        b.add(
+          new THREE.ConeGeometry(0.06, 0.32, 6),
+          P.lit,
+          [sx * (wi - 0.1), lintel + 0.16, 0.05],
+          { turn: [0, 0, sx * 0.22] },
+        );
+      }
+      const row: THREE.Mesh[] = [];
+      for (let i = 0; i < 5; i++)
+        row.push(
+          mesh(new THREE.SphereGeometry(0.03, 6, 5), P.white_lamp, [
+            -0.4 + i * 0.2,
+            lintel + 0.05,
+            0.08,
+          ]),
+        );
+      c.anim.push((t) => {
+        for (let i = 0; i < row.length; i++)
+          row[i]!.scale.setScalar((t / V.blinkSec + i * 0.2) % 1 < 0.5 ? 1 : 0.4);
+      });
+      part(c, "bay-crystals");
+      break;
+    }
+    default:
+      part(c, `bay-${spot.kind}`);
+  }
 }
 
 /**
@@ -858,11 +1046,11 @@ function hangar(c: Ctx, kit: Kit, spot: FeatureSpot, seat: HangarSeat) {
 export function buildLaunchPad(
   spot: FeatureSpot,
   kit: Kit,
-  opts: PadOptions & { seat?: HangarSeat } = {},
+  opts: PadOptions & { seat?: HangarSeat; style?: AsteroidId } = {},
 ): THREE.Group {
   const root = new THREE.Group();
-  const isBay = spot.onSide || spot.kind === BAY_KIND;
-  root.name = isBay ? "hangar" : "platform";
+  const isBay = spot.onSide || isHangarKind(spot.kind);
+  root.name = spot.kind === BAY_SPOT ? "visitor-bay" : isBay ? "hangar" : "platform";
   const tint = opts.tint ?? "#41c9d6";
   const c: Ctx = {
     b: builder(kit),
@@ -872,6 +1060,7 @@ export function buildLaunchPad(
     lite: opts.lite ?? false,
     parts: [],
     tint,
+    style: opts.style,
   };
   if (isBay) hangar(c, kit, spot, opts.seat ?? { back: 0.8, depth: 1.7, supports: [] });
   else platform(c, kit, spot);

@@ -22,13 +22,16 @@ test("no tick makes more than one path try, and paths still get drawn and flown"
   let worst = 0;
   let launches = 0;
   const start = drawStats.tries;
-  for (let i = 0; i < 60 * 40; i++) {
+  for (let i = 0; i < 60 * 100; i++) {
     const before = drawStats.tries;
     const res = sched.tick(i / 30, false, () => true);
     launches += res.launched.length;
     worst = Math.max(worst, drawStats.tries - before);
   }
   assert.ok(worst <= 1, `a tick made ${worst} tries`);
-  assert.ok(drawStats.tries - start > 8, "paths were drawn");
-  assert.ok(launches >= 1, `only ${launches} launches in 40 s`);
+  assert.ok(drawStats.tries - start >= 2, "paths were drawn");
+  assert.ok(
+    launches >= 1,
+    `only ${launches} launches in 100 s (the first plain launch is 45 to 90 s in)`,
+  );
 });

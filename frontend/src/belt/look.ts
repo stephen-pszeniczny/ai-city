@@ -309,27 +309,27 @@ export const LOOK = {
 
   /** Calm rocket traffic between the asteroids. */
   traffic: {
-    /** Fewest and most rockets in the air at once. */
-    minInAir: 1,
+    /** Fewest and most rockets in the air at once (the sky may be empty). */
+    minInAir: 0,
     maxInAir: 3,
+    /** Plain rockets (not data rockets) in the air at once, at most. */
+    maxPlainInAir: 1,
+    /** Seconds between plain launches, the visit out and the way home alike (random in this range). */
+    plainEverySec: [45, 90],
+    /** Seconds a visitor stays parked in the bay before it flies home (random in this range). */
+    stayRangeSec: [90, 200],
+    /** Share of the plain launches that are the Post Office's and the station's ambient rockets instead of a visit. */
+    ambientShare: 0.2,
     /** Cruise speed, in scene units per second. */
     speed: 7,
-    /** Seconds between data rockets coming back to the station (random in this range). */
-    returnEverySec: [70, 160],
     /** Least seconds between two launches, unless the sky would otherwise be empty. */
     launchGapSec: 1.5,
-    /** Seconds between ambient rockets launched (random in this range); the sky may be empty between them. */
-    ambientEverySec: [12, 30],
     /** A path is drawn (one per tick) this many seconds before its flight is due. */
     prepSec: 8,
     /** A path drawn this long ago is drawn again before it flies (the world has moved on). */
     staleSec: 15,
-    /** An ambient rocket whose path crosses nobody's view is drawn again; after this long with the sky empty the next one flies anyway. */
-    emptyLaunchSec: 4,
     /** An ambient path is kept only if at least this many of five points along it (20% to 80%) are inside the camera's view. */
     crossMinSeen: 3,
-    /** The last rocket in the sky is replaced this many seconds before it lands. */
-    overlapSec: 5,
     /** Data routes that can wait for a free slot. */
     dataQueueMax: 32,
     /** How long a rocket's hover label stays up after the pointer is on it. */
@@ -395,6 +395,34 @@ export const LOOK = {
       glow: 0.55,
       glowReach: 1.7,
     },
+    /**
+     * A visitor bay: a smaller hangar built into the flank of every asteroid but the Post Office, empty until a
+     * visitor lands (the dimensions follow `hangar`, in deck units). The cradle sits far enough out for the widest
+     * rocket's fins to clear the mouth.
+     */
+    visitorBay: {
+      size: {
+        deckR: 1.25,
+        deckThick: 0.12,
+        depth: 1.1,
+        mouthH: 1.0,
+        frame: 0.14,
+        cradleZ: 1.0,
+        cradleH: 0.38,
+        cradleR: 0.5,
+        lean: 0.3,
+        anchorSink: 0.5,
+        strutDrop: 0.9,
+        chainRise: 0.65,
+        chainOut: 0.55,
+        roomMin: 0.8,
+        strutZ2: 0.45,
+        strutIn2: 0.3,
+      },
+      /** Seconds a loop of a bay's own moving part takes, and its status lamps' blink. */
+      partSec: 5,
+      blinkSec: 1.1,
+    },
     /** Seconds before touchdown a landing rocket turns tail-first, and seconds it stays on its pad before it hides. */
     flipSec: 2.4,
     settleSec: 1.2,
@@ -447,6 +475,13 @@ export const LOOK = {
       tries: 8,
       /** A return loop is drawn up to this many times (its cone-limited arms leave less room than an ambient path's). */
       returnTries: 40,
+      /** A visit or homecoming (pad to another asteroid's bay) is drawn up to this many times; the arms are this share of the chord (base, extra); each later try lifts the middle by lift (base, per try) and bows it sideways by up to bow. */
+      visitTries: 90,
+      visitArm: [0.3, 0.2],
+      visitLift: [1, 2.5],
+      visitBow: 8,
+      /** A visit's cruise time is its arc over the cruise speed, but at least the first and at most the second of these (the asteroids are only 20 to 40 apart: a bare arc would be a five second hop, shorter than the take-off and landing together). */
+      visitSeconds: [10, 30],
       /** Path points checked per path. */
       samples: 100,
       /** The first and last share of a path: the lift-off and landing windows. */
