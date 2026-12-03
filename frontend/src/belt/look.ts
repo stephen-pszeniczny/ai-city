@@ -316,6 +316,16 @@ export const LOOK = {
     speed: 7,
     /** Seconds between data rockets coming back to the station (random in this range). */
     returnEverySec: [70, 160],
+    /** Least seconds between two launches, unless the sky would otherwise be empty. */
+    launchGapSec: 1.5,
+    /** Seconds between ambient rockets launched beyond the one always flying (random in this range). */
+    ambientEverySec: [12, 30],
+    /** A path is drawn (one per tick) this many seconds before its flight is due. */
+    prepSec: 8,
+    /** A path drawn this long ago is drawn again before it flies (the world has moved on). */
+    staleSec: 15,
+    /** Data routes that can wait for a free slot. */
+    dataQueueMax: 32,
     /** How long a rocket hovers at its asteroid before it leaves. */
     hoverSeconds: 2.5,
     /** Least gap kept between a rocket's path and any asteroid's rock. */
