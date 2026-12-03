@@ -306,6 +306,30 @@ export const LOOK = {
 
   /** Gap between shooting stars, in seconds. */
   shootingStars: { minSeconds: 20, maxSeconds: 60 },
+
+  /** Calm rocket traffic between the asteroids. */
+  traffic: {
+    /** Fewest and most rockets in the air at once. */
+    minInAir: 1,
+    maxInAir: 3,
+    /** Cruise speed, in scene units per second. */
+    speed: 7,
+    /** Seconds between data rockets coming back to the station (random in this range). */
+    returnEverySec: [70, 160],
+    /** How long a rocket hovers at its asteroid before it leaves. */
+    hoverSeconds: 2.5,
+    /** Least gap kept between a rocket's path and any asteroid's rock. */
+    rockClear: 2.0,
+    /** Least gap kept between a rocket and the camera. */
+    cameraGap: 4.0,
+    /** Colour and glow of the data rocket. */
+    dataColor: "#7cf4ff",
+    dataGlow: 1.6,
+    /** Seconds the fire lasts is a fifth of this; the hot core stays near the nozzle. */
+    trailLife: 1.4,
+    /** Seconds a smoke puff grows and fades. */
+    smokeLife: 3.0,
+  },
 } as const;
 
 /** How fast small motions run: calmer when the person asked for reduced motion. */

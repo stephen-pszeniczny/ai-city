@@ -35,7 +35,8 @@ export type FeatureSpot = {
 /** Height of every side spot: on the flank, well below the top shoulder. */
 export const SIDE_Y = -1.6;
 
-type AsteroidId = Exclude<BuildingId, "planner" | "finance">;
+/** The seven outer buildings (everything but Mission Control and the Vault). */
+export type AsteroidId = Exclude<BuildingId, "planner" | "finance">;
 type Layout = { features: FeatureSpot[]; pad: FeatureSpot };
 
 /** Facing straight away from the deck at this bearing, then turned by `turn` radians. */
