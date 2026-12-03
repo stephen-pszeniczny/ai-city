@@ -55,8 +55,8 @@ const smoother = (u: number) => u * u * u * (u * (u * 6 - 15) + 10);
 const EYE = HATCH.centreY + 0.25;
 /** The station's outline (hub, hallways, rooms), for telling inside from outside. */
 const HULL = new THREE.Box3(
-  v(MODULE_X.planner - ROOM_SIZE.width / 2, -2, ROOM_SIZE.back - 0.2),
-  v(MODULE_X.finance + ROOM_SIZE.width / 2, 2.5, HATCH.z),
+  v(MODULE_X.planner - ROOM_SIZE.far, -2, ROOM_SIZE.back - 0.2),
+  v(MODULE_X.finance + ROOM_SIZE.far, 2.5, HATCH.z),
 );
 /** The hatch's centre: what the camera keeps in view while out in space. */
 const HATCH_POINT = v(0, HATCH.centreY, HATCH.z);
@@ -140,7 +140,7 @@ const towards = (room: StationRoom) => (room === "planner" ? -1 : 1);
 function hatchToRoom(room: StationRoom) {
   const s = towards(room);
   const roomSide = doorSide(room); // which way the hallway door is from the room's centre
-  const intoRoom = v(MODULE_X[room] + roomSide * (ROOM_SIZE.width / 2 - 0.6), EYE + 0.6, -1.0);
+  const intoRoom = v(MODULE_X[room] + roomSide * (ROOM_SIZE.near - 0.6), EYE + 0.6, -1.0);
   const toHallway = [
     v(0, EYE, HATCH.z + 0.3), // at the hatch, on its axis
     v(0, EYE, STRAIGHT_UNTIL_Z - 0.2), // through it, still on its axis

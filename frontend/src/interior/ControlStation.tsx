@@ -17,7 +17,16 @@ import { Gadget } from "./Gadget";
 import { Monitor, SCREEN } from "./Monitor";
 import { Robot, useRegisteredBrain, type RobotAway } from "./Robot";
 import { greetingAt, greetingClock, greetingPoints } from "./vaultGreeting";
-import { doorSide, ROOM_DOOR as DOOR, ROOM_OFFSET, roomView, ROOM_SIZE } from "./stationLayout";
+import {
+  doorSide,
+  ROOM_BACK_BOXES,
+  ROOM_BACK_PANELS,
+  ROOM_DOOR as DOOR,
+  ROOM_OFFSET,
+  roomMidX,
+  roomView,
+  ROOM_SIZE,
+} from "./stationLayout";
 import { WallPanel } from "./WallPanels";
 
 type Module = "planner" | "finance";
@@ -50,6 +59,8 @@ export function ControlStation({
 }) {
   const brain = useRegisteredBrain(id, title + tint + id);
   const side = doorSide(id);
+  // The room is wider on its far side, so its middle is off the robot's line.
+  const mid = roomMidX(id);
   const view = useMemo(() => roomView(id), [id]);
   const vault = id === "finance";
   const reducedMotion = useMemo(() => matchMedia("(prefers-reduced-motion: reduce)").matches, []);
@@ -94,15 +105,19 @@ export function ControlStation({
   // Deposit boxes on the vault's back wall: one instanced grid with gold handles.
   const boxes = useRef<THREE.InstancedMesh>(null);
   const handles = useRef<THREE.InstancedMesh>(null);
-  const BOX_COLS = 9;
-  const BOX_ROWS = 5;
+  const BOX_COLS = ROOM_BACK_BOXES.cols;
+  const BOX_ROWS = ROOM_BACK_BOXES.rows;
   useLayoutEffect(() => {
     if (!boxes.current || !handles.current) return;
     const o = new THREE.Object3D();
     let i = 0;
     for (let r = 0; r < BOX_ROWS; r++) {
       for (let c = 0; c < BOX_COLS; c++) {
-        o.position.set((c - (BOX_COLS - 1) / 2) * 0.42, 0.55 + r * 0.36, BACK + 0.08);
+        o.position.set(
+          mid + (c - (BOX_COLS - 1) / 2) * ROOM_BACK_BOXES.pitchX,
+          ROOM_BACK_BOXES.y + r * ROOM_BACK_BOXES.pitchY,
+          BACK + 0.08,
+        );
         o.updateMatrix();
         boxes.current.setMatrixAt(i, o.matrix);
         o.position.z += 0.06;
@@ -113,7 +128,7 @@ export function ControlStation({
     }
     boxes.current.instanceMatrix.needsUpdate = true;
     handles.current.instanceMatrix.needsUpdate = true;
-  }, [vault]);
+  }, [vault, mid]);
 
   // The Vault's greeting: until the first visit of the app session the robot waits
   // on its hallway seat; then it cracks the door open, glides in and hops into its
@@ -145,12 +160,12 @@ export function ControlStation({
 
   const depth = FRONT - BACK;
   const midZ = (BACK + FRONT) / 2;
-  const doorX = side * (W / 2);
-  const farX = -doorX;
+  const doorX = side * ROOM_SIZE.near;
+  const farX = -side * ROOM_SIZE.far;
   return (
     <group position={ROOM_OFFSET}>
       {/* Floor, ceiling with a light panel, tint strips. */}
-      <mesh position={[0, -0.05, midZ]} material={mats.floor} receiveShadow>
+      <mesh position={[mid, -0.05, midZ]} material={mats.floor} receiveShadow>
         <boxGeometry args={[W, 0.1, depth]} />
       </mesh>
       {vault && (
@@ -158,7 +173,7 @@ export function ControlStation({
           <ringGeometry args={[1.25, 1.32, 64]} />
         </mesh>
       )}
-      <mesh position={[0, H + 0.05, midZ]} material={mats.wall}>
+      <mesh position={[mid, H + 0.05, midZ]} material={mats.wall}>
         <boxGeometry args={[W, 0.1, depth]} />
       </mesh>
       <mesh position={[0, H - 0.005, -0.6]} material={mats.light}>
@@ -214,7 +229,7 @@ export function ControlStation({
       </group>
 
       {/* Back wall: deposit boxes in the Vault, panels in Mission Control. */}
-      <mesh position={[0, H / 2, BACK]} material={mats.wall}>
+      <mesh position={[mid, H / 2, BACK]} material={mats.wall}>
         <boxGeometry args={[W, H, 0.1]} />
       </mesh>
       {vault ? (
@@ -235,19 +250,19 @@ export function ControlStation({
           </instancedMesh>
         </>
       ) : (
-        [-1.4, 1.4].map((x, i) => (
+        ROOM_BACK_PANELS.xs.map((x, i) => (
           <WallPanel
             key={x}
             kind={i ? "wave" : "bars"}
-            width={0.9}
-            height={1.2}
-            position={[x, 1.4, BACK + 0.07]}
+            width={ROOM_BACK_PANELS.w}
+            height={ROOM_BACK_PANELS.h}
+            position={[mid + x, ROOM_BACK_PANELS.y, BACK + 0.07]}
           />
         ))
       )}
 
       {/* Window wall: most of the wall is glass, with slim mullions. */}
-      <group position={[0, 0, FRONT]}>
+      <group position={[mid, 0, FRONT]}>
         <mesh position={[0, SILL / 2, 0]} material={mats.wall}>
           <boxGeometry args={[W, SILL, 0.12]} />
         </mesh>
@@ -259,9 +274,9 @@ export function ControlStation({
             <boxGeometry args={[0.12, H, 0.14]} />
           </mesh>
         ))}
-        {[-0.75, 0.75].map((x) => (
+        {[-1.2, 1.2].map((x) => (
           <mesh key={x} position={[x, (SILL + H) / 2, 0]} material={mats.frame}>
-            <boxGeometry args={[0.04, H - SILL - 0.12, 0.08]} />
+            <boxGeometry args={[0.08, H - SILL - 0.12, 0.08]} />
           </mesh>
         ))}
         <mesh position={[0, SILL + 0.6, 0]} material={mats.frame}>

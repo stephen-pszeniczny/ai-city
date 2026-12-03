@@ -468,8 +468,8 @@ test("the camera lines up with the hatch on the way in, not by circling the stat
 
 /** The station's outline (hub, hallways, rooms), as the route module draws it. */
 const HULL = new THREE.Box3(
-  new THREE.Vector3(MODULE_X.planner - ROOM_SIZE.width / 2, -2, ROOM_SIZE.back - 0.2),
-  new THREE.Vector3(MODULE_X.finance + ROOM_SIZE.width / 2, 2.5, HATCH.z),
+  new THREE.Vector3(MODULE_X.planner - ROOM_SIZE.far, -2, ROOM_SIZE.back - 0.2),
+  new THREE.Vector3(MODULE_X.finance + ROOM_SIZE.far, 2.5, HATCH.z),
 );
 const DOCK = new THREE.Vector3(HATCH_DOCK.x, HATCH_DOCK.y, HATCH_DOCK.z);
 const HATCH_CENTRE = new THREE.Vector3(0, HATCH.centreY, HATCH.z);

@@ -14,7 +14,7 @@ import { builder, noClicks, palette, still, type Piece } from "./parts.ts";
 /** The far side wall's inner face, and which way it faces into the room. */
 const farWall = (room: "planner" | "finance") => {
   const side = doorSide(room);
-  return { x: -side * (ROOM_SIZE.width / 2 - 0.06), out: side };
+  return { x: -side * (ROOM_SIZE.far - 0.06), out: side };
 };
 const ROYAL_BLUE = 0x4169e1;
 
@@ -214,7 +214,8 @@ export function depositBoxes(tint: string, kit: Kit): Piece {
   };
 }
 
-const SHELF_AT = { x: 1.72, z: 0.5 } as const;
+/** The shelf stands 0.42 off the far wall (as it did when the room was narrower). */
+const SHELF_AT = { x: ROOM_SIZE.far - 0.06 - 0.42, z: 0.5 } as const;
 
 /** Level 70, the Vault: a gold display shelf with stacked bars and a trophy. */
 export function goldShelf(tint: string, kit: Kit): Piece {

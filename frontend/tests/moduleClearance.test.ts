@@ -316,8 +316,8 @@ test("everything outside hides with the station, so inside and outside do not ov
     r.room.updateMatrixWorld(true);
     const box = new THREE.Box3().setFromObject(r.interior.pieces);
     const x = MODULE_X[id];
-    assert.ok(box.min.x > x - ROOM_SIZE.width / 2 - 0.05, `${id} ${box.min.x}`);
-    assert.ok(box.max.x < x + ROOM_SIZE.width / 2 + 0.05, `${id} ${box.max.x}`);
+    assert.ok(box.min.x > x - ROOM_SIZE.far - 0.05, `${id} ${box.min.x}`);
+    assert.ok(box.max.x < x + ROOM_SIZE.far + 0.05, `${id} ${box.max.x}`);
     assert.ok(box.min.z > ROOM_SIZE.back && box.max.z < ROOM_SIZE.front - 0.07, `${id} z`);
     assert.ok(box.min.y > FLOOR_Y - 0.05 && box.max.y < FLOOR_Y + ROOM_SIZE.height, `${id} y`);
   }
