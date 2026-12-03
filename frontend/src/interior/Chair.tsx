@@ -4,7 +4,7 @@
 import type { RefObject } from "react";
 import * as THREE from "three";
 
-import { CHAIR_BACK } from "./chairLean";
+import { CHAIR_BACK, CUSHION_R } from "./chairLean";
 import { ROBOT } from "./robotPoses";
 
 type ChairMats = {
@@ -49,7 +49,7 @@ export function Chair({
         <cylinderGeometry args={[0.03, 0.03, 0.36, 8]} />
       </mesh>
       <mesh position={[0, ROBOT.seatY - 0.03, 0]} material={mats.cushion} castShadow>
-        <cylinderGeometry args={[0.3, 0.28, 0.07, 28]} />
+        <cylinderGeometry args={[CUSHION_R, 0.28, 0.07, 28]} />
       </mesh>
       {near && (
         <group ref={backRef} position={[0, CHAIR_BACK.hingeY, CHAIR_BACK.restZ]}>

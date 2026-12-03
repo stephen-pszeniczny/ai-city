@@ -20,8 +20,8 @@ import type { BuildingId } from "../api";
 import { ROBOT_HOVER } from "./stationLayout";
 import { BODY_R } from "./deskSize";
 import { Chair } from "./Chair";
-import { CHAIR_BACK, chairBackSlide, chairBackTilt } from "./chairLean";
-import { ROBOT } from "./robotPoses";
+import { chairBackTilt } from "./chairLean";
+import { BODY_AXIS, BODY_PIVOT_Y, LEAN, ROBOT } from "./robotPoses";
 
 export type RobotDetail = "near" | "far";
 /** Moves the robot off its chair (hovering), e.g. to open the vault door. Mutated by the parent. */
@@ -58,8 +58,8 @@ export function useRegisteredBrain(id: BuildingId, seedText: string): RobotBrain
   return brain;
 }
 
-const BODY_LOW = 0.76; // centre of the bottom of the capsule
-const HEAD_Y = 1.06; // centre of the top of the capsule (the head)
+const BODY_LOW = BODY_AXIS.low; // centre of the bottom of the capsule
+const HEAD_Y = BODY_AXIS.high; // centre of the top of the capsule (the head)
 const SHOULDER = new THREE.Vector3(0.3, 0.97, 0.04);
 const UPPER = 0.27; // upper-arm length
 const LOWER = 0.27; // forearm length
@@ -253,19 +253,16 @@ export function Robot({
 
     // Body: gentle bob always; leans back to stretch, forward to read.
     const bob = Math.sin(tt * 1.7) * 0.012 * LOOK.robot.bob;
-    let lean = 0.06;
-    if (s.action === "stretch") lean = -0.22 * window01(p, 0, 1, 0.3);
-    if (s.action === "read") lean = 0.14 * window01(p, 0, 1, 0.25);
-    if (s.action === "cheer") lean = 0.06 - 0.18 * cheer;
+    let lean = LEAN.rest;
+    if (s.action === "stretch") lean = LEAN.stretch * window01(p, 0, 1, 0.3);
+    if (s.action === "read") lean = LEAN.read * window01(p, 0, 1, 0.25);
+    if (s.action === "cheer") lean = LEAN.rest - LEAN.cheerSwing * cheer;
     if (body.current) {
-      body.current.position.y = bob;
+      body.current.position.y = BODY_PIVOT_Y + bob; // leans about the hips
       body.current.rotation.x = lean;
     }
-    // The chair back gives way to the lean (hinged at the cushion, sliding back a little).
-    if (chairBack.current) {
-      chairBack.current.rotation.x = chairBackTilt(lean);
-      chairBack.current.position.z = CHAIR_BACK.restZ - chairBackSlide(lean);
-    }
+    // The chair back gives way to the lean (hinged at the cushion's rear edge).
+    if (chairBack.current) chairBack.current.rotation.x = chairBackTilt(lean);
 
     // Head: nods while reading, glances while typing, looks around, tilts while waving.
     if (head.current) {
@@ -402,101 +399,103 @@ export function Robot({
         <Chair mats={mats} near={near} backRef={chairBack} />
 
         <group ref={awayRoot}>
-          <group ref={body}>
-            {/* The capsule: rounded bottom, straight sides; the head is its top. */}
-            <mesh position={[0, BODY_LOW, 0]} material={mats.shell} castShadow>
-              <sphereGeometry args={[BODY_R, 32, 16, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2]} />
-            </mesh>
-            <mesh position={[0, (BODY_LOW + HEAD_Y) / 2, 0]} material={mats.shell} castShadow>
-              <cylinderGeometry args={[BODY_R, BODY_R, HEAD_Y - BODY_LOW, 32, 1, true]} />
-            </mesh>
-            {/* Belt line and a back panel with vents and a status light. */}
-            <mesh position={[0, 0.86, 0]} material={mats.dark}>
-              <torusGeometry args={[BODY_R + 0.002, 0.012, 6, 40]} />
-            </mesh>
-            {near && (
-              <group position={[0, 0.92, -BODY_R]}>
-                <mesh material={mats.dark} position={[0, 0, 0.01]}>
-                  <boxGeometry args={[0.2, 0.18, 0.03]} />
-                </mesh>
-                {[-0.05, 0, 0.05].map((y) => (
-                  <mesh key={y} position={[0, y, -0.008]} material={mats.chair}>
-                    <boxGeometry args={[0.15, 0.014, 0.012]} />
+          <group ref={body} position={[0, BODY_PIVOT_Y, 0]}>
+            <group position={[0, -BODY_PIVOT_Y, 0]}>
+              {/* The capsule: rounded bottom, straight sides; the head is its top. */}
+              <mesh position={[0, BODY_LOW, 0]} material={mats.shell} castShadow>
+                <sphereGeometry args={[BODY_R, 32, 16, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2]} />
+              </mesh>
+              <mesh position={[0, (BODY_LOW + HEAD_Y) / 2, 0]} material={mats.shell} castShadow>
+                <cylinderGeometry args={[BODY_R, BODY_R, HEAD_Y - BODY_LOW, 32, 1, true]} />
+              </mesh>
+              {/* Belt line and a back panel with vents and a status light. */}
+              <mesh position={[0, 0.86, 0]} material={mats.dark}>
+                <torusGeometry args={[BODY_R + 0.002, 0.012, 6, 40]} />
+              </mesh>
+              {near && (
+                <group position={[0, 0.92, -BODY_R]}>
+                  <mesh material={mats.dark} position={[0, 0, 0.01]}>
+                    <boxGeometry args={[0.2, 0.18, 0.03]} />
                   </mesh>
-                ))}
-                <mesh position={[0.07, 0.07, -0.01]} material={mats.tip}>
-                  <sphereGeometry args={[0.014, 8, 6]} />
-                </mesh>
+                  {[-0.05, 0, 0.05].map((y) => (
+                    <mesh key={y} position={[0, y, -0.008]} material={mats.chair}>
+                      <boxGeometry args={[0.15, 0.014, 0.012]} />
+                    </mesh>
+                  ))}
+                  <mesh position={[0.07, 0.07, -0.01]} material={mats.tip}>
+                    <sphereGeometry args={[0.014, 8, 6]} />
+                  </mesh>
+                </group>
+              )}
+              {/* Stubby legs under the desk. */}
+              <group ref={legs}>
+                {near &&
+                  [-1, 1].map((s) => (
+                    <group key={s}>
+                      <mesh
+                        position={[s * 0.12, ROBOT.seatY + 0.02, 0.2]}
+                        rotation={[Math.PI / 2, 0, 0]}
+                        material={mats.shell}
+                        castShadow
+                      >
+                        <capsuleGeometry args={[0.07, 0.2, 4, 10]} />
+                      </mesh>
+                      <mesh position={[s * 0.12, 0.3, 0.36]} material={mats.shell}>
+                        <capsuleGeometry args={[0.06, 0.26, 4, 10]} />
+                      </mesh>
+                      <mesh position={[s * 0.12, 0.06, 0.4]} material={mats.dark}>
+                        <boxGeometry args={[0.13, 0.08, 0.2]} />
+                      </mesh>
+                    </group>
+                  ))}
               </group>
-            )}
-            {/* Stubby legs under the desk. */}
-            <group ref={legs}>
+              {/* Shoulder joints. */}
               {near &&
                 [-1, 1].map((s) => (
-                  <group key={s}>
-                    <mesh
-                      position={[s * 0.12, ROBOT.seatY + 0.02, 0.2]}
-                      rotation={[Math.PI / 2, 0, 0]}
-                      material={mats.shell}
-                      castShadow
-                    >
-                      <capsuleGeometry args={[0.07, 0.2, 4, 10]} />
-                    </mesh>
-                    <mesh position={[s * 0.12, 0.3, 0.36]} material={mats.shell}>
-                      <capsuleGeometry args={[0.06, 0.26, 4, 10]} />
-                    </mesh>
-                    <mesh position={[s * 0.12, 0.06, 0.4]} material={mats.dark}>
-                      <boxGeometry args={[0.13, 0.08, 0.2]} />
-                    </mesh>
-                  </group>
+                  <mesh
+                    key={s}
+                    position={[s * SHOULDER.x, SHOULDER.y, SHOULDER.z]}
+                    material={mats.dark}
+                  >
+                    <sphereGeometry args={[0.065, 14, 10]} />
+                  </mesh>
                 ))}
-            </group>
-            {/* Shoulder joints. */}
-            {near &&
-              [-1, 1].map((s) => (
-                <mesh
-                  key={s}
-                  position={[s * SHOULDER.x, SHOULDER.y, SHOULDER.z]}
-                  material={mats.dark}
-                >
-                  <sphereGeometry args={[0.065, 14, 10]} />
-                </mesh>
-              ))}
 
-            {/* Head: the top of the capsule, with the wide visor and antenna. */}
-            <group ref={head} position={[0, HEAD_Y, 0]}>
-              <mesh material={mats.shell} castShadow>
-                <sphereGeometry args={[BODY_R - 0.004, 32, 24]} />
-              </mesh>
-              {/* The visor wraps most of the way round, so its glow shows from behind too. */}
-              <mesh position={[0, 0.02, 0]} material={mats.visor}>
-                <cylinderGeometry
-                  args={[BODY_R + 0.008, BODY_R + 0.008, 0.13, 40, 1, true, -1.75, 3.5]}
-                />
-              </mesh>
-              {near && (
-                <mesh position={[0, 0.02, 0]} material={mats.scan}>
+              {/* Head: the top of the capsule, with the wide visor and antenna. */}
+              <group ref={head} position={[0, HEAD_Y, 0]}>
+                <mesh material={mats.shell} castShadow>
+                  <sphereGeometry args={[BODY_R - 0.004, 32, 24]} />
+                </mesh>
+                {/* The visor wraps most of the way round, so its glow shows from behind too. */}
+                <mesh position={[0, 0.02, 0]} material={mats.visor}>
                   <cylinderGeometry
-                    args={[BODY_R + 0.011, BODY_R + 0.011, 0.012, 40, 1, true, -1.1, 2.2]}
+                    args={[BODY_R + 0.008, BODY_R + 0.008, 0.13, 40, 1, true, -1.75, 3.5]}
                   />
                 </mesh>
-              )}
-              {/* Antenna: a short stalk and the blinking tip. */}
-              <mesh
-                position={[0.06, BODY_R + 0.06, -0.03]}
-                rotation={[0, 0, -0.15]}
-                material={mats.dark}
-              >
-                <cylinderGeometry args={[0.011, 0.014, 0.14, 6]} />
-              </mesh>
-              <mesh position={[0.072, BODY_R + 0.14, -0.03]} material={mats.tip}>
-                <sphereGeometry args={[0.03, 12, 10]} />
-              </mesh>
-              {near && (
-                <mesh position={[0.06, BODY_R - 0.005, -0.03]} material={mats.dark}>
-                  <cylinderGeometry args={[0.04, 0.05, 0.03, 12]} />
+                {near && (
+                  <mesh position={[0, 0.02, 0]} material={mats.scan}>
+                    <cylinderGeometry
+                      args={[BODY_R + 0.011, BODY_R + 0.011, 0.012, 40, 1, true, -1.1, 2.2]}
+                    />
+                  </mesh>
+                )}
+                {/* Antenna: a short stalk and the blinking tip. */}
+                <mesh
+                  position={[0.06, BODY_R + 0.06, -0.03]}
+                  rotation={[0, 0, -0.15]}
+                  material={mats.dark}
+                >
+                  <cylinderGeometry args={[0.011, 0.014, 0.14, 6]} />
                 </mesh>
-              )}
+                <mesh position={[0.072, BODY_R + 0.14, -0.03]} material={mats.tip}>
+                  <sphereGeometry args={[0.03, 12, 10]} />
+                </mesh>
+                {near && (
+                  <mesh position={[0.06, BODY_R - 0.005, -0.03]} material={mats.dark}>
+                    <cylinderGeometry args={[0.04, 0.05, 0.03, 12]} />
+                  </mesh>
+                )}
+              </group>
             </group>
           </group>
 

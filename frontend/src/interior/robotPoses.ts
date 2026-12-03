@@ -14,3 +14,12 @@ export const ROBOT = {
   /** The desk gadget (front left of the desk). */
   gadget: new THREE.Vector3(-0.6, 0.85, 0.66),
 } as const;
+
+/** The body capsule's axis, robot-local: the centre of its rounded bottom and of its head. */
+export const BODY_AXIS = { low: 0.76, high: 1.06 } as const;
+/** The body leans about the hips (robot-local height), a little above the seat, not the floor. */
+export const BODY_PIVOT_Y = 0.6;
+/** The body's lean about x (radians, negative = back): rest, stretch, read, and the cheer's swing. */
+export const LEAN = { rest: 0.06, stretch: -0.22, read: 0.14, cheerSwing: 0.18 } as const;
+/** The lean at the top of a cheer. */
+export const LEAN_CHEER_PEAK = LEAN.rest - LEAN.cheerSwing;
