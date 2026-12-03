@@ -214,6 +214,15 @@ Screenshots go to the owner after each part.
   - trails show by day and by night
   - nothing crosses the camera
   - a click on an asteroid behind a rocket still flies there (script it)
+
+  Owner's shot list (2026-12-03), each by day and one set by night:
+  - **starting points**: rockets on their pads just before take-off (the station top pad, a Post Office flank pad, one asteroid's own pad)
+  - **in flight**: rockets mid-path with trails
+  - **landing**: a rocket coming down onto its pad
+  - **landed**: a rocket settled on its pad
+  - **desk view with the rocket**: an asteroid's desk view with its own rocket in frame (taking off or landing)
+
+  The script may force a flight (a dev-only hook, gated like `?growthPreview`) so every phase can be captured on cue.
 - [ ] **Step 6: Commit**: `feat: rocket traffic in the belt, hover says where each is going`
 
 **Part A ends:** whole-part review, then fresh verification (frontend tests, typecheck, build, prettier, pytest, ruff, gitleaks). Screenshots go to the owner, then the pull request.
