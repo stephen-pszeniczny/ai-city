@@ -17,7 +17,7 @@ type AsteroidId = Exclude<BuildingId, "planner" | "finance">;
 export const ITEM_RADIUS: Record<string, number> = {
   dish: 0.105,
   folders: 0.13,
-  orb: 0.09,
+  orb: 0.1,
   logbook: 0.09,
   parcels: 0.135,
   letterTray: 0.125,

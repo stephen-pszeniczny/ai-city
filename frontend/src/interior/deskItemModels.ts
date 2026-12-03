@@ -5,6 +5,8 @@
 // `fine` adds the smallest details (Balanced leaves them out).
 import * as THREE from "three";
 
+import { shouldAnimate } from "../belt/hold.ts";
+import type { Detail } from "../belt/lod.ts";
 import { LOOK } from "../belt/look.ts";
 import { qualityPreset, type QualityLevel } from "../belt/quality.ts";
 
@@ -33,10 +35,7 @@ export function deskItemMaterials(tint: string, level: QualityLevel) {
       toneMapped: false,
     }),
     orb: new THREE.MeshBasicMaterial({
-      color: t
-        .clone()
-        .lerp(new THREE.Color(0xffffff), 0.45)
-        .multiplyScalar(2 * glow),
+      color: t.clone().lerp(new THREE.Color(0xffffff), 0.12).multiplyScalar(glow),
       toneMapped: false,
     }),
     // the soft halo: additive, its strength scaled by the quality level's effectScale
@@ -86,7 +85,13 @@ const HALF_PI = Math.PI / 2;
 
 /** The orb's group name, its resting height over the plinth (before scaling) and the bob. */
 export const ORB_BOB = "orbBob";
-export const ORB_REST_Y = 0.1;
+/** The solid sphere inside the bobbing group. */
+export const ORB_CORE = "orbCore";
+export const ORB_REST_Y = 0.12;
+/** The orb bobs only while the desk is live: not while the computer is open, not at far detail. */
+export function orbBobs(o: { detail: Detail; hold: boolean }): boolean {
+  return o.detail !== "far" && shouldAnimate({ hold: o.hold, inView: true, keepMoving: false });
+}
 /** The orb's lift at time t (seconds): a gentle bob of `amplitude`; none on reduced motion. */
 export function orbLift(t: number, amplitude: number, reducedMotion: boolean): number {
   return reducedMotion ? 0 : Math.sin(t * 1.6) * amplitude;
@@ -95,7 +100,7 @@ export function orbLift(t: number, amplitude: number, reducedMotion: boolean): n
 /** How much bigger than drawn each model stands (they must read from the desk camera). */
 export const KIND_SCALE: Record<string, number> = {
   dish: 1.4,
-  orb: 1.5,
+  orb: 1.7,
   parcels: 1.45,
   dumbbell: 1.4,
   blueprint: 1.4,
@@ -155,16 +160,17 @@ const BUILDERS: Record<string, Builder> = {
     bob.position.y = ORB_REST_Y;
     const ball = add(
       bob,
-      new THREE.SphereGeometry(0.03, fine ? 16 : 10, fine ? 12 : 8),
+      new THREE.SphereGeometry(0.045, fine ? 16 : 10, fine ? 12 : 8),
       m.orb,
       0,
       0,
       0,
     );
+    ball.name = ORB_CORE;
     ball.castShadow = false;
     const halo = add(
       bob,
-      new THREE.SphereGeometry(0.052, fine ? 16 : 10, fine ? 12 : 8),
+      new THREE.SphereGeometry(0.056, fine ? 16 : 10, fine ? 12 : 8),
       m.orbHalo,
       0,
       0,

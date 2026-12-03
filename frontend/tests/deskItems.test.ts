@@ -12,6 +12,8 @@ import { CURVED_DESK, PROP_ANCHORS, SIDE_MONITORS } from "../src/interior/deskLa
 import { DESK_ITEMS, ITEM_RADIUS, deskItemsFor, itemPlace } from "../src/interior/deskItems.ts";
 import {
   ORB_BOB,
+  ORB_CORE,
+  orbBobs,
   ORB_REST_Y,
   buildDeskItem,
   orbLift,
@@ -242,11 +244,23 @@ test("seen from the desk camera, each item is clear of the robot and big enough 
           for (const z of [bb.min.z, (bb.min.z + bb.max.z) / 2, bb.max.z])
             pts.push(new THREE.Vector3(x, y, z));
       const seen = pts.filter((p) => !blocked(p)).length / pts.length;
-      assert.ok(seen >= 0.8, `${id}/${it.kind}: only ${(seen * 100).toFixed(0)}% visible`);
+      assert.equal(seen, 1, `${id}/${it.kind}: only ${(seen * 100).toFixed(0)}% visible`);
       const px = pts.map((p) => shot(workToDeck(p)));
       const w = Math.max(...px.map((p) => p.x)) - Math.min(...px.map((p) => p.x));
       const h = Math.max(...px.map((p) => p.y)) - Math.min(...px.map((p) => p.y));
       assert.ok(Math.max(w, h) >= 36, `${id}/${it.kind}: ${w.toFixed(0)}x${h.toFixed(0)} px`);
+      if (it.kind === "orb") {
+        // the solid sphere alone (not the plinth or the halo) must read from the desk camera
+        const core = new THREE.Box3().setFromObject(g.getObjectByName(ORB_CORE)!);
+        const cp: { x: number; y: number }[] = [];
+        for (const x of [core.min.x, core.max.x])
+          for (const y of [core.min.y, core.max.y])
+            for (const z of [core.min.z, core.max.z])
+              cp.push(shot(workToDeck(new THREE.Vector3(x, y, z))));
+        const cw = Math.max(...cp.map((p) => p.x)) - Math.min(...cp.map((p) => p.x));
+        const ch = Math.max(...cp.map((p) => p.y)) - Math.min(...cp.map((p) => p.y));
+        assert.ok(Math.max(cw, ch) >= 30, `orb sphere ${cw.toFixed(0)}x${ch.toFixed(0)} px`);
+      }
     }
   }
   disposeDeskItemMaterials(mats);
@@ -275,4 +289,15 @@ test("Flight School's signature item is a floating orb with a bob and a halo tha
   assert.ok(balanced.orbHalo.opacity < high.orbHalo.opacity);
   disposeDeskItemMaterials(high);
   disposeDeskItemMaterials(balanced);
+});
+
+test("the orb's bob stops while the computer is open and at far detail, and its colour keeps the tint", () => {
+  assert.equal(orbBobs({ detail: "near", hold: false }), true);
+  assert.equal(orbBobs({ detail: "near", hold: true }), false, "paused with the desk");
+  assert.equal(orbBobs({ detail: "far", hold: false }), false, "no work at far detail");
+  const mats = deskItemMaterials("#9b7bff", "high");
+  const c = (mats.orb as THREE.MeshBasicMaterial).color;
+  assert.ok(Math.max(c.r, c.g, c.b) <= 1 + 1e-9, "not blown past white");
+  assert.ok(c.b - c.r > 0.1 && c.b - c.g > 0.1, `still violet: ${c.getHexString()}`);
+  disposeDeskItemMaterials(mats);
 });
