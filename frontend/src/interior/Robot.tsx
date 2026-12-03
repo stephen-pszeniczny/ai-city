@@ -19,6 +19,8 @@ import { robotBrains, RobotBrain } from "./robotBrain";
 import type { BuildingId } from "../api";
 import { ROBOT_HOVER } from "./stationLayout";
 import { BODY_R } from "./deskSize";
+import { Chair } from "./Chair";
+import { CHAIR_BACK, chairBackSlide, chairBackTilt } from "./chairLean";
 import { ROBOT } from "./robotPoses";
 
 export type RobotDetail = "near" | "far";
@@ -121,6 +123,7 @@ export function Robot({
   const awayRoot = useRef<THREE.Group>(null);
   const legs = useRef<THREE.Group>(null);
   const body = useRef<THREE.Group>(null);
+  const chairBack = useRef<THREE.Group>(null);
   const head = useRef<THREE.Group>(null);
   const arms = useRef<[ArmParts, ArmParts]>([
     { upper: null, lower: null, hand: null },
@@ -258,6 +261,11 @@ export function Robot({
       body.current.position.y = bob;
       body.current.rotation.x = lean;
     }
+    // The chair back gives way to the lean (hinged at the cushion, sliding back a little).
+    if (chairBack.current) {
+      chairBack.current.rotation.x = chairBackTilt(lean);
+      chairBack.current.position.z = CHAIR_BACK.restZ - chairBackSlide(lean);
+    }
 
     // Head: nods while reading, glances while typing, looks around, tilts while waving.
     if (head.current) {
@@ -391,46 +399,7 @@ export function Robot({
   return (
     <group>
       <group ref={swivel}>
-        {/* Swivel chair: five-spoke base, post, cushioned seat and a low back. */}
-        <mesh position={[0, 0.06, 0]} material={mats.chair}>
-          <cylinderGeometry args={[0.04, 0.04, 0.12, 8]} />
-        </mesh>
-        {near &&
-          [0, 1, 2, 3, 4].map((i) => {
-            const a = (i / 5) * Math.PI * 2;
-            return (
-              <group key={i} rotation={[0, a, 0]}>
-                <mesh
-                  position={[0.13, 0.04, 0]}
-                  rotation={[0, 0, Math.PI / 2]}
-                  material={mats.chair}
-                >
-                  <cylinderGeometry args={[0.018, 0.022, 0.26, 6]} />
-                </mesh>
-                <mesh position={[0.26, 0.025, 0]} material={mats.dark}>
-                  <sphereGeometry args={[0.026, 8, 6]} />
-                </mesh>
-              </group>
-            );
-          })}
-        <mesh position={[0, 0.27, 0]} material={mats.chair}>
-          <cylinderGeometry args={[0.03, 0.03, 0.36, 8]} />
-        </mesh>
-        <mesh position={[0, ROBOT.seatY - 0.03, 0]} material={mats.cushion} castShadow>
-          <cylinderGeometry args={[0.3, 0.28, 0.07, 28]} />
-        </mesh>
-        {near && (
-          <group position={[0, 0, -0.27]}>
-            <mesh position={[0, 0.66, 0]} material={mats.cushion} castShadow>
-              <boxGeometry args={[0.46, 0.22, 0.05]} />
-            </mesh>
-            {[-1, 1].map((s) => (
-              <mesh key={s} position={[s * 0.19, 0.55, 0.02]} material={mats.chair}>
-                <boxGeometry args={[0.03, 0.14, 0.03]} />
-              </mesh>
-            ))}
-          </group>
-        )}
+        <Chair mats={mats} near={near} backRef={chairBack} />
 
         <group ref={awayRoot}>
           <group ref={body}>

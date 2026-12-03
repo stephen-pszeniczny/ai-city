@@ -77,6 +77,12 @@ export const LOOK = {
       /** Glow of the thin light under the desk's front edge (0 = off). */
       deskTrimLight: 1.0,
     },
+    chair: {
+      /** How far the chair back tilts per radian the robot leans back (1 = the same angle). */
+      backFollow: 1.6,
+      /** How far the back also slides backwards (metres) when it is tilted as far as it goes. */
+      backSlide: 0.12,
+    },
   },
 
   warmUp: {
