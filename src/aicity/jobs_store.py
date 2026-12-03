@@ -28,6 +28,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
+from aicity.belt_events import BeltEventStore
 from aicity.db import with_transaction
 from aicity.jobs_settings import STATUSES, JobPlatform, JobsSettings
 from aicity.tasks import utc_now
@@ -248,6 +249,8 @@ class JobsStore:
                 (platform_id, *values, self._today().isoformat(), stamp),
             ).lastrowid
             self._record_project_event(new_id, "found", stamp)
+            # Route and time only, in this same transaction.
+            BeltEventStore(self._conn, self._clock).record("jobs>finance")
             return new_id
 
         project_id = with_transaction(self._conn, work, immediate=True)

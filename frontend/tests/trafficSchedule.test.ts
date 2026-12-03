@@ -9,13 +9,13 @@ import { LOOK } from "../src/belt/look.ts";
 import type { QualityLevel } from "../src/belt/quality.ts";
 import { ASTEROIDS } from "../src/belt/space/orbit.ts";
 import type { AsteroidId } from "../src/belt/surfaceLayout.ts";
+import type { BeltRoute } from "../src/belt/traffic/beltRoute.ts";
 import type { PathContext, TrafficPath } from "../src/belt/traffic/trafficPaths.ts";
 import { ambientPath, returnPath } from "../src/belt/traffic/trafficPaths.ts";
 import {
   createSchedule,
   type Flight,
   type PathFactories,
-  type BeltRoute,
 } from "../src/belt/traffic/trafficSchedule.ts";
 
 const T = LOOK.traffic;

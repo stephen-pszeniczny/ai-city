@@ -22,6 +22,7 @@ import { LOOK } from "../look.ts";
 import { ASTEROIDS } from "../space/orbit.ts";
 import type { QualityLevel } from "../quality.ts";
 import type { AsteroidId } from "../surfaceLayout.ts";
+import type { BeltRoute } from "./beltRoute.ts";
 import type { Vec3 } from "./padPoints.ts";
 import { AMBIENT_STYLES, DATA_STYLE, ROCKET_STYLES, type RocketStyle } from "./rocketStyles.ts";
 import { ease } from "./flightEase.ts";
@@ -34,9 +35,6 @@ import {
   type PathContext,
   type TrafficPath,
 } from "./trafficPaths.ts";
-
-/** A data rocket's route (Task 5 moves this to traffic/beltRoute.ts). */
-export type BeltRoute = "career>jobs" | "jobs>finance";
 
 export type Destination =
   | { kind: "building"; id: BuildingId; home: boolean }

@@ -15,6 +15,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict
 
 from aicity import (
+    belt_routes,
     config,
     flight_routes,
     grocery_routes,
@@ -143,6 +144,7 @@ def create_app(
     jobs_routes.register(app)
     flight_routes.register(app)
     xp_routes.register(app)
+    belt_routes.register(app)
 
     @app.get("/api/health")
     def health() -> dict[str, str]:

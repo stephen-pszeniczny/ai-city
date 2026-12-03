@@ -34,6 +34,7 @@ import sqlite3
 from collections.abc import Callable
 from datetime import UTC, date, datetime
 
+from aicity.belt_events import BeltEventStore
 from aicity.competencies import COMPETENCIES, LIMITS
 from aicity.db import with_transaction
 from aicity.flight_proposals import (
@@ -223,6 +224,9 @@ class FlightStore:
                 raise FlightConflict("That proposal has already been decided.")
             if action != "reject":
                 _APPLY[kind](self, month, proposal_id, applied, stamp)
+                if kind == "resume_change":
+                    # Route and time only, in this same transaction (a refusal undoes it).
+                    BeltEventStore(self._conn, self._clock).record("career>jobs")
             self._finish_if_done(month, stamp)
 
         with_transaction(self._conn, work, immediate=True)
