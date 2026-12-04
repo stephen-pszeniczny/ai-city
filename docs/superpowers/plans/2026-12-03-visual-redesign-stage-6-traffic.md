@@ -419,3 +419,18 @@ Owner's words: "the empty rockets that leave the planets currently only travel b
 - Data rockets (Tasks 6 and 7) land in the destination's visitor bay; if it is taken, the data rocket waits.
 
 Commit: `feat: plain rockets visit other asteroids' visitor bays, launch about once a minute, and stay parked after landing`
+
+### Task 8b: Hologram banner projector (owner revision, 2026-12-04)
+
+Owner's words: "i dont like the way the banner is connected to the notification rocket". Chosen: hologram projector. No tow line. A small emitter on the shuttle's side projects the banner as a hologram: a soft light cone fans out from the emitter to the banner's edge, and the banner flickers in when the shuttle appears.
+
+**Files:** `frontend/src/notifications/Shuttle.tsx`, `frontend/src/notifications/shuttleModel.ts` (the emitter part), `frontend/src/belt/look.ts` (`LOOK.notifications`: cone opacity, flicker timing), `frontend/tests/shuttleModel.test.ts`, `frontend/tests/notifications.test.ts` only where the tow-line geometry is asserted.
+
+**Requirements (tests first):**
+- No tow-line mesh remains; an emitter exists on the shuttle's side facing the banner.
+- The cone's apex is at the emitter and its wide end meets the banner's near edge every frame along the path (no gap, no overshoot).
+- The banner keeps its size, position rule, proportion to MODEL_LENGTH and text; readability beats glow: the cone is soft, behind the banner text, never over it, and dimmer at night than the text.
+- The flicker-in is short (well under a second) and plays once per trip.
+- No per-frame allocation; values in LOOK.notifications; disposed on unmount.
+
+Commit: `feat: notification banner is projected by a hologram emitter on the shuttle`
