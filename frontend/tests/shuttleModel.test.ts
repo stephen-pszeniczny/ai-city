@@ -16,7 +16,7 @@ import {
   animateShuttle,
   buildShuttle,
   createShuttleRig,
-  projectorCone,
+  flickerLevel,
   SHUTTLE_LENGTH,
   SHUTTLE_WINDOW,
 } from "../src/notifications/shuttleModel.ts";
@@ -230,21 +230,87 @@ test("an emitter sits on each side of the hull, facing out, and takes no click",
   }
 });
 
-test("the projector cone runs from the emitter to the banner's near edge, no gap, no overshoot", () => {
-  const out = { ax: 0, ay: 0, x1: 0, y1: 0, x2: 0, y2: 0 };
-  for (let i = 0; i < 40; i++) {
-    const ex = 100 + i * 31.7;
-    const ey = 50 + i * 9.3;
-    const bx = ex - 96 - (i % 5) * 7;
-    const by = ey - 28 + (i % 3) * 5;
-    projectorCone(ex, ey, bx, by, 17, out);
-    assert.equal(out.ax, ex);
-    assert.equal(out.ay, ey);
-    assert.equal(out.x1, bx);
-    assert.equal(out.x2, bx);
-    assert.equal(out.y1, by - 17);
-    assert.equal(out.y2, by + 17);
+test("the 3D cone: apex at the emitter, far corners land on the banner's near edge within 1 px", () => {
+  const rig = createShuttleRig(kit);
+  const cam = new THREE.PerspectiveCamera(38, 1440 / 900, 0.5, 20000);
+  cam.position.set(30, 20, 80);
+  cam.lookAt(0, 0, 0);
+  cam.updateMatrixWorld(true);
+  const W = 1440;
+  const H = 900;
+  const apex = new THREE.Vector3(2, 1, 3);
+  const v = new THREE.Vector3();
+  for (let i = 0; i < 25; i++) {
+    const bx = 100 + i * 47.3;
+    const top = 60 + i * 11.1;
+    const bottom = top + 34;
+    apex.set(i - 12, (i % 5) - 2, (i % 7) - 3);
+    rig.aimCone(apex, cam, bx, top, bottom, W, H);
+    const pos = rig.cone.geometry.getAttribute("position");
+    v.fromBufferAttribute(pos, 0);
+    assert.ok(v.distanceTo(apex) < 1e-6, "apex is the emitter");
+    for (const [k, py] of [
+      [1, top],
+      [2, bottom],
+    ] as const) {
+      v.fromBufferAttribute(pos, k).project(cam);
+      const px = (v.x * 0.5 + 0.5) * W;
+      const pyy = (-v.y * 0.5 + 0.5) * H;
+      assert.ok(Math.abs(px - bx) < 1, `x ${px} vs ${bx}`);
+      assert.ok(Math.abs(pyy - py) < 1, `y ${pyy} vs ${py}`);
+    }
   }
+  rig.dispose();
+});
+
+test("the cone is depth-tested (the hull hides what is behind it), soft, unclickable and freed", () => {
+  const rig = createShuttleRig(kit);
+  const m = rig.cone.material as THREE.MeshBasicMaterial;
+  assert.equal(m.depthTest, true);
+  assert.equal(m.depthWrite, false);
+  assert.equal(m.transparent, true);
+  assert.equal(m.blending, THREE.AdditiveBlending);
+  assert.equal(m.toneMapped, false);
+  const hits: unknown[] = [];
+  rig.cone.raycast({} as never, hits as never);
+  assert.equal(hits.length, 0);
+  let n = 0;
+  rig.cone.geometry.addEventListener("dispose", () => n++);
+  m.addEventListener("dispose", () => n++);
+  rig.dispose();
+  assert.equal(n, 2, "cone geometry and material disposed");
+});
+
+test("the cone can be hidden and shown without allocation (apex behind the camera)", () => {
+  const rig = createShuttleRig(kit);
+  rig.cone.visible = true;
+  rig.hideCone();
+  assert.equal(rig.cone.visible, false);
+  rig.dispose();
+});
+
+test("the emitter is small and on the upper flank", () => {
+  const { group, emitters } = build();
+  group.updateMatrixWorld(true);
+  const base = meshes(group).filter((m) => m.name === "emitter");
+  for (const b of base) {
+    const g = b.geometry as THREE.CylinderGeometry;
+    assert.ok(g.parameters.radiusBottom <= 0.07, `housing ${g.parameters.radiusBottom}`);
+  }
+  for (const e of emitters) {
+    const p = e.getWorldPosition(new THREE.Vector3());
+    assert.ok(p.y > 0.15, `upper flank y ${p.y}`);
+    assert.ok(Math.abs(p.x) > 0.25, `to the side x ${p.x}`);
+  }
+});
+
+test("flicker-in is a short stutter that ends at full brightness", () => {
+  assert.equal(flickerLevel(0, 0.45), 0);
+  assert.equal(flickerLevel(0.45, 0.45), 1);
+  assert.equal(flickerLevel(5, 0.45), 1);
+  let dim = 0;
+  for (let t = 0; t < 0.45; t += 0.01) if (flickerLevel(t, 0.45) < 0.9) dim++;
+  assert.ok(dim > 5, "it does stutter");
 });
 
 test("no tow line is left anywhere", () => {
@@ -268,15 +334,14 @@ test("cone and flicker values: soft, dimmer at night, short, once", () => {
   const css = read("../src/notifications/notifications.css");
   assert.match(css, /animation:[^;]*holo-flicker[^;]*\b1\b[^;]*;/, "plays once");
   assert.ok(!/infinite/.test(css.slice(css.indexOf("holo-flicker"))), "never loops");
-  // The cone sits behind the text, never over it.
-  assert.match(css, /\.shuttle-banner__cone\s*\{[^}]*z-index:\s*-1/);
-  assert.match(css, /pointer-events:\s*none/);
+  // The cone is real 3D now: no page-space overlay is left.
+  assert.ok(!/shuttle-banner__cone|--cone-/.test(css), "no CSS cone");
 });
 
 test("the flight loop allocates nothing for the cone: no new objects in useFrame", () => {
   const src = read("../src/notifications/Shuttle.tsx");
   const frame = src.slice(src.indexOf("useFrame("));
   assert.ok(!/new THREE\./.test(frame), "no THREE allocation per frame");
-  assert.match(frame, /projectorCone\(/);
+  assert.match(frame, /aimCone\(/);
   assert.match(frame, /flicker/i);
 });

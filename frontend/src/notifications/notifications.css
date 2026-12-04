@@ -141,43 +141,9 @@
   outline-offset: 2px;
 }
 
-/* The hologram projector's light cone: a soft cyan fan from the emitter on the shuttle's
-   side to the banner's near edge. Shuttle.tsx sets its shape each frame (--cone-clip, the apex
-   --cone-ax/--cone-ay and --cone-len). It sits behind the text (z-index -1), fades out toward
-   the banner so it never washes over the words, and is dimmer at night than the text. */
-.shuttle-banner__cone {
-  position: absolute;
-  z-index: -1;
-  left: -600px;
-  top: -600px;
-  width: calc(100% + 1200px);
-  height: calc(100% + 1200px);
-  pointer-events: none;
-  opacity: var(--cone-level);
-  clip-path: var(--cone-clip, polygon(0 0, 0 0, 0 0));
-  background: radial-gradient(
-    circle at var(--cone-ax, 0) var(--cone-ay, 0),
-    rgba(127, 232, 255, 1) 0,
-    rgba(127, 232, 255, 0.45) calc(var(--cone-len, 100px) * 0.6),
-    rgba(127, 232, 255, 0.12) var(--cone-len, 100px)
-  );
-}
-
-.shuttle-banner {
-  --cone-level: var(--cone-opacity, 0.26);
-}
-
-.shuttle-banner[data-night="true"] {
-  --cone-level: calc(var(--cone-opacity, 0.26) * var(--cone-night-share, 0.55));
-}
-
-/* The flicker-in: the banner and its cone stutter on like a projection starting, once. */
+/* The flicker-in: the banner stutters on like a projection starting, once (the 3D cone follows the same steps in Shuttle.tsx). */
 .shuttle-banner[data-flicker="on"] .shuttle-banner__text {
   animation: holo-flicker var(--flicker-seconds, 0.45s) steps(1, end) 1 backwards;
-}
-
-.shuttle-banner[data-flicker="on"] .shuttle-banner__cone {
-  animation: holo-flicker-cone var(--flicker-seconds, 0.45s) steps(1, end) 1 backwards;
 }
 
 @keyframes holo-flicker {
@@ -199,28 +165,5 @@
   74%,
   100% {
     opacity: 1;
-  }
-}
-
-/* The cone follows the same stutter, scaled to its own (dimmer) level. */
-@keyframes holo-flicker-cone {
-  0% {
-    opacity: 0;
-  }
-  15% {
-    opacity: calc(var(--cone-level) * 0.85);
-  }
-  28% {
-    opacity: calc(var(--cone-level) * 0.15);
-  }
-  42% {
-    opacity: var(--cone-level);
-  }
-  58% {
-    opacity: calc(var(--cone-level) * 0.4);
-  }
-  74%,
-  100% {
-    opacity: var(--cone-level);
   }
 }

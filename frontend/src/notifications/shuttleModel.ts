@@ -242,21 +242,22 @@ export function buildShuttle(kit: Kit, keep: Kit["keep"] = kit.keep): ShuttleMod
   const lens = keep(
     new THREE.MeshBasicMaterial({ color: 0x7fe8ff, toneMapped: false, fog: false }),
   );
-  const housing = keep(new THREE.CylinderGeometry(0.1, 0.13, 0.08, 14));
-  const lensGeo = keep(new THREE.SphereGeometry(0.075, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2));
+  const housing = keep(new THREE.CylinderGeometry(0.045, 0.06, 0.04, 12));
+  const lensGeo = keep(new THREE.SphereGeometry(0.035, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2));
   const emitters: THREE.Object3D[] = [];
   for (const s of [-1, 1]) {
     const emitter = new THREE.Group();
-    emitter.position.set(s * (R - 0.01), 0.05, -0.2);
-    emitter.rotation.z = -s * (Math.PI / 2); // +y of the parts now points out of the hull
+    emitter.position.set(s * R * Math.cos(0.55) * 0.99, R * Math.sin(0.55) * 0.99, -0.2);
+    emitter.rotation.set(-0.35, 0, -s * (Math.PI / 2 - 0.55)); // +y points out of the hull, a little back
+    emitter.rotation.order = "ZXY";
     const base = new THREE.Mesh(housing, steel);
-    base.position.y = 0.04;
+    base.position.y = 0.02;
     const dome = new THREE.Mesh(lensGeo, lens);
-    dome.position.y = 0.08;
+    dome.position.y = 0.04;
     emitter.add(base, dome);
-    emitters.push(dome);
     // The one mesh the cone starts from, named for the tests and the live check.
     base.name = "emitter";
+    emitters.push(dome);
     group.add(emitter);
   }
   // A small antenna on the top, with a red bead.
@@ -336,25 +337,12 @@ export function buildShuttle(kit: Kit, keep: Kit["keep"] = kit.keep): ShuttleMod
   return { group, robot, nozzles, emitters, head, strobe, phase: 0.3 };
 }
 
-/**
- * The projector cone as a flat triangle in screen pixels: the apex is the emitter (ex, ey) and the
- * wide end is the banner's near edge, a vertical line at x = bx from by - halfH to by + halfH.
- * Writes into `out`; allocates nothing.
- */
-export function projectorCone(
-  ex: number,
-  ey: number,
-  bx: number,
-  by: number,
-  halfH: number,
-  out: { ax: number; ay: number; x1: number; y1: number; x2: number; y2: number },
-): void {
-  out.ax = ex;
-  out.ay = ey;
-  out.x1 = bx;
-  out.y1 = by - halfH;
-  out.x2 = bx;
-  out.y2 = by + halfH;
+/** The flicker-in's brightness steps (0 to 1), spread evenly over the flicker's seconds. */
+const FLICKER = [0, 0.85, 0.15, 1, 0.4, 1, 1] as const;
+/** The projection's brightness `sec` seconds after it starts, over `dur` seconds: a stutter that ends full. Allocates nothing. */
+export function flickerLevel(sec: number, dur: number): number {
+  if (sec >= dur) return 1;
+  return FLICKER[Math.floor((Math.max(0, sec) / dur) * FLICKER.length)]!;
 }
 
 /** Per frame, with the time in seconds: the head turn and the strobe. Allocates nothing. */
@@ -374,6 +362,38 @@ export function createShuttleRig(kit: Kit) {
     ...kit,
     keep: <T extends { dispose(): void }>(x: T) => x,
   });
+  // The hologram projector's light cone: one preallocated triangle, apex at the emitter, the two
+  // far corners on the banner's near edge. Bright at the apex and fading to nothing at the far
+  // end (additive, so the black corners add no light), so it never washes over the banner text.
+  // It is a real mesh in the scene: depth-tested, so the hull hides the part behind it.
+  const coneGeo = own(new THREE.BufferGeometry());
+  const conePos = new THREE.BufferAttribute(new Float32Array(9), 3);
+  conePos.setUsage(THREE.DynamicDrawUsage);
+  coneGeo.setAttribute("position", conePos);
+  coneGeo.setAttribute(
+    "color",
+    new THREE.BufferAttribute(new Float32Array([0.5, 0.91, 1, 0, 0, 0, 0, 0, 0]), 3),
+  );
+  const coneMat = own(
+    new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      vertexColors: true,
+      transparent: true,
+      opacity: LOOK.notifications.coneOpacity,
+      blending: THREE.AdditiveBlending,
+      depthTest: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      toneMapped: false,
+      fog: false,
+    }),
+  );
+  const cone = new THREE.Mesh(coneGeo, coneMat);
+  cone.name = "projectorCone";
+  cone.frustumCulled = false;
+  cone.visible = false;
+  cone.raycast = () => {};
+  const ndc = new THREE.Vector3();
   const nozzles = model.nozzles;
   const prev = nozzles.map(() => new THREE.Vector3());
   const cur = nozzles.map(() => new THREE.Vector3());
@@ -388,6 +408,40 @@ export function createShuttleRig(kit: Kit) {
   return {
     model,
     trails,
+    cone,
+    /**
+     * Points the cone from `apex` (the emitter, world space) at the banner's near edge, a
+     * vertical line at pixel x = bx from `top` to `bottom` on a w by h screen: the far corners
+     * are those two pixels unprojected at the emitter's own depth. Hides it if the emitter
+     * is behind the camera. Allocates nothing.
+     */
+    aimCone(
+      apex: THREE.Vector3,
+      camera: THREE.Camera,
+      bx: number,
+      top: number,
+      bottom: number,
+      w: number,
+      h: number,
+    ) {
+      ndc.copy(apex).project(camera);
+      if (ndc.z >= 1) {
+        cone.visible = false;
+        return;
+      }
+      const z = ndc.z;
+      const nx = (bx / w) * 2 - 1;
+      conePos.setXYZ(0, apex.x, apex.y, apex.z);
+      ndc.set(nx, -((top / h) * 2 - 1), z).unproject(camera);
+      conePos.setXYZ(1, ndc.x, ndc.y, ndc.z);
+      ndc.set(nx, -((bottom / h) * 2 - 1), z).unproject(camera);
+      conePos.setXYZ(2, ndc.x, ndc.y, ndc.z);
+      conePos.needsUpdate = true;
+      cone.visible = true;
+    },
+    hideCone() {
+      cone.visible = false;
+    },
     /**
      * Fire and smoke from each nozzle, spread along the way the nozzle has come since the
      * last frame, so a fast crossing leaves a stream, not a dotted row. Allocates nothing.

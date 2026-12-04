@@ -10,7 +10,7 @@
 // The banner is page text (sharp at any size), moved each frame so it flies behind
 // and a little above the rocket. A small emitter on the shuttle's side (the one nearer the
 // camera) projects it: a soft light cone fans from the emitter to the banner's near edge
-// (drawn by the banner itself, behind its text, see notifications.css), and the banner
+// (a real 3D triangle in the scene: depth-tested, so the hull hides what is behind it), and the banner
 // flickers in once when the shuttle appears. The trail streams straight behind the
 // nozzles, below the cone, so nothing overlaps.
 //
@@ -23,7 +23,7 @@ import * as THREE from "three";
 
 import { LOOK } from "../belt/look";
 import type { Kit } from "../belt/materials";
-import { animateShuttle, createShuttleRig, projectorCone, SHUTTLE_LENGTH } from "./shuttleModel";
+import { animateShuttle, createShuttleRig, flickerLevel, SHUTTLE_LENGTH } from "./shuttleModel";
 import { pointOnPath, shuttlePath } from "./shuttlePath";
 
 const STATION_LENGTH = 44; // scene units, solar panel tip to tip (what you see as its length)
@@ -36,8 +36,6 @@ const ANCHOR = new THREE.Vector3(0, 0.5, -0.35);
 /** Banner position relative to that point on screen: this far behind, this far above. */
 export const BANNER_GAP_PX = 96;
 export const BANNER_LIFT_PX = 28;
-/** The cone's box reaches this far past the banner on every side (the banner CSS uses it too). */
-const CONE_PAD_PX = 600;
 
 /** Dev-only follow camera settings (see devFollow). */
 type ShuttleFollow = { dist: number; side: number; rise: number; ahead?: number };
@@ -46,10 +44,12 @@ type Props = {
   /** The belt's shared materials (the shuttle's hull, steel and lights come from it). */
   kit: Kit;
   banner: RefObject<HTMLDivElement | null>;
+  /** Night dims the projector's cone (the banner text stays as bright). */
+  night: boolean;
   onDone: () => void;
 };
 
-export function Shuttle({ kit, banner, onDone }: Props) {
+export function Shuttle({ kit, banner, night, onDone }: Props) {
   const { camera, controls, size, scene, gl } = useThree() as unknown as {
     camera: THREE.PerspectiveCamera;
     controls: { target: THREE.Vector3 } | null;
@@ -70,7 +70,7 @@ export function Shuttle({ kit, banner, onDone }: Props) {
       follow: new THREE.Vector3(),
       e0: new THREE.Vector3(),
       e1: new THREE.Vector3(),
-      cone: { ax: 0, ay: 0, x1: 0, y1: 0, x2: 0, y2: 0 },
+      flickerFrom: 0,
       w: 0,
       h: 0,
       flickered: false,
@@ -90,7 +90,7 @@ export function Shuttle({ kit, banner, onDone }: Props) {
   // the scene, not in the scaled group; it goes with the shuttle when the flight ends.
   const parts = useMemo(() => createShuttleRig(kit), []);
   useLayoutEffect(() => {
-    scene.add(parts.trails.mesh);
+    scene.add(parts.trails.mesh, parts.cone);
     // Compile its shaders now (with the scene's lights) so the first draw does not hitch.
     const hidden: THREE.Object3D[] = [];
     parts.model.group.traverse((o) => {
@@ -102,12 +102,13 @@ export function Shuttle({ kit, banner, onDone }: Props) {
     try {
       gl.compile(parts.model.group, camera, scene);
       gl.compile(parts.trails.mesh, camera, scene);
+      gl.compile(parts.cone, camera, scene);
     } catch {
       // a warm-up only
     }
     for (const o of hidden) o.visible = false;
     return () => {
-      scene.remove(parts.trails.mesh);
+      scene.remove(parts.trails.mesh, parts.cone);
       parts.dispose();
     };
   }, [parts, scene, gl, camera]);
@@ -143,6 +144,7 @@ export function Shuttle({ kit, banner, onDone }: Props) {
     if (k >= 1) {
       done.current = true;
       if (el) el.style.opacity = "0";
+      parts.hideCone();
       onDone();
       return;
     }
@@ -155,11 +157,15 @@ export function Shuttle({ kit, banner, onDone }: Props) {
     parts.emit(g, dt);
     if (import.meta.env.DEV) devFollow(g);
 
-    if (!el) return;
+    if (!el) {
+      parts.hideCone();
+      return;
+    }
     g.localToWorld(tmp.s.copy(ANCHOR));
     tmp.s.project(camera);
     if (tmp.s.z >= 1) {
       el.style.opacity = "0";
+      parts.hideCone();
       return;
     }
     const x = (tmp.s.x * 0.5 + 0.5) * size.width;
@@ -177,7 +183,8 @@ export function Shuttle({ kit, banner, onDone }: Props) {
       tmp.h = el.offsetHeight;
     }
 
-    // The projector: the emitter nearer the camera is the one on the visible side.
+    // The projector: the emitter nearer the camera is the one on the visible side. The cone is a
+    // real 3D triangle from it to the banner's near edge (x = bx, the box's top to bottom).
     const [a, b] = parts.model.emitters as [THREE.Object3D, THREE.Object3D];
     a.getWorldPosition(tmp.e0);
     b.getWorldPosition(tmp.e1);
@@ -185,29 +192,19 @@ export function Shuttle({ kit, banner, onDone }: Props) {
       tmp.e0.distanceToSquared(camera.position) <= tmp.e1.distanceToSquared(camera.position)
         ? tmp.e0
         : tmp.e1;
-    em.project(camera);
-    if (em.z < 1) {
-      // Everything below is in the banner's own box: its near edge is x = w (right) or 0 (left).
-      const left = goingRight ? bx - tmp.w : bx;
-      const top = by - tmp.h / 2;
-      const ex = (em.x * 0.5 + 0.5) * size.width - left;
-      const ey = (-em.y * 0.5 + 0.5) * size.height - top;
-      const c = tmp.cone;
-      projectorCone(ex, ey, goingRight ? tmp.w : 0, tmp.h / 2, tmp.h / 2, c);
-      const o = CONE_PAD_PX;
-      el.style.setProperty(
-        "--cone-clip",
-        `polygon(${c.ax + o}px ${c.ay + o}px, ${c.x1 + o}px ${c.y1 + o}px, ${c.x2 + o}px ${c.y2 + o}px)`,
-      );
-      el.style.setProperty("--cone-ax", `${c.ax + o}px`);
-      el.style.setProperty("--cone-ay", `${c.ay + o}px`);
-      el.style.setProperty("--cone-len", `${Math.hypot(c.x1 - c.ax, (c.y1 + c.y2) / 2 - c.ay)}px`);
-    }
+    parts.aimCone(em, camera, bx, by - tmp.h / 2, by + tmp.h / 2, size.width, size.height);
     el.style.opacity = "1";
     if (!tmp.flickered) {
       tmp.flickered = true; // the flicker-in plays once per trip, on the first frame it shows
+      tmp.flickerFrom = now;
       el.dataset.flicker = "on";
     }
+    // The cone is dimmer at night than the text, and stutters on with the banner.
+    const n = LOOK.notifications;
+    (parts.cone.material as THREE.MeshBasicMaterial).opacity =
+      n.coneOpacity *
+      (night ? n.coneNightShare : 1) *
+      flickerLevel(now - tmp.flickerFrom, n.flickerSeconds);
   });
 
   return (

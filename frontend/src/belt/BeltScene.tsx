@@ -418,6 +418,7 @@ export function BeltScene({
           key={shuttle.key}
           kit={world.kit}
           banner={shuttle.banner}
+          night={sky.night}
           onDone={shuttle.onDone}
         />
       )}
