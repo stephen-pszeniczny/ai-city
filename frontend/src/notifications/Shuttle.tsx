@@ -1,8 +1,9 @@
 // The notification shuttle: a small white and royal-blue shuttle that flies once
 // across the belt, towing its banner on a glowing line.
 //
-// The shuttle (shuttleModel.ts) is built from the rocket kit: plated hull, a glass
-// cockpit with a small robot at the window, three engine bells, blinking lights. Fire and
+// The shuttle (shuttleModel.ts) is built from the rocket kit's own parts (white plated
+// hull, blue tint, swept fins, engine bells, lights) with a framed glass cockpit and a
+// small robot at the window. Fire and
 // smoke come from its nozzles through the shared trail system (trimmed on Balanced, like
 // the rockets').
 //
@@ -20,9 +21,7 @@ import * as THREE from "three";
 
 import { LOOK } from "../belt/look";
 import type { Kit } from "../belt/materials";
-import { qualityPreset } from "../belt/quality";
-import { createTrails } from "../belt/traffic/trails";
-import { animateShuttle, buildShuttle, SHUTTLE_LENGTH } from "./shuttleModel";
+import { animateShuttle, createShuttleRig, SHUTTLE_LENGTH } from "./shuttleModel";
 import { pointOnPath, shuttlePath } from "./shuttlePath";
 
 const STATION_LENGTH = 44; // scene units, solar panel tip to tip (what you see as its length)
@@ -39,6 +38,9 @@ export const TOW_LIFT_PX = 28;
 const TOW_LENGTH_PX = Math.hypot(TOW_GAP_PX, TOW_LIFT_PX);
 const TOW_ANGLE_DEG = (Math.atan2(TOW_LIFT_PX, TOW_GAP_PX) * 180) / Math.PI;
 
+/** Dev-only follow camera settings (see devFollow). */
+type ShuttleFollow = { dist: number; side: number; rise: number; ahead?: number };
+
 type Props = {
   /** The belt's shared materials (the shuttle's hull, steel and lights come from it). */
   kit: Kit;
@@ -47,11 +49,12 @@ type Props = {
 };
 
 export function Shuttle({ kit, banner, onDone }: Props) {
-  const { camera, controls, size, scene } = useThree() as unknown as {
+  const { camera, controls, size, scene, gl } = useThree() as unknown as {
     camera: THREE.PerspectiveCamera;
     controls: { target: THREE.Vector3 } | null;
     size: { width: number; height: number };
     scene: THREE.Scene;
+    gl: THREE.WebGLRenderer;
   };
   const group = useRef<THREE.Group>(null);
   const started = useRef<number | null>(null);
@@ -62,10 +65,8 @@ export function Shuttle({ kit, banner, onDone }: Props) {
       ahead: new THREE.Vector3(),
       aheadOnScreen: new THREE.Vector3(),
       s: new THREE.Vector3(),
-      nozzle: new THREE.Vector3(),
-      back: new THREE.Vector3(),
       last: -1,
-      emitAcc: 0,
+      follow: new THREE.Vector3(),
     }),
     [],
   );
@@ -77,37 +78,48 @@ export function Shuttle({ kit, banner, onDone }: Props) {
     return { path, scale: SCALE * LOOK.notifications.rocketSize };
   }, []);
 
-  // Built once per flight; its own geometry and materials are freed when it leaves (the
-  // kit's shared ones stay). The trails are world-space, so they live in the scene, not
-  // in the scaled group.
-  const parts = useMemo(() => {
-    const owned: { dispose(): void }[] = [];
-    const own = <T extends { dispose(): void }>(x: T): T => (owned.push(x), x);
-    const model = buildShuttle({ ...kit, keep: own });
-    const trails = createTrails(LOOK.notifications.trailCapacity, { ...kit, keep: own });
-    return { model, trails, dispose: () => owned.forEach((o) => o.dispose()) };
-  }, []);
+  // Built once per flight from the kit's shared materials; the shuttle's own geometry,
+  // materials and trail are freed when it leaves. The trail is world-space, so it lives in
+  // the scene, not in the scaled group; it goes with the shuttle when the flight ends.
+  const parts = useMemo(() => createShuttleRig(kit), []);
   useLayoutEffect(() => {
     scene.add(parts.trails.mesh);
+    // Compile its shaders now (with the scene's lights) so the first draw does not hitch.
+    const hidden: THREE.Object3D[] = [];
+    parts.model.group.traverse((o) => {
+      if (!o.visible) {
+        hidden.push(o);
+        o.visible = true;
+      }
+    });
+    try {
+      gl.compile(parts.model.group, camera, scene);
+      gl.compile(parts.trails.mesh, camera, scene);
+    } catch {
+      // a warm-up only
+    }
+    for (const o of hidden) o.visible = false;
     return () => {
       scene.remove(parts.trails.mesh);
       parts.dispose();
     };
-  }, [parts, scene]);
-  const emitScale = qualityPreset(LOOK.quality.level).particleScale;
+  }, [parts, scene, gl, camera]);
 
-  const emitTrails = (g: THREE.Group, dt: number) => {
-    const n = LOOK.notifications;
-    tmp.emitAcc += dt * n.emitPerSec * n.glowStrength * emitScale;
-    if (tmp.emitAcc < 1) return;
+  /** Dev builds only: a live-check script sets window.__aicityShuttleFollow to ride beside the shuttle, aimed at it every frame. */
+  const devFollow = (g: THREE.Group) => {
+    const f = (window as unknown as { __aicityShuttleFollow?: ShuttleFollow })
+      .__aicityShuttleFollow;
+    if (!f) return;
     g.updateMatrixWorld(true);
-    tmp.back.set(0, 0, -1).transformDirection(g.matrixWorld);
-    for (; tmp.emitAcc >= 1; tmp.emitAcc -= 1) {
-      for (const nozzle of parts.model.nozzles) {
-        nozzle.getWorldPosition(tmp.nozzle);
-        parts.trails.emit(tmp.nozzle, tmp.back, LOOK.traffic.cruiseHeat);
-      }
-    }
+    // Beside it on its left or right (its local x), a little above, at `dist` scene units.
+    tmp.follow
+      .set(f.side, f.rise, f.ahead ?? 0)
+      .normalize()
+      .transformDirection(g.matrixWorld);
+    camera.position.copy(g.position).addScaledVector(tmp.follow, f.dist);
+    controls?.target.copy(g.position);
+    camera.lookAt(g.position);
+    camera.updateMatrixWorld(true);
   };
 
   useFrame((state) => {
@@ -117,7 +129,7 @@ export function Shuttle({ kit, banner, onDone }: Props) {
     const now = state.clock.elapsedTime;
     const dt = tmp.last < 0 ? 0 : Math.min(0.1, now - tmp.last);
     tmp.last = now;
-    parts.trails.update(dt); // the last puffs drift on after the flight is done
+    parts.trails.update(dt);
     if (done.current) return;
     if (started.current === null) started.current = now;
     const k = (now - started.current) / LOOK.notifications.flightSeconds;
@@ -133,7 +145,8 @@ export function Shuttle({ kit, banner, onDone }: Props) {
     g.lookAt(tmp.ahead);
     g.rotateZ(Math.sin(k * Math.PI) * 0.18); // a gentle bank through the turn
     animateShuttle(parts.model, now);
-    emitTrails(g, dt);
+    parts.emit(g, dt);
+    if (import.meta.env.DEV) devFollow(g);
 
     if (!el) return;
     g.localToWorld(tmp.s.copy(HITCH));

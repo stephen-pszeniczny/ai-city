@@ -224,8 +224,8 @@ export const LOOK = {
     /** Engine fire and smoke from the shuttle's nozzles (0 = off, 1 = full). */
     glowStrength: 1.0,
     /** The shuttle's trail: particles (halved on Balanced) and puffs a second from each nozzle. */
-    trailCapacity: 160,
-    emitPerSec: 14,
+    trailCapacity: 400,
+    emitPerSec: 30,
     /** The robot at the window turns its head this far each way (radians), this many times a second. */
     headTurnAngle: 0.55,
     headTurnHz: 0.15,

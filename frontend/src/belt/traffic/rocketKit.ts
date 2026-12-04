@@ -74,11 +74,71 @@ function material(kit: Kit, key: string, make: () => THREE.Material): THREE.Mate
   return mat;
 }
 
-/** A revolved profile along z, from the back to the front. `pts` are [z, radius]. */
-function lathe(pts: [number, number][], seg = 20, plated = false): THREE.BufferGeometry {
+/** The family's pale plated hull (the kit's panel texture, when the kit has one). Shared per kit. */
+export function hullMaterial(kit: Kit): THREE.Material {
+  return material(kit, "hull", () => {
+    const map = (kit.mats as { hull?: THREE.MeshStandardMaterial }).hull?.map ?? null;
+    return new THREE.MeshStandardMaterial({
+      color: 0xe9edf3,
+      map,
+      bumpMap: map,
+      bumpScale: 0.5,
+      roughness: 0.5,
+      metalness: 0.15,
+      emissive: 0x20242c,
+    });
+  });
+}
+
+/** The nose, fins and livery colour (a hex string) as the family paints it. `glow` is the data rocket's lit version. */
+export function tintMaterial(kit: Kit, hex: string, glow = false): THREE.MeshStandardMaterial {
+  return material(kit, `tint:${hex}`, () => {
+    const c = new THREE.Color(hex);
+    return new THREE.MeshStandardMaterial({
+      color: c,
+      roughness: 0.4,
+      metalness: 0.25,
+      emissive: c,
+      emissiveIntensity: glow ? LOOK.traffic.dataGlow : 0.18,
+    });
+  }) as THREE.MeshStandardMaterial;
+}
+
+/** The dark seam colour for panel lines, frames and hatches. */
+export function seamMaterial(kit: Kit): THREE.Material {
+  return material(
+    kit,
+    "seam",
+    () => new THREE.MeshStandardMaterial({ color: 0x353b48, roughness: 0.7, metalness: 0.3 }),
+  );
+}
+
+/** The family's lights: hot engine glow, red and green navigation lamps, and the white strobe. */
+export function lightMaterials(kit: Kit) {
+  return {
+    hot: material(kit, "hot", () => kit.glow("#ff9a3d", 2.2)),
+    red: material(kit, "navRed", () => kit.glow("#ff2a2a", 3)),
+    green: material(kit, "navGreen", () => kit.glow("#2aff6a", 3)),
+    white: material(kit, "strobe", () => kit.glow("#ffffff", 4)),
+  };
+}
+
+/** Whether a strobe at blink phase `phase` (0 to 1) is lit at time t seconds. */
+export const strobeOn = (t: number, phase: number): boolean => (t * 0.9 + phase) % 1 < 0.14;
+
+/** A revolved profile along z, from the back to the front. `pts` are [z, radius]. A partial turn takes phiStart and phiLength (radians). */
+export function lathe(
+  pts: [number, number][],
+  seg = 20,
+  plated = false,
+  phiStart = 0,
+  phiLength = Math.PI * 2,
+): THREE.BufferGeometry {
   const g = new THREE.LatheGeometry(
     pts.map(([z, r]) => new THREE.Vector2(r, z)),
     seg,
+    phiStart,
+    phiLength,
   );
   g.rotateX(Math.PI / 2); // lathe stands along y; turn it to lie along z
   if (plated) {
@@ -92,7 +152,7 @@ function lathe(pts: [number, number][], seg = 20, plated = false): THREE.BufferG
   return g;
 }
 
-function noseProfile(
+export function noseProfile(
   kind: RocketStyle["nose"],
   z0: number,
   len: number,
@@ -115,7 +175,7 @@ function noseProfile(
 }
 
 /** A swept fin standing on +y, root along z from 0 to c, tip height h, thin in x. */
-function finGeometry(c: number, h: number, thick: number): THREE.BufferGeometry {
+export function finGeometry(c: number, h: number, thick: number): THREE.BufferGeometry {
   const sh = new THREE.Shape();
   sh.moveTo(0, 0);
   sh.lineTo(c, 0);
@@ -130,6 +190,25 @@ function finGeometry(c: number, h: number, thick: number): THREE.BufferGeometry 
 
 /** Where "up the side" is at angle a around the axis (a = 0 points to +y). */
 const around = (a: number, r: number): [number, number] => [-Math.sin(a) * r, Math.cos(a) * r];
+
+/** An engine bell (open lip at `tip`, narrowing to the throat) and its hot inner glow cone, built along z. */
+export function bellGeometries(nozzleR: number, bellL: number, tip: number) {
+  const bellOuter: [number, number][] = [];
+  const bellInner: [number, number][] = [];
+  for (let i = 0; i <= 5; i++) {
+    const t = i / 5; // 0 at the lip, 1 at the throat
+    const r = nozzleR * (0.55 + 0.45 * (1 - t) * (1 - t));
+    bellOuter.push([tip + bellL * t, r]);
+    bellInner.unshift([tip + bellL * t, r * 0.86]);
+  }
+  const bell = lathe([...bellOuter, ...bellInner], 16);
+  const glow = new THREE.ConeGeometry(nozzleR * 0.74, bellL * 0.85, 12);
+  glow.rotateX(-Math.PI / 2); // apex aft
+  return { bell, glow };
+}
+
+/** The bell's length as a share of the whole length. */
+export const BELL_SHARE = BELL;
 
 function build(kit: Kit, s: RocketStyle): Built {
   const L = s.length;
@@ -148,29 +227,8 @@ function build(kit: Kit, s: RocketStyle): Built {
   const rAt = (f: number) => R * (1 - ((1 - taper) * Math.max(0, f - 0.15)) / 0.85);
   const zAt = (f: number) => back + hullLen * f;
 
-  const hull = material(kit, "hull", () => {
-    // The kit's plated hull texture (panel seams and rivets), when the kit has one.
-    const map = (kit.mats as { hull?: THREE.MeshStandardMaterial }).hull?.map ?? null;
-    return new THREE.MeshStandardMaterial({
-      color: 0xe9edf3,
-      map,
-      bumpMap: map,
-      bumpScale: 0.5,
-      roughness: 0.5,
-      metalness: 0.15,
-      emissive: 0x20242c,
-    });
-  });
-  const tint = material(kit, `tint:${s.tint}`, () => {
-    const c = new THREE.Color(s.tint);
-    return new THREE.MeshStandardMaterial({
-      color: c,
-      roughness: 0.4,
-      metalness: 0.25,
-      emissive: c,
-      emissiveIntensity: s.glow ? LOOK.traffic.dataGlow : 0.18,
-    });
-  });
+  const hull = hullMaterial(kit);
+  const tint = tintMaterial(kit, s.tint, s.glow);
   const stripeMat = material(
     kit,
     `stripe:${s.stripe}`,
@@ -183,11 +241,7 @@ function build(kit: Kit, s: RocketStyle): Built {
         emissiveIntensity: 0.25,
       }),
   );
-  const seam = material(
-    kit,
-    "seam",
-    () => new THREE.MeshStandardMaterial({ color: 0x353b48, roughness: 0.7, metalness: 0.3 }),
-  );
+  const seam = seamMaterial(kit);
   const glass = material(
     kit,
     "glass",
@@ -201,10 +255,7 @@ function build(kit: Kit, s: RocketStyle): Built {
       }),
   );
   const steel = kit.mats.steel;
-  const hot = material(kit, "hot", () => kit.glow("#ff9a3d", 2.2));
-  const red = material(kit, "navRed", () => kit.glow("#ff2a2a", 3));
-  const green = material(kit, "navGreen", () => kit.glow("#2aff6a", 3));
-  const white = material(kit, "strobe", () => kit.glow("#ffffff", 4));
+  const { hot, red, green, white } = lightMaterials(kit);
 
   // Temporary geometry (disposed once merged) and the pieces placed with it.
   const temps: THREE.BufferGeometry[] = [];
@@ -400,17 +451,9 @@ function build(kit: Kit, s: RocketStyle): Built {
 
   // ---- engines: a bell with an inner glow, hull-side
   const nozzleR = Math.min(R * 0.5, L * 0.05) * (s.engines === 1 ? 1.4 : 1);
-  const bellOuter: [number, number][] = [];
-  const bellInner: [number, number][] = [];
-  for (let i = 0; i <= 5; i++) {
-    const t = i / 5; // 0 at the lip, 1 at the throat
-    const r = nozzleR * (0.55 + 0.45 * (1 - t) * (1 - t));
-    bellOuter.push([tip + bellL * t, r]);
-    bellInner.unshift([tip + bellL * t, r * 0.86]);
-  }
-  const bellGeo = T(lathe([...bellOuter, ...bellInner], 16));
-  const glowGeo = T(new THREE.ConeGeometry(nozzleR * 0.74, bellL * 0.85, 12));
-  glowGeo.rotateX(-Math.PI / 2); // apex aft
+  const bg = bellGeometries(nozzleR, bellL, tip);
+  const bellGeo = T(bg.bell);
+  const glowGeo = T(bg.glow);
   const spots: [number, number][] =
     s.engines === 1
       ? [[0, 0]]
@@ -635,7 +678,7 @@ export function setRocketPhase(group: THREE.Group, deploy: number, t: number): v
   if (!r) return;
   const x = -deploy * (Math.PI - SPLAY);
   for (let i = 0; i < r.legs.length; i++) r.legs[i]!.rotation.x = x;
-  r.strobe.visible = (t * 0.9 + r.phase) % 1 < 0.14;
+  r.strobe.visible = strobeOn(t, r.phase);
 }
 
 /** A soft glow: brightest where the surface faces the camera, fading to nothing at the rim, added to what is behind. */

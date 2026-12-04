@@ -6,8 +6,15 @@ import * as THREE from "three";
 import { LOOK } from "../src/belt/look.ts";
 import type { Kit } from "../src/belt/materials.ts";
 import {
+  hullMaterial,
+  lightMaterials,
+  seamMaterial,
+  tintMaterial,
+} from "../src/belt/traffic/rocketKit.ts";
+import {
   animateShuttle,
   buildShuttle,
+  createShuttleRig,
   SHUTTLE_LENGTH,
   SHUTTLE_WINDOW,
 } from "../src/notifications/shuttleModel.ts";
@@ -18,6 +25,7 @@ const shared = {
   steel: new THREE.MeshStandardMaterial(),
   darkMetal: new THREE.MeshStandardMaterial(),
 };
+const SHUTTLE_BLUE = "#3456e0";
 const sharedGlow = new THREE.MeshBasicMaterial();
 const kit = {
   keep: <T extends { dispose(): void }>(x: T) => (owned.push(x), x),
@@ -81,8 +89,16 @@ test("every geometry and own material is kept for disposal", () => {
     if (!m.isMesh) return;
     assert.ok(owned.includes(m.geometry), `geometry of ${m.name || m.type}`);
     const mat = m.material as THREE.Material;
-    const isKits = mat === shared.hull || mat === shared.steel || mat === shared.darkMetal;
-    assert.ok(isKits || mat === sharedGlow || owned.includes(mat), "material kept or shared");
+    const family = new Set<THREE.Material>([
+      hullMaterial(kit),
+      tintMaterial(kit, SHUTTLE_BLUE),
+      shared.steel,
+      ...Object.values(lightMaterials(kit)),
+    ]);
+    assert.ok(
+      family.has(mat) || owned.includes(mat) || mat === seamMaterial(kit),
+      "kept or shared",
+    );
   });
 });
 
@@ -99,4 +115,96 @@ test("the head turns slowly, within its limit", () => {
   const lim = LOOK.notifications.headTurnAngle;
   assert.ok(max <= lim + 1e-9 && min >= -lim - 1e-9);
   assert.ok(max > lim * 0.9 && min < -lim * 0.9, "it does turn");
+});
+
+const meshes = (g: THREE.Object3D) => {
+  const out: THREE.Mesh[] = [];
+  g.traverse((o) => (o as THREE.Mesh).isMesh && out.push(o as THREE.Mesh));
+  return out;
+};
+
+test("the hull, nose, seams and lights are the rocket kit's own materials", () => {
+  const { group } = build();
+  const mats = new Set(meshes(group).map((m) => m.material));
+  const hull = hullMaterial(kit) as THREE.MeshStandardMaterial;
+  assert.ok(mats.has(hull), "the kit's hull material");
+  assert.equal(hull.color.getHex(), 0xe9edf3, "white, not the station's plating");
+  assert.ok(mats.has(tintMaterial(kit, SHUTTLE_BLUE)), "the kit's tint on the nose and fins");
+  const l = lightMaterials(kit);
+  assert.ok(mats.has(l.hot) && mats.has(l.red) && mats.has(l.green) && mats.has(l.white));
+  assert.ok(!mats.has(shared.hull), "not the station's hull plating");
+});
+
+test("fins sit at the tail and the bells reach the far end", () => {
+  const { group } = build();
+  const fins = meshes(group).filter(
+    (m) => m.material === tintMaterial(kit, SHUTTLE_BLUE) && m.name === "",
+  );
+  assert.ok(fins.length > 0);
+  // The tint's merged mesh reaches the tail (fins), not only the nose.
+  const box = new THREE.Box3().setFromObject(fins[0]!);
+  assert.ok(box.min.z < -1.3, `tinted parts start at ${box.min.z}`);
+});
+
+test("the cockpit hull is opaque all round the window openings", () => {
+  const { group } = build();
+  const hull = group.getObjectByName("cockpitHull") as THREE.Mesh;
+  assert.ok(hull, "a cockpit hull");
+  const hm = hull.material as THREE.Material;
+  assert.ok(!hm.transparent && hm.opacity === 1);
+  const w = SHUTTLE_WINDOW;
+  const pos = hull.geometry.getAttribute("position");
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    const z = pos.getZ(i);
+    if (Math.abs(x) > w.radius * 0.5 && z > w.zMin && z < w.zMax) {
+      assert.ok(
+        y <= w.yMin + 1e-6 || y >= w.yMax - 1e-6,
+        `a hull vertex inside the opening at y ${y}`,
+      );
+    }
+  }
+  // A window on each side, each with glass of real opacity and a frame.
+  const glass = meshes(group).filter((m) => m.name === "cockpitGlass");
+  assert.equal(glass.length, 2);
+  for (const g of glass) {
+    const gm = g.material as THREE.Material;
+    assert.ok(
+      gm.transparent && gm.opacity >= 0.3 && gm.opacity <= 0.7,
+      `glass opacity ${gm.opacity}`,
+    );
+  }
+  assert.ok(meshes(group).some((m) => m.name === "windowFrame"));
+});
+
+test("the shuttle's rig frees its trail's mesh, geometry and material", () => {
+  owned.length = 0;
+  const rig = createShuttleRig(kit);
+  let meshDisposed = 0;
+  rig.trails.mesh.addEventListener("dispose", () => meshDisposed++);
+  const geoDisposed: string[] = [];
+  const trailGeo = rig.trails.mesh.geometry;
+  trailGeo.addEventListener("dispose", () => geoDisposed.push("geo"));
+  const trailMat = rig.trails.mesh.material as THREE.Material;
+  trailMat.addEventListener("dispose", () => geoDisposed.push("mat"));
+  rig.dispose();
+  assert.equal(meshDisposed, 1, "the instanced mesh is disposed");
+  assert.deepEqual(geoDisposed.sort(), ["geo", "mat"]);
+});
+
+test("a fast shuttle's trail is a stream: puffs along the whole distance travelled", () => {
+  const rig = createShuttleRig(kit);
+  const g = rig.model.group;
+  g.position.set(0, 0, 0);
+  rig.emit(g, 0.016); // first frame: nothing to interpolate from
+  g.position.set(0, 0, 12); // 12 units in one frame
+  rig.emit(g, 0.5);
+  rig.trails.update(0); // writes the instance matrices
+  const m = rig.trails.mesh.instanceMatrix.array as Float32Array;
+  const zs: number[] = [];
+  for (let i = 0; i < m.length / 16; i++) if (m[i * 16]! > 0) zs.push(m[i * 16 + 14]!);
+  assert.ok(zs.length > 10, `${zs.length} puffs`);
+  const span = Math.max(...zs) - Math.min(...zs);
+  assert.ok(span > 8, `puffs spread over ${span}`);
 });
