@@ -681,9 +681,9 @@ function haloGeometry(kit: Kit): THREE.BufferGeometry {
 
 /**
  * Per frame: the data rocket's soft pulse (its hull glow and halo swell and ease together, a few
- * per cycle: LOOK dataPulseHz and dataPulseDepth). Does nothing for any other rocket. Allocates nothing.
+ * per cycle: LOOK dataPulseHz and dataPulseDepth), swelling once more with `boost` while it docks. Does nothing for any other rocket. Allocates nothing.
  */
-export function pulseRocket(group: THREE.Group, t: number, night = false): void {
+export function pulseRocket(group: THREE.Group, t: number, night = false, boost = 0): void {
   const g = (group.userData.rocket as RocketRefs | undefined)?.glow;
   if (!g) return;
   const T = LOOK.traffic;
@@ -691,7 +691,9 @@ export function pulseRocket(group: THREE.Group, t: number, night = false): void 
   const k =
     (1 + T.dataPulseDepth * Math.sin(2 * Math.PI * T.dataPulseHz * t)) / (1 + T.dataPulseDepth);
   const m = g.halo.material as THREE.ShaderMaterial;
-  m.opacity = (night ? T.dataHaloOpacity.night : T.dataHaloOpacity.day) * k;
+  // `boost` (0 to 1) is the one extra swell as the rocket docks at the Vault (LOOK vaultDock.glowBoost).
+  const swell = 1 + boost * T.vaultDock.glowBoost;
+  m.opacity = Math.min(1, (night ? T.dataHaloOpacity.night : T.dataHaloOpacity.day) * k * swell);
   m.uniforms.uOpacity!.value = m.opacity;
-  g.tint.emissiveIntensity = T.dataGlow * k;
+  g.tint.emissiveIntensity = T.dataGlow * k * swell;
 }

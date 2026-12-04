@@ -17,7 +17,13 @@ import type { BuildingId } from "../../api";
 import { BELT_HOME } from "../beltHome.ts";
 import { LOOK } from "../look.ts";
 import { ASTEROIDS, orbitPosition } from "../space/orbit.ts";
-import { intrudes, STATION_KEEP_OUT, STATION_TOP_PAD } from "../stationKeepOut.ts";
+import {
+  intrudes,
+  STATION_KEEP_OUT,
+  STATION_TOP_PAD,
+  VAULT_DOCK,
+  VAULT_PORT,
+} from "../stationKeepOut.ts";
 import type { AsteroidId } from "../surfaceLayout.ts";
 import { AMBIENT_STYLES, LONGEST_ROCKET, ROCKET_STYLES } from "./rocketStyles.ts";
 import { stationGap } from "./stationBody.ts";
@@ -25,7 +31,7 @@ import { DESK_SIGHTS, hidesDesk } from "./deskView.ts";
 import {
   poseTmp,
   flightPose,
-  padEnds,
+  padEndsOf,
   startLagSec,
   type PoseEnv,
   type PoseOut,
@@ -69,6 +75,8 @@ export type TrafficPath = {
   /** A visit or homecoming ends at another asteroid's pad or bay: that asteroid and its pad (otherwise the end is at `home`). */
   dest?: AsteroidId;
   destPad?: number;
+  /** A data rocket's flight that ends at the Vault's dock port (a point on the hull) rather than on a pad: no pad at the end, and it arrives along the port's axis. */
+  docks?: boolean;
   /** @internal draws the path again for a new start time. */
   redraw: (t0: number) => void;
 };
@@ -187,14 +195,14 @@ export function trafficCameras(
 
 // ---------------------------------------------------------------- ends
 
-type End = { id: AsteroidId; pad: number } | { fixed: Vec3 };
+type End = { id: AsteroidId; pad: number } | { fixed: Vec3; normal?: Vec3 };
 
 function endPoint(e: End, t: number, ctx: PathContext, out: Vec3): Vec3 {
   if ("fixed" in e) return out.copy(e.fixed);
   return padInto(e.id, e.pad, t, ctx.speed, ctx.growthOf(e.id), out);
 }
 function endNormal(e: End, t: number, out: Vec3): Vec3 {
-  if ("fixed" in e) return out.set(0, 1, 0);
+  if ("fixed" in e) return e.normal ? out.copy(e.normal) : out.set(0, 1, 0);
   return padNormalInto(e.id, e.pad, t, out);
 }
 
@@ -370,7 +378,7 @@ export const endPadOf = (path: TrafficPath): { id: AsteroidId; pad: number } => 
  * Traffic.tsx does), for the checks that look at the take-off and landing.
  */
 export function homePoseRunner(path: TrafficPath, ctx: PathContext, length: number) {
-  const { start: hasStart, end: hasEnd } = padEnds(path.kind);
+  const { start: hasStart, end: hasEnd } = padEndsOf(path);
   const stop = endPadOf(path);
   const env: PoseEnv = {
     padLive: (e, t, out) =>
@@ -417,7 +425,7 @@ export function padHits(
   length = homeRocket(path).length,
 ): number {
   if (!path.home) return 0;
-  const { start: hasStart, end: hasEnd } = padEnds(path.kind);
+  const { start: hasStart, end: hasEnd } = padEndsOf(path);
   const pose = homePoseRunner(path, ctx, length);
   const q = new THREE.Vector3();
   const axis: Vec3[] = Array.from({ length: 7 }, () => new THREE.Vector3());
@@ -1052,7 +1060,7 @@ type Stop = { id: AsteroidId; pad: number };
 export function tripDrawing(
   kind: "visit" | "leave" | "data",
   a: Stop,
-  b: Stop,
+  b: Stop | "vault",
   seed: number,
   t0: number,
   ctx: PathContext,
@@ -1068,26 +1076,35 @@ export function tripDrawing(
   };
 }
 
+/** The Vault's dock port as the far end of a data flight: the point in front of its mouth, and the way out of the mouth (the approach's arm lies along it). */
+const VAULT_END: End = { fixed: VAULT_DOCK, normal: VAULT_PORT.axis.clone().negate() };
+
 function tripVia(
   kind: "visit" | "leave" | "data",
   a: Stop,
-  b: Stop,
+  b: Stop | "vault",
   seed: number,
   t0: number,
   ctx: PathContext,
 ): Steps {
-  const path = newPath(kind, a, b, ctx, a.id, a.pad);
-  path.dest = b.id;
-  path.destPad = b.pad;
+  const dock = b === "vault";
+  const bEnd: End = dock ? VAULT_END : b;
+  const path = newPath(kind, a, bEnd, ctx, a.id, a.pad);
+  if (dock) path.docks = true;
+  else {
+    path.dest = b.id;
+    path.destPad = b.pad;
+  }
   const lag = kind === "visit" ? startLagSec : 0;
   const [c1, c2, from, to, nA, nB, upA, upB, tmp, tmp2, side, chord] = vectors(12);
   const draw = function* (start: number): Generator<void, number, void> {
     const r = mulberry32(seed * 49979687 + 17);
     let best: Saved | null = null;
-    for (let k = 0; k < P.visitTries; k++) {
+    for (let k = 0; k < (dock ? P.dockTries : P.visitTries); k++) {
       drawStats.tries++;
-      const armA = P.visitArm[0] + r() * P.visitArm[1];
-      const armB = P.visitArm[0] + r() * P.visitArm[1];
+      const arms = dock ? P.dockArm : P.visitArm;
+      const armA = arms[0] + r() * arms[1];
+      const armB = dock ? P.dockIn[0] + r() * P.dockIn[1] : arms[0] + r() * arms[1];
       const lead = P.leadBase + r() * P.leadRange;
       // Later tries lift the middle up or down and bow it sideways, away from whatever the first ones met.
       const lift =
@@ -1096,9 +1113,9 @@ function tripVia(
       let seconds = 15;
       for (let it = 0; it < 3; it++) {
         endPoint(a, start, ctx, from);
-        endPoint(b, start + seconds + lag, ctx, to);
+        endPoint(bEnd, start + seconds + lag, ctx, to);
         endNormal(a, start, upA);
-        endNormal(b, start + seconds + lag, upB);
+        endNormal(bEnd, start + seconds + lag, upB);
         chord.copy(to).sub(from);
         const len = chord.length();
         chord.divideScalar(len || 1);
@@ -1111,17 +1128,25 @@ function tripVia(
           (k % 2) * k * P.awayPerTry * 0.3,
         );
         leanToward(nA, tmp.copy(chord), lead);
-        leanToward(
-          nB,
-          awayFromDesk(b.id, b.pad, start + seconds + lag, ctx, tmp),
-          (k % 2) * k * P.awayPerTry * 0.3,
-        );
-        leanToward(nB, tmp.copy(chord).negate(), lead);
+        // The dock port is approached along its own axis, with no lean, lift or bow at that end.
+        if (!dock) {
+          leanToward(
+            nB,
+            awayFromDesk(b.id, b.pad, start + seconds + lag, ctx, tmp),
+            (k % 2) * k * P.awayPerTry * 0.3,
+          );
+          leanToward(nB, tmp.copy(chord).negate(), lead);
+        }
         // The lift and the sideways bow bend the arms; the cone is applied last, so both ends still leave within it.
         for (const [arm, n, up, c, e] of [
           [armA, nA, upA, c1, from],
           [armB, nB, upB, c2, to],
         ] as const) {
+          if (dock && n === nB) {
+            // Straight out of the port's mouth, `arm` scene units.
+            c.copy(e).addScaledVector(up, arm);
+            continue;
+          }
           n.multiplyScalar(arm * len);
           n.y += lift;
           n.addScaledVector(side, bow);

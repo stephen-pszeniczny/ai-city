@@ -32,7 +32,7 @@ import { AMBIENT_STYLES, DATA_STYLE, ROCKET_STYLES, type RocketStyle } from "./r
 import {
   flightPose,
   liftTime,
-  padEnds,
+  padEndsOf,
   poseTmp,
   smooth01,
   type PoseEnv,
@@ -43,6 +43,7 @@ import { findLeaver } from "./dataLeaver";
 import { PRE_SEC, erectorRaise, rollPose, type RollGeom, type RollPoseOut } from "./dataRoll";
 import { setErector } from "./erectorState";
 import { dataDrawing, dataOutDrawing, isLiveRoute } from "./dataPaths";
+import { dockPose, type DockOut } from "./dockPort";
 import { hoverText, pickRocket } from "./trafficHover";
 import {
   ambientPath,
@@ -77,6 +78,12 @@ const rollOut: RollPoseOut = { tailY: 0, tailZ: 0, headY: 0, headZ: 0, deploy: 0
 /** Seconds into the flight proper over which the erector arm may still be moving (it lowers in the hold). */
 const ERECTOR_WINDOW = T.dataRoll.liftHoldSec + T.dataRoll.lowerSec + 0.5;
 
+const dockOut: DockOut = {
+  p: new THREE.Vector3(),
+  h: new THREE.Vector3(),
+  boost: 0,
+  drawn: true,
+};
 const poseTmpV = poseTmp();
 const poseOut: PoseOut = {
   p: new THREE.Vector3(),
@@ -98,6 +105,8 @@ type Active = {
   dest: Destination;
   hasStart: boolean;
   hasEnd: boolean;
+  /** The flight ends at the Vault's dock port: no pad, it slides into the port after its flight and is hidden only inside the sleeve. */
+  docks: boolean;
   start: PadRef;
   end: PadRef;
   flipSet: boolean;
@@ -219,6 +228,7 @@ export function Traffic({
         dest: { kind: "outbound" },
         hasStart: false,
         hasEnd: false,
+        docks: false,
         rocket: null,
         resting: false,
         rest: { id: null, pad: 0 },
@@ -434,8 +444,9 @@ export function Traffic({
     slot.emitAcc = 0;
     slot.phase = "";
     slot.hasStart = slot.hasEnd = false;
+    slot.docks = !!path?.docks;
     if (path) {
-      const ends = padEnds(path.kind);
+      const ends = padEndsOf(path);
       if (ends.start) {
         slot.hasStart = true;
         slot.start.id = path.home ?? null;
@@ -478,9 +489,10 @@ export function Traffic({
     a.frozenU = null;
     a.emitAcc = 0;
     a.phase = "";
-    const ends = padEnds(path.kind);
+    const ends = padEndsOf(path);
     a.hasStart = ends.start;
     a.hasEnd = ends.end;
+    a.docks = !!path.docks;
     a.start.id = path.home ?? null;
     a.start.pad = path.homePad;
     const stop = path.home || a.rocket ? endPadOf(path) : null;
@@ -529,6 +541,7 @@ export function Traffic({
     let heat: number = T.cruiseHeat;
     let burning = false;
     let deploy = 0;
+    let boost = 0;
     if (a.resting) {
       // Standing on its pad or in its bay (the same pose a landing settles into).
       a.phase = "parked";
@@ -554,22 +567,33 @@ export function Traffic({
       if (elapsed >= secs) {
         // On the pad (or gone, where there is none).
         const age = elapsed - secs;
-        if ((a.rocket || a.stays) && a.hasEnd && a.frozenU === null) {
+        if (a.docks && a.frozenU === null) {
+          // At the Vault: it slides nose first into the dock port, glows once, and is hidden once it is inside the sleeve.
+          dockPose(age, L, dockOut);
+          if (!dockOut.drawn) return false;
+          a.phase = "docking";
+          a.u = 1;
+          p.copy(dockOut.p);
+          h.copy(dockOut.h);
+          boost = dockOut.boost;
+          burning = true;
+        } else if ((a.rocket || a.stays) && a.hasEnd && a.frozenU === null) {
           // An own rocket, an ambient arrival or a data rocket stays where it came down: from now on it rests there.
           a.resting = true;
           a.rest.id = a.end.id;
           a.rest.pad = a.end.pad;
           a.path = null;
           return place(a, t, dt);
+        } else {
+          if (!a.hasEnd || (a.frozenU === null && age >= T.settleSec)) return false;
+          a.phase = "landed";
+          a.u = 1;
+          deploy = 1;
+          padLive(a.end, t, live);
+          padUp(a.end, t, n);
+          p.copy(live).addScaledVector(n, L / 2);
+          h.copy(n);
         }
-        if (!a.hasEnd || (a.frozenU === null && age >= T.settleSec)) return false;
-        a.phase = "landed";
-        a.u = 1;
-        deploy = 1;
-        padLive(a.end, t, live);
-        padUp(a.end, t, n);
-        p.copy(live).addScaledVector(n, L / 2);
-        h.copy(n);
       } else if (
         elapsed < 0 &&
         path.kind === "data" &&
@@ -617,7 +641,7 @@ export function Traffic({
         burning = true;
         // A far end has no pad: grow in there, or shrink away.
         if (!a.hasStart) scale = Math.min(scale, smooth01(elapsed / T.fadeSec));
-        if (!a.hasEnd) scale = Math.min(scale, smooth01((secs - elapsed) / T.fadeSec));
+        if (!a.hasEnd && !a.docks) scale = Math.min(scale, smooth01((secs - elapsed) / T.fadeSec));
         // The bay's erector arm lowers again while the rocket sits through the hold.
         if (path.kind === "data" && a.hasStart && a.start.id && elapsed < ERECTOR_WINDOW)
           setErector(a.start.id, erectorRaise(elapsed + PRE_SEC));
@@ -634,7 +658,7 @@ export function Traffic({
     a.group.quaternion.setFromRotationMatrix(tmp.m);
     a.group.position.copy(p);
     setRocketPhase(a.group, deploy, t);
-    if (a.style.glow) pulseRocket(a.group, t, liveState.current.night);
+    if (a.style.glow) pulseRocket(a.group, t, liveState.current.night, boost);
     a.group.scale.setScalar(Math.max(scale, 0.001));
     a.group.visible = scale > 0.02;
     a.pos.copy(p);
@@ -927,6 +951,16 @@ export function Traffic({
         ctl?.update();
         camera.lookAt(aimAt);
         return bay.toArray();
+      },
+      /** Put the camera at `target` plus `offset` (world units), looking at `target`; call it every frame to follow a moving point. */
+      frameAt(target: [number, number, number], offset: [number, number, number]) {
+        const aimAt = new THREE.Vector3(...target);
+        camera.position.copy(aimAt).add(new THREE.Vector3(...offset));
+        const ctl = controls as unknown as { target: THREE.Vector3; update(): void } | null;
+        if (ctl) (ctl as unknown as { minDistance: number }).minDistance = 0.5;
+        ctl?.target.copy(aimAt);
+        ctl?.update();
+        camera.lookAt(aimAt);
       },
       /** An asteroid's own return flight, optionally held at u (0 on the pad, 1 settled). */
       ret(id: AsteroidId, u: number | null = null, seed = 1) {

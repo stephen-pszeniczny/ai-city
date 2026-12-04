@@ -194,9 +194,9 @@ test("the two modules are still the station's labelled, clickable parts", () => 
 /** Meshes before this task: 63 (stub kit, no blinkers). About 40 percent more at most. */
 /**
  * Task 5's armoured Vault replaced 13 meshes with about 54 (its plates, door, ribs and
- * hologram).
+ * hologram). The Vault's dock port (sleeve, closed end, collar, saddles) added 4.
  */
-const MESH_BUDGET = 135;
+const MESH_BUDGET = 139;
 
 test("the station stays within its mesh budget", () => {
   const count = meshesOf(build().group).length;

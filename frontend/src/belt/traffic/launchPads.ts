@@ -90,7 +90,7 @@ export type HangarSize = {
 };
 export const BAY_SIZE: HangarSize = LOOK.traffic.visitorBay.size;
 const BAY_KIND = "pad";
-/** The visitor bay's erector arm (Flight School's): a post beside the launch spot with a boom hinged at the spot's depth. Deck units; the boom swings up to ERECTOR_MAX radians. */
+/** Every visitor bay's erector arm (styled per asteroid, see `erector`): a post beside the launch spot with a boom hinged at the spot's depth. Deck units; the boom swings up to ERECTOR_MAX radians. */
 const ERECTOR_X = 0.62;
 const ERECTOR_Y = 0.45;
 const ERECTOR_LEN = 0.95;
@@ -1010,28 +1010,6 @@ function bayParts(c: Ctx, kit: Kit, spot: FeatureSpot) {
       root.add(sock);
       c.anim.push((t) => (sock.rotation.y = Math.sin((t / V.partSec) * Math.PI * 2) * 0.6));
       part(c, "bay-runway-lights");
-      // The erector: a post beside the launch spot and a boom that lies back along the deck and swings up
-      // while a data rocket is raised upright onto the spot (Traffic writes how far; it lowers again after).
-      const hinge = new THREE.Group();
-      hinge.position.set(ERECTOR_X, ERECTOR_Y, BAY_HINGE_Z);
-      const post = new THREE.Mesh(
-        kit.keep(new THREE.CylinderGeometry(0.045, 0.06, ERECTOR_Y, 8)),
-        P.steel,
-      );
-      post.position.set(ERECTOR_X, ERECTOR_Y / 2, BAY_HINGE_Z);
-      root.add(post);
-      const boom = new THREE.Mesh(
-        kit.keep(new THREE.BoxGeometry(0.06, 0.06, ERECTOR_LEN)),
-        P.steel,
-      );
-      boom.position.z = -ERECTOR_LEN / 2;
-      hinge.add(boom);
-      const tip = new THREE.Mesh(kit.keep(new THREE.SphereGeometry(0.06, 8, 6)), P.lamp);
-      tip.position.z = -ERECTOR_LEN;
-      hinge.add(tip);
-      root.add(hinge);
-      c.anim.push(() => (hinge.rotation.x = erectorOf("career") * ERECTOR_MAX));
-      part(c, "bay-erector");
       break;
     }
     case "library": {
@@ -1066,6 +1044,57 @@ function bayParts(c: Ctx, kit: Kit, spot: FeatureSpot) {
     default:
       part(c, `bay-${spot.kind}`);
   }
+  erector(c, kit, c.style ?? "jobs");
+}
+
+/**
+ * The erector arm beside the bay's launch spot, in each asteroid's own style (LOOK.traffic.visitorBay.erector): a post, and
+ * a boom (twin rails with a rung for some) hinged at the spot's depth that lies back along the deck and swings up while
+ * a data rocket is raised upright onto the spot (Traffic writes how far, per asteroid; it lowers again after).
+ */
+function erector(c: Ctx, kit: Kit, id: string) {
+  const { P, root } = c;
+  const E = LOOK.traffic.visitorBay.erector[id];
+  if (!E) return;
+  const palette: Record<string, THREE.Material> = {
+    steel: P.steel,
+    paint: P.paint,
+    lit: P.lit,
+    dark: P.dark,
+    lamp: P.lamp,
+    white_lamp: P.white_lamp,
+  };
+  const hinge = new THREE.Group();
+  hinge.name = "bay-erector-hinge";
+  hinge.position.set(ERECTOR_X, ERECTOR_Y, BAY_HINGE_Z);
+  const post = new THREE.Mesh(
+    kit.keep(new THREE.CylinderGeometry(0.045, 0.06, ERECTOR_Y, 8)),
+    P.steel,
+  );
+  post.position.set(ERECTOR_X, ERECTOR_Y / 2, BAY_HINGE_Z);
+  root.add(post);
+  const rails = E.twin ? [-0.05, 0.05] : [0];
+  const railGeo = kit.keep(new THREE.BoxGeometry(E.thick, E.thick, ERECTOR_LEN));
+  for (const x of rails) {
+    const boom = new THREE.Mesh(railGeo, palette[E.boom]!);
+    boom.position.set(x, 0, -ERECTOR_LEN / 2);
+    hinge.add(boom);
+  }
+  if (E.twin) {
+    // A lit rung half way between the rails.
+    const rung = new THREE.Mesh(
+      kit.keep(new THREE.BoxGeometry(0.1 + E.thick, E.thick * 0.6, 0.04)),
+      P.lamp,
+    );
+    rung.position.z = -ERECTOR_LEN * 0.55;
+    hinge.add(rung);
+  }
+  const tip = new THREE.Mesh(kit.keep(new THREE.SphereGeometry(0.06, 8, 6)), palette[E.tip]!);
+  tip.position.z = -ERECTOR_LEN;
+  hinge.add(tip);
+  root.add(hinge);
+  c.anim.push(() => (hinge.rotation.x = erectorOf(id) * ERECTOR_MAX));
+  part(c, `bay-erector-${id}`);
 }
 
 /**

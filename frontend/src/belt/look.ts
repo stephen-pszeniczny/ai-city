@@ -424,6 +424,48 @@ export const LOOK = {
       /** Seconds a loop of a bay's own moving part takes, and its status lamps' blink. */
       partSec: 5,
       blinkSec: 1.1,
+      /**
+       * The erector beside each bay's launch spot (a data rocket is raised on it), styled per asteroid: the boom's and
+       * the tip's palette parts ("steel", "paint", "lit", "dark" and "lamp", "white_lamp", "lit"), the boom's thickness, and
+       * whether it is a twin boom (two rails with a lit rung between them).
+       */
+      erector: {
+        career: { boom: "steel", tip: "lamp", thick: 0.06, twin: false },
+        jobs: { boom: "lit", tip: "white_lamp", thick: 0.05, twin: true },
+        gym: { boom: "paint", tip: "lamp", thick: 0.08, twin: false },
+        projects: { boom: "dark", tip: "lit", thick: 0.07, twin: true },
+        relationships: { boom: "paint", tip: "white_lamp", thick: 0.05, twin: false },
+        library: { boom: "steel", tip: "lit", thick: 0.04, twin: true },
+        mail: { boom: "steel", tip: "lamp", thick: 0.06, twin: false },
+      } as Record<
+        string,
+        {
+          boom: "steel" | "paint" | "lit" | "dark";
+          tip: "lamp" | "white_lamp" | "lit";
+          thick: number;
+          twin: boolean;
+        }
+      >,
+    },
+    /**
+     * The Vault's dock port, where the Opportunity Office's data rocket ends its flight: a sleeve lying along
+     * the top of the Vault's hull, open at its back (-z) end, closed at its far end. `x` and `y` are its axis in
+     * station coordinates, `mouthZ` where its open end is, `length` and `bore` (inside radius) its size, `wall`
+     * its thickness. The rocket comes to rest `standoff` in front of the mouth (nose at that distance), slides in
+     * over `slideSec`, and is left undrawn only once its tail is `tailMargin` inside the mouth. `glowBoost` is how
+     * much brighter its glow swells (once) while it slides.
+     */
+    vaultDock: {
+      x: 13.6,
+      y: 3.1,
+      mouthZ: -1.25,
+      length: 2.6,
+      bore: 0.56,
+      wall: 0.09,
+      standoff: 0.5,
+      slideSec: 2.2,
+      tailMargin: 0.15,
+      glowBoost: 1.2,
     },
     /** Seconds before touchdown a landing rocket turns tail-first, and seconds it stays on its pad before it hides. */
     flipSec: 2.4,
@@ -507,7 +549,15 @@ export const LOOK = {
       returnTries: 40,
       /** A visit or homecoming (pad to another asteroid's bay) is drawn up to this many times; the arms are this share of the chord (base, extra); each later try lifts the middle by lift (base, per try) and bows it sideways by up to bow. */
       visitTries: 90,
+      /** A flight to the Vault's dock port is drawn up to this many times (it must go round the solar wings and other asteroids, and arrive along the port's axis). */
+      dockTries: 90,
+      /** ...and drawn again with another seed up to this many times in all until one comes out clear. */
+      dockSeeds: 8,
       visitArm: [0.3, 0.2],
+      /** A flight that ends at the Vault's dock port takes its arms (a share of the chord, base and extra) longer: it must arrive along the port's axis, from the far side of the station for a start on the other side. */
+      dockArm: [0.45, 0.6],
+      /** The docking end's arm, in scene units (base, extra) rather than a share of the chord: the final approach lies along the port's axis for about this far, so it comes in clear of the solar wings whatever the start. */
+      dockIn: [26, 50],
       visitLift: [1, 2.5],
       visitBow: 8,
       /** A visit's cruise time is its arc over the cruise speed, but at least the first and at most the second of these (the asteroids are only 20 to 40 apart: a bare arc would be a five second hop, shorter than the take-off and landing together). */

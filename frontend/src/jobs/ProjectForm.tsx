@@ -5,6 +5,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 
 import { addProject, type PlatformCard, type ProjectView } from "../api";
+import { BELT_EVENTS_KEY } from "../belt/traffic/useBeltEvents";
 
 export function ProjectForm({
   platforms,
@@ -29,6 +30,8 @@ export function ProjectForm({
     mutationFn: addProject,
     onSuccess: (project) => {
       void client.invalidateQueries({ queryKey: ["jobs-projects"] });
+      // A new project flies a data rocket to the Vault: look for it now, not in half a minute.
+      void client.invalidateQueries({ queryKey: [BELT_EVENTS_KEY] });
       onSaved(project);
     },
     onError: (err: Error) => setError(err.message),

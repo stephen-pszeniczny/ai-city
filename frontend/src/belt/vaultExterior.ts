@@ -389,6 +389,48 @@ export function createVaultExterior(kit: Kit): VaultExterior {
     add(group, strut, "vault-radiator-strut");
   }
 
+  // --- Dock port: an armoured sleeve lying along the top of the hull, open at its back (-z) end and shut
+  // at the far end, where the Opportunity Office's data rocket slides in (traffic/dockPort.ts). A gold
+  // collar rings the mouth. The sleeve is opaque, so it hides the rocket once it is inside.
+  {
+    const D = LOOK.traffic.vaultDock;
+    const port = named(new THREE.Group(), "vault-dock-port");
+    port.position.set(D.x - MODULE_X, D.y, D.mouthZ);
+    const outer = D.bore + D.wall;
+    // One opaque double-sided armour material: the sleeve's inside is seen through the mouth.
+    const armour = std({ color: 0xa3adc4, roughness: 0.4, metalness: 0.9, side: THREE.DoubleSide });
+    const sleeve = new THREE.Mesh(
+      geo(
+        new THREE.CylinderGeometry(outer, outer, D.length, seg(32), 1, true).rotateX(Math.PI / 2),
+      ),
+      armour,
+    );
+    sleeve.position.z = D.length / 2;
+    add(port, sleeve, "vault-dock-sleeve");
+    const cap = new THREE.Mesh(geo(new THREE.CircleGeometry(outer, seg(32))), armour);
+    cap.position.z = D.length;
+    add(port, cap, "vault-dock-cap");
+    const collar = new THREE.Mesh(
+      geo(new THREE.TorusGeometry(outer + 0.02, 0.06, 8, seg(32))),
+      gold,
+    );
+    add(port, collar, "vault-dock-collar");
+    // Two saddles (one mesh) carry the sleeve clear above the hull's gold edge strips and lamps, standing on the top plate
+    // between them (the strips run along the top face's two edges, 0.88 either side of the middle).
+    const rise = D.y - 0.3 - 1.95; // from just inside the plate to just inside the sleeve
+    const saddles = [-0.3, 0.3].map((wz) =>
+      new THREE.BoxGeometry(outer * 1.5, rise, 0.3).translate(
+        0,
+        -D.y + 1.95 + rise / 2,
+        wz - D.mouthZ,
+      ),
+    );
+    const saddle = new THREE.Mesh(geo(mergeGeometries(saddles)!), faceMat);
+    saddles.forEach((g) => g.dispose());
+    add(port, saddle, "vault-dock-saddle");
+    group.add(port);
+  }
+
   // --- Hologram: a small gold bar chart and a thin tilting ring, hovering above.
   const holo = named(new THREE.Group(), "vault-hologram");
   holo.position.set(0, HOLO_Y, 0);

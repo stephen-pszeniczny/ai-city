@@ -9,9 +9,17 @@ import { LOOK } from "../src/belt/look.ts";
 import { padInto } from "../src/belt/traffic/padPoints.ts";
 import { padEnds } from "../src/belt/traffic/rocketPose.ts";
 import { dataOutPath, dataPath } from "../src/belt/traffic/dataPaths.ts";
+import { padEndsOf } from "../src/belt/traffic/rocketPose.ts";
+import { VAULT_DOCK, VAULT_PORT, intrudes } from "../src/belt/stationKeepOut.ts";
 import { findLeaver } from "../src/belt/traffic/dataLeaver.ts";
 import { hoverText } from "../src/belt/traffic/trafficHover.ts";
-import { measure, padHits, pointAt, type PathContext } from "../src/belt/traffic/trafficPaths.ts";
+import {
+  headingAt,
+  measure,
+  padHits,
+  pointAt,
+  type PathContext,
+} from "../src/belt/traffic/trafficPaths.ts";
 
 const worlds: { speed: number; growth: (id: string) => number }[] = [
   { speed: 0.02, growth: (id) => (id === "mail" ? 1.3 : id === "career" ? 1.15 : 1) },
@@ -70,8 +78,60 @@ test("career>jobs keeps every clearance rule: rocks, station, cameras, pads, des
   }
 });
 
-test("a route with no live path yet is refused, not drawn wrong", () => {
-  assert.throws(() => dataPath("jobs>finance", 1, ctxOf(worlds[1]!)));
+test("jobs>finance runs from the Opportunity Office's visitor bay to the Vault's dock port, ending at VAULT_DOCK", () => {
+  for (const w of worlds) {
+    for (const [i, seed] of seeds.entries()) {
+      const t0 = starts[i % starts.length]!;
+      const path = dataPath("jobs>finance", seed, ctxOf(w), t0);
+      assert.equal(path.kind, "data");
+      assert.equal(path.home, "jobs");
+      assert.equal(path.homePad, 1);
+      assert.equal(path.dest, undefined, "the far end is a point, not a bay");
+      assert.deepEqual(padEndsOf(path), { start: true, end: false });
+      const p = new THREE.Vector3();
+      const a = padInto("jobs", 1, path.t0, w.speed, w.growth("jobs"), new THREE.Vector3());
+      assert.ok(pointAt(path, 0, p).distanceTo(a) < 1e-6, "starts on the Opportunity Office's bay");
+      assert.ok(pointAt(path, 1, p).distanceTo(VAULT_DOCK) < 1e-6, "ends at VAULT_DOCK at u = 1");
+      const h = headingAt(path, 1, new THREE.Vector3());
+      assert.ok(h.dot(VAULT_PORT.axis) > 0.9999, `seed ${seed}: arrives along the port's axis`);
+    }
+  }
+});
+
+test("jobs>finance keeps every clearance rule: rocks, station, cameras, pads, desks", () => {
+  for (const w of worlds) {
+    for (const [i, seed] of seeds.entries()) {
+      const c = ctxOf(w);
+      const path = dataPath("jobs>finance", seed, c, starts[i % starts.length]!);
+      const m = measure(path, c);
+      assert.equal(m.violation, 0, `seed ${seed}: violation ${m.violation}`);
+      assert.equal(padHits(path, c), 0, `seed ${seed}: pad hits`);
+      assert.equal(m.hides, 0, `seed ${seed}: hides a desk`);
+    }
+  }
+});
+
+test("VAULT_DOCK is on the Vault's side of the station and outside every keep-out box", () => {
+  assert.ok(VAULT_DOCK.x > 6.5 && VAULT_DOCK.x < 15, "over the Vault module, not Mission Control");
+  const half = 1.7;
+  const box = new THREE.Box3(
+    new THREE.Vector3(VAULT_DOCK.x - half, VAULT_DOCK.y - half, VAULT_DOCK.z - half),
+    new THREE.Vector3(VAULT_DOCK.x + half, VAULT_DOCK.y + half, VAULT_DOCK.z + half),
+  );
+  assert.equal(intrudes(box), null);
+  assert.equal(
+    intrudes(new THREE.Box3().setFromCenterAndSize(VAULT_DOCK, new THREE.Vector3())),
+    null,
+  );
+});
+
+test("an unknown route is refused, not drawn wrong", () => {
+  assert.throws(() => dataPath("nowhere>nowhere" as never, 1, ctxOf(worlds[1]!)));
+});
+
+test("the hover text on its way to the Vault uses the display name", () => {
+  const names = { finance: "The Vault" } as unknown as Record<BuildingId, string>;
+  assert.equal(hoverText({ kind: "building", id: "finance", home: false }, names), "To The Vault");
 });
 
 test("the hover text on its way to the Opportunity Office", () => {

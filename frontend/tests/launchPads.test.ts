@@ -19,6 +19,7 @@ import {
   rocketHitsPad,
   withSupports,
 } from "../src/belt/traffic/launchPads.ts";
+import { setErector } from "../src/belt/traffic/erectorState.ts";
 import { padRock } from "../src/belt/traffic/padPoints.ts";
 import { stubKit } from "./growthStub.ts";
 
@@ -552,4 +553,33 @@ test("a bay fits its footprint and height cap, and carries its asteroid's tint, 
       for (const m of [o.material].flat()) assert.ok(kept.has(m), "material not kept");
     });
   }
+});
+
+test("every visitor bay has its own erector, built to the shared kit, raised only by its own asteroid's setting", () => {
+  const styles = new Set<string>();
+  for (const id of BAYED) {
+    const anim: ((t: number) => void)[] = [];
+    const { g } = builtBay(id, { anim });
+    assert.ok((g.userData.parts as string[]).includes(`bay-erector-${id}`), `${id} has no erector`);
+    const hinge = g.getObjectByName("bay-erector-hinge")!;
+    assert.ok(hinge, `${id}: no boom hinge`);
+    // The boom lies back along the deck (no turn) until its asteroid's erector is raised.
+    const reach = (): number => {
+      for (const f of anim) f(0);
+      return hinge.rotation.x;
+    };
+    assert.equal(reach(), 0, `${id} starts down`);
+    setErector(id, 1);
+    assert.ok(reach() > 1.2, `${id} raised`);
+    for (const other of BAYED) {
+      if (other === id) continue;
+      const a: ((t: number) => void)[] = [];
+      const o = builtBay(other, { anim: a }).g.getObjectByName("bay-erector-hinge")!;
+      for (const f of a) f(0);
+      assert.equal(o.rotation.x, 0, `${other} moved with ${id}`);
+    }
+    setErector(id, 0);
+    styles.add(JSON.stringify(LOOK.traffic.visitorBay.erector[id]));
+  }
+  assert.equal(styles.size, BAYED.length, "each asteroid styles its erector its own way");
 });

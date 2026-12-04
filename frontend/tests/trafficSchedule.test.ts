@@ -598,6 +598,29 @@ test("a data rocket leaves from Flight School's bay, so it waits while that bay 
   assert.equal(flew, 1);
 });
 
+test("jobs>finance leaves from the Opportunity Office's bay, so it waits while that bay is taken", () => {
+  const s = stubsWithOut();
+  const sched = createSchedule({ quality: "high", seed: 3, ctx, paths: s.paths });
+  assert.equal(sched.claimBay("jobs"), true);
+  sched.enqueueData("jobs>finance");
+  let i = 0;
+  let flew = 0;
+  for (; i < 60 * 300; i++) {
+    for (const f of sched.tick(i * DT, false, seen).launched) if (f.path.kind === "data") flew++;
+  }
+  assert.equal(flew, 0, "launched from a taken bay");
+  sched.releaseBay("jobs");
+  for (let n = 0; n < 60 * 300; n++, i++) {
+    for (const f of sched.tick(i * DT, false, seen).launched) {
+      if (f.path.kind !== "data") continue;
+      flew++;
+      assert.deepEqual(f.dest, { kind: "building", id: "finance", home: false });
+      assert.equal(f.stays, false, "nothing parks at the Vault");
+    }
+  }
+  assert.equal(flew, 1);
+});
+
 test("a data rocket parks in the bay for the visit stay range, then flies outbound and frees the bay", () => {
   const s = stubsWithOut();
   const sched = createSchedule({ quality: "high", seed: 5, ctx, paths: s.paths });

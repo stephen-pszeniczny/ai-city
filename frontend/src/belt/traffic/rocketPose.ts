@@ -26,6 +26,12 @@ export function padEnds(kind: PathKind): { start: boolean; end: boolean } {
   return { start: kind !== "inbound", end: kind !== "outbound" };
 }
 
+/** `padEnds` for a path: a data rocket that docks at the Vault ends at a port on the hull, not on a pad. */
+export function padEndsOf(path: TrafficPath): { start: boolean; end: boolean } {
+  const e = padEnds(path.kind);
+  return path.docks ? { start: e.start, end: false } : e;
+}
+
 /** The pads' live positions and ups, at time t (the rocket's resting point and the pad's normal). */
 export type PoseEnv = {
   padLive(end: "start" | "end", t: number, out: Vec3): Vec3;
