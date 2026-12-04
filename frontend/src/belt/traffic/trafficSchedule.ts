@@ -32,6 +32,7 @@ import type { AsteroidId } from "../surfaceLayout.ts";
 import type { BeltRoute } from "./beltRoute.ts";
 import type { Vec3 } from "./padPoints.ts";
 import { AMBIENT_STYLES, DATA_STYLE, ROCKET_STYLES, type RocketStyle } from "./rocketStyles.ts";
+import { PRE_SEC } from "./dataRoll.ts";
 import { ease } from "./flightEase.ts";
 import {
   ambientDrawing,
@@ -460,6 +461,9 @@ export function createSchedule(opts: ScheduleOpts): Schedule {
     const f = launch(t, dataReady, DATA_STYLE, THERE[to]!);
     if (!f) return false;
     // The bay is claimed at launch; on landing the claim becomes a hold (the rocket stays parked).
+    // The rocket rolls out of its hangar and is raised upright first (Traffic draws that); the flight proper, with its engine-lit hold, starts after.
+    f.startedAt = t + PRE_SEC;
+    shiftStart(f.path, f.startedAt);
     f.stays = isBayed(to);
     if (f.stays) reserved[idx(to)] = true;
     dataOut++;

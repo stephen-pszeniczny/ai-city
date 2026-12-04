@@ -7,7 +7,7 @@ import * as THREE from "three";
 import type { BuildingId } from "../src/api.ts";
 import { LOOK } from "../src/belt/look.ts";
 import { padInto } from "../src/belt/traffic/padPoints.ts";
-import { padEnds, rollOutLeft } from "../src/belt/traffic/rocketPose.ts";
+import { padEnds } from "../src/belt/traffic/rocketPose.ts";
 import { dataOutPath, dataPath } from "../src/belt/traffic/dataPaths.ts";
 import { findLeaver } from "../src/belt/traffic/dataLeaver.ts";
 import { hoverText } from "../src/belt/traffic/trafficHover.ts";
@@ -106,24 +106,6 @@ test("the data rocket's look values live in LOOK.traffic", () => {
   assert.equal(typeof T.dataHaloOpacity.night, "number");
   for (const k of ["dataPulseHz", "dataPulseDepth", "dataHaloScale", "dataTrailMix"] as const)
     assert.equal(typeof T[k], "number", k);
-});
-
-test("no grow-in: the data rocket rolls out of the hangar at full scale during the hold", () => {
-  const T = LOOK.traffic as Record<string, unknown>;
-  assert.equal(T.dataGrowSec, undefined, "the grow-in is gone");
-  assert.equal(typeof T.dataRollOut, "number");
-  assert.ok((T.dataRollOut as number) > 0);
-  assert.equal(rollOutLeft("data", 0), 1, "starts inside the hangar");
-  assert.equal(rollOutLeft("data", LOOK.traffic.holdSec), 0, "on the deck when the hold ends");
-  assert.equal(rollOutLeft("data", LOOK.traffic.holdSec + 3), 0);
-  let prev = 1;
-  for (let k = 1; k <= 16; k++) {
-    const v = rollOutLeft("data", (k / 16) * LOOK.traffic.holdSec);
-    assert.ok(v <= prev && v >= 0, "rolls out steadily");
-    prev = v;
-  }
-  for (const kind of ["outbound", "inbound", "return", "visit", "leave"] as const)
-    assert.equal(rollOutLeft(kind, 0), 0, `${kind} does not roll out`);
 });
 
 test("the leaving rocket is found by its bay, or while it has only just come down; never a second one", () => {

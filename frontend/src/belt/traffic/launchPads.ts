@@ -15,6 +15,7 @@ import * as THREE from "three";
 import { builder, palette, type Builder, type Palette } from "../growth/parts.ts";
 import type { Ground } from "../growth/ground.ts";
 import { LOOK } from "../look.ts";
+import { erectorOf } from "./erectorState.ts";
 import type { Kit } from "../materials.ts";
 import type { AsteroidId, FeatureSpot } from "../surfaceLayout.ts";
 
@@ -89,6 +90,12 @@ export type HangarSize = {
 };
 export const BAY_SIZE: HangarSize = LOOK.traffic.visitorBay.size;
 const BAY_KIND = "pad";
+/** The visitor bay's erector arm (Flight School's): a post beside the launch spot with a boom hinged at the spot's depth. Deck units; the boom swings up to ERECTOR_MAX radians. */
+const ERECTOR_X = 0.62;
+const ERECTOR_Y = 0.45;
+const ERECTOR_LEN = 0.95;
+const ERECTOR_MAX = 1.31;
+const BAY_HINGE_Z = BAY_SIZE.cradleZ;
 /** The layout's kind for a visitor bay (an asteroid's own, on its flank, empty until a visitor lands). */
 const BAY_SPOT = "visitorBay";
 /** The size a hangar spot is built to. */
@@ -1003,6 +1010,28 @@ function bayParts(c: Ctx, kit: Kit, spot: FeatureSpot) {
       root.add(sock);
       c.anim.push((t) => (sock.rotation.y = Math.sin((t / V.partSec) * Math.PI * 2) * 0.6));
       part(c, "bay-runway-lights");
+      // The erector: a post beside the launch spot and a boom that lies back along the deck and swings up
+      // while a data rocket is raised upright onto the spot (Traffic writes how far; it lowers again after).
+      const hinge = new THREE.Group();
+      hinge.position.set(ERECTOR_X, ERECTOR_Y, BAY_HINGE_Z);
+      const post = new THREE.Mesh(
+        kit.keep(new THREE.CylinderGeometry(0.045, 0.06, ERECTOR_Y, 8)),
+        P.steel,
+      );
+      post.position.set(ERECTOR_X, ERECTOR_Y / 2, BAY_HINGE_Z);
+      root.add(post);
+      const boom = new THREE.Mesh(
+        kit.keep(new THREE.BoxGeometry(0.06, 0.06, ERECTOR_LEN)),
+        P.steel,
+      );
+      boom.position.z = -ERECTOR_LEN / 2;
+      hinge.add(boom);
+      const tip = new THREE.Mesh(kit.keep(new THREE.SphereGeometry(0.06, 8, 6)), P.lamp);
+      tip.position.z = -ERECTOR_LEN;
+      hinge.add(tip);
+      root.add(hinge);
+      c.anim.push(() => (hinge.rotation.x = erectorOf("career") * ERECTOR_MAX));
+      part(c, "bay-erector");
       break;
     }
     case "library": {

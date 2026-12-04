@@ -453,8 +453,28 @@ export const LOOK = {
     dataHaloScale: 1.5,
     dataHaloOpacity: { day: 0.3, night: 0.7 },
     dataTrailMix: 0.9,
-    /** How far back inside its hangar a data rocket starts (deck units, times the asteroid's growth): it rolls out onto the bay deck at full size during the engine-lit hold. */
-    dataRollOut: 2.2,
+    /**
+     * A data rocket's pre-launch, before the usual engine-lit hold: it rolls out of Flight School's visitor hangar
+     * lying down on a trolley (`rollSec`), is raised upright onto the bay's launch spot by an erector arm
+     * (`erectSec`), and the arm lowers again within the hold (stays up `liftHoldSec`, then `lowerSec`).
+     * `lowY` is the lying rocket's axis height above the deck while it is in the mouth (the opening is 1.0 high);
+     * `riseFrom` / `riseTo` are the distances the tail has come out past the mouth over which the trolley
+     * lifts it clear of the cradle plate (`clear` above it). `profile` is the rocket's reach from its axis at eight
+     * stations, tail to nose, folded for the roll and with the legs out for the stand (a test ties them to the built rocket).
+     */
+    dataRoll: {
+      rollSec: 2,
+      erectSec: 1.5,
+      liftHoldSec: 0.3,
+      lowerSec: 1.0,
+      lowY: 0.6,
+      riseFrom: 0.07,
+      riseTo: 0.22,
+      clear: 0.04,
+      reach: 0.34,
+      profile: [0.34, 0.35, 0.17, 0.17, 0.19, 0.11, 0.09, 0.06],
+      profileLegs: [0.47, 0.35, 0.17, 0.13, 0.19, 0.11, 0.09, 0.06],
+    },
     /** Seconds the fire trail lasts, scaled by fireShare. */
     trailLife: 1.4,
     /** Seconds a smoke puff grows and fades. */

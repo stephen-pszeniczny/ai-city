@@ -25,7 +25,7 @@ import type { Kit } from "../materials";
 import { qualityPreset } from "../quality";
 import { STATION_TOP_PAD } from "../stationKeepOut";
 import type { AsteroidId } from "../surfaceLayout";
-import { padInto, padNormalInto, rockCentreWorld, type Vec3 } from "./padPoints";
+import { padGeometryOf, padInto, padNormalInto, rockCentreWorld, type Vec3 } from "./padPoints";
 import { buildRocket, legDeploy, pulseRocket, setRocketPhase } from "./rocketKit";
 import { ASTEROIDS } from "../space/orbit";
 import { AMBIENT_STYLES, DATA_STYLE, ROCKET_STYLES, type RocketStyle } from "./rocketStyles";
@@ -34,13 +34,14 @@ import {
   liftTime,
   padEnds,
   poseTmp,
-  rollOutLeft,
   smooth01,
   type PoseEnv,
   type PoseOut,
 } from "./rocketPose";
 import { createTrails } from "./trails";
 import { findLeaver } from "./dataLeaver";
+import { PRE_SEC, erectorRaise, rollPose, type RollGeom, type RollPoseOut } from "./dataRoll";
+import { setErector } from "./erectorState";
 import { dataDrawing, dataOutDrawing, isLiveRoute } from "./dataPaths";
 import { hoverText, pickRocket } from "./trafficHover";
 import {
@@ -62,6 +63,19 @@ const OWN_IDS = ASTEROIDS.map((a) => a.id as AsteroidId);
 /** Most rockets shown at once: the seven asteroid rockets (always shown), the other flights, plus any still settling, plus a few forced by a preview. */
 /** Own rockets, the three parked ambient ones, the parked data rockets, the ones in the air, and a few spare. */
 const MAX_ACTIVE = OWN_IDS.length + 3 + T.dataRockets + T.maxInAir + 2;
+
+const rollGeom: RollGeom = {
+  depth: 0,
+  mouthH: 0,
+  restY: 0,
+  restZ: 0,
+  plateTop: 0,
+  lean: 0,
+  length: 0,
+};
+const rollOut: RollPoseOut = { tailY: 0, tailZ: 0, headY: 0, headZ: 0, deploy: 0, scale: 1 };
+/** Seconds into the flight proper over which the erector arm may still be moving (it lowers in the hold). */
+const ERECTOR_WINDOW = T.dataRoll.liftHoldSec + T.dataRoll.lowerSec + 0.5;
 
 const poseTmpV = poseTmp();
 const poseOut: PoseOut = {
@@ -556,6 +570,41 @@ export function Traffic({
         padUp(a.end, t, n);
         p.copy(live).addScaledVector(n, L / 2);
         h.copy(n);
+      } else if (
+        elapsed < 0 &&
+        path.kind === "data" &&
+        a.frozenU === null &&
+        a.hasStart &&
+        a.start.id
+      ) {
+        // Before the flight proper: the data rocket rolls out of the hangar lying down, and the erector raises it onto the spot.
+        const tau = elapsed + PRE_SEC;
+        const pg = padGeometryOf(a.start.id, a.start.pad);
+        const g = Math.max(0.5, world.ctx.growthOf(a.start.id));
+        rollGeom.depth = pg.hangar!.depth;
+        rollGeom.mouthH = pg.hangar!.mouthH;
+        rollGeom.restY = pg.rest[1];
+        rollGeom.restZ = pg.rest[2];
+        rollGeom.plateTop = pg.top;
+        rollGeom.lean = Math.atan2(pg.axis[2], pg.axis[1]);
+        // The bay is drawn grown by `g`, the rocket is not: work in deck units, with the rocket that much shorter.
+        rollGeom.length = L / g;
+        rollPose(tau, rollGeom, rollOut);
+        padLive(a.start, t, live);
+        padUp(a.start, t, n);
+        tmp.d.set(n.x, 0, n.z).normalize(); // out through the mouth
+        const half = rollGeom.length / 2;
+        const dz = rollOut.tailZ - rollGeom.restZ + rollOut.headZ * half;
+        const dy = rollOut.tailY - rollGeom.restY + rollOut.headY * half;
+        p.copy(live).addScaledVector(tmp.d, dz * g);
+        p.y += dy * g;
+        h.copy(tmp.d).multiplyScalar(rollOut.headZ);
+        h.y = rollOut.headY;
+        a.phase = "rollout";
+        a.u = 0;
+        deploy = rollOut.deploy;
+        scale = rollOut.scale;
+        setErector(a.start.id, erectorRaise(tau));
       } else {
         const u = elapsed / secs;
         a.u = u;
@@ -569,15 +618,9 @@ export function Traffic({
         // A far end has no pad: grow in there, or shrink away.
         if (!a.hasStart) scale = Math.min(scale, smooth01(elapsed / T.fadeSec));
         if (!a.hasEnd) scale = Math.min(scale, smooth01((secs - elapsed) / T.fadeSec));
-        // A data rocket starts inside its source bay's hangar and rolls out onto the deck during the hold, at full size.
-        const left = rollOutLeft(path.kind, elapsed);
-        if (left > 0 && a.hasStart && a.start.id) {
-          const g = world.ctx.growthOf(a.start.id);
-          rockCentreWorld(a.start.id, t, orbitSpeed, g, tmp.d);
-          tmp.d.sub(p).setY(0);
-          if (tmp.d.lengthSq() > 1e-6)
-            p.addScaledVector(tmp.d.normalize(), left * T.dataRollOut * g);
-        }
+        // The bay's erector arm lowers again while the rocket sits through the hold.
+        if (path.kind === "data" && a.hasStart && a.start.id && elapsed < ERECTOR_WINDOW)
+          setErector(a.start.id, erectorRaise(elapsed + PRE_SEC));
       }
     }
     // Orientation: nose along h, roll carried along (so it never jumps).
@@ -770,6 +813,8 @@ export function Traffic({
             rest: a.resting ? { ...a.rest } : null,
             phase: a.phase,
             u: a.u,
+            /** Seconds since the flight proper began (negative while the data rocket rolls out and is raised). */
+            since: clock.elapsedTime - a.startedAt,
             secs: a.path?.seconds ?? 0,
             frozen: a.frozenU !== null,
             visible: a.group.visible,

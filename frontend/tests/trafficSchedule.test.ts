@@ -654,3 +654,24 @@ test("an outbound data rocket does not count as a plain rocket and never blocks 
   assert.ok(outbound >= 3, `${outbound} fly-offs`);
   assert.ok(plain > 20, `${plain} plain launches`);
 });
+
+test("a data flight's engine-lit hold and take-off start after the roll-out and the erect", () => {
+  const s = stubsWithOut();
+  const sched = createSchedule({ quality: "high", seed: 3, ctx, paths: s.paths });
+  sched.enqueueData("career>jobs");
+  const pre = T.dataRoll.rollSec + T.dataRoll.erectSec;
+  let checked = false;
+  for (let i = 0; i < 60 * 300 && !checked; i++) {
+    const t = i * DT;
+    for (const f of sched.tick(t, false, seen).launched) {
+      if (f.path.kind !== "data") continue;
+      assert.ok(
+        Math.abs(f.startedAt - (t + pre)) < 1e-9,
+        "the flight proper starts after the pre-launch",
+      );
+      assert.ok(Math.abs(f.path.t0 - f.startedAt) < 1e-9, "its ends are live from then");
+      checked = true;
+    }
+  }
+  assert.ok(checked);
+});

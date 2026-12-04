@@ -43,13 +43,6 @@ export const poseTmp = (): PoseTmp => ({
   back: new THREE.Vector3(),
 });
 
-/**
- * A data rocket starts inside its source bay's hangar and rolls out onto the deck during the engine-lit
- * hold (it is never scaled up from nothing): the share of the roll-out still to go (1 inside, 0 on the deck).
- */
-export const rollOutLeft = (kind: PathKind, elapsed: number): number =>
-  kind === "data" ? 1 - smooth01(elapsed / T.holdSec) : 0;
-
 /** Seconds into the climb: zero while the rocket idles on its pad (holdSec), then the time since. */
 export const liftTime = (elapsed: number, hasStart: boolean): number =>
   hasStart ? Math.max(0, elapsed - T.holdSec) : elapsed;
