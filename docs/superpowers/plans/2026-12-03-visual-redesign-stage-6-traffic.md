@@ -396,3 +396,26 @@ Owner feedback (2026-12-03), verbatim essentials:
 - More data routes as other buildings are built, one at a time. The owner chooses each.
 - The Post Office rename.
 - Camera flight routes that avoid asteroids. That is the existing deferred item; this stage keeps rockets clear of asteroids but does not change camera flights.
+
+### Task 5b: Visiting rockets, visitor bays, calmer schedule (owner revision, 2026-12-03)
+
+Owner's words: "the empty rockets that leave the planets currently only travel back to their own planet, they also go off more frequently than necessary, there doesnt even need to be multiple going at the same time or even 1 going all times, it can be reduced to less frequent. have those blank rockets travel to different asteroids." Then: "have each planet have their own version of a hanger bay (this doesnt apply to the post office) that doesnt normally hold a rocket and is only there for landing other rockets. also it appears that once the rockets land they disappear they dont stay permanent." Frequency chosen: about once a minute.
+
+**Files:**
+- Modify: `frontend/src/belt/look.ts` (`LOOK.traffic`: plain-launch gap about 45 to 90 s; at most 1 plain rocket in the air; visit stay range; visitor-bay sizes)
+- Modify: `frontend/src/belt/traffic/trafficSchedule.ts` (plain flights are visits: home → another asteroid's visitor bay, park, later visit → home; the bay and the home pad are occupancy-tracked so two rockets never share one; data rockets still go through `enqueueData` and do not count toward the plain limit)
+- Modify: `frontend/src/belt/traffic/trafficPaths.ts` (a `visitPath(from, to, …)` pad-to-bay and bay-to-pad, same clearance checks and the same pose function; the approved flight and landing feel is unchanged)
+- Modify: `frontend/src/belt/traffic/launchPads.ts`, `padPoints.ts`, `surfaceLayout.ts`/`surfaceFeatures.ts` (one visitor bay per asteroid except the Post Office, each styled to its asteroid (related, not identical, no copy-paste), built into the rock like the Post Office hangar but smaller, never in the desk-view rectangles and never touching the asteroid's own pad or features; the Post Office keeps its two hangars)
+- Modify: `frontend/src/belt/traffic/Traffic.tsx` (parked rockets: every rocket is always shown, either flying or parked on its pad or bay; touchdown hands the rocket to its parked spot with no pop; hover on a flying visitor reads "To {name}", and on the way back "Home to {name}")
+- Tests: `trafficSchedule.test.ts`, `trafficPaths.test.ts`, `launchPads.test.ts`, `surfaceLayout.test.ts`
+
+**Requirements (tests first):**
+- Over a simulated hour, plain launches average 45 to 90 s apart; never more than 1 plain rocket in the air; the sky is empty a good share of the time.
+- Every plain trip goes to a different asteroid than it started from, and every visitor eventually goes home; destinations vary (no asteroid gets all the visits).
+- No pad or bay ever holds two rockets; a rocket never launches toward an occupied bay.
+- Each of the seven own asteroids has exactly one visitor bay; the Post Office has none beyond its two hangars; bays clear the desk-view rectangles, the own pad, the surface features, and growth up to 1.3.
+- A landed rocket stays drawn at its spot: the parked count plus flying count always equals the number of rockets.
+- Visit paths keep every clearance test the home paths keep, through `padEnds`.
+- Data rockets (Tasks 6 and 7) land in the destination's visitor bay; if it is taken, the data rocket waits.
+
+Commit: `feat: plain rockets visit other asteroids' visitor bays, launch about once a minute, and stay parked after landing`
