@@ -14,7 +14,13 @@ import { ASTEROIDS, orbitPosition } from "../space/orbit.ts";
 import { rockGeometry } from "../space/rock.ts";
 import { placeSpot } from "../surfaceFeatures.ts";
 import { type AsteroidId, featureLayout, type FeatureSpot } from "../surfaceLayout.ts";
-import { hangarSeat, type PadGeometry, padGeometry, withSupports } from "./launchPads.ts";
+import {
+  hangarSeat,
+  hangarSizeOf,
+  type PadGeometry,
+  padGeometry,
+  withSupports,
+} from "./launchPads.ts";
 
 export type Vec3 = THREE.Vector3;
 
@@ -43,7 +49,13 @@ function padSpots(id: AsteroidId): FeatureSpot[] {
   const l = featureLayout(id);
   // The Post Office has a second flank pad among its features: a rocket terminal.
   const extra = id === "mail" ? l.features.filter((f) => f.kind === "pad" && f.onSide) : [];
-  return [l.pad, ...extra];
+  // Every other asteroid's visitor bay is its pad number 1.
+  return [l.pad, ...extra, ...(l.bay ? [l.bay] : [])];
+}
+
+/** The pad number of an asteroid's visitor bay, or null (the Post Office has hangars, not a bay). */
+export function bayPadOf(id: AsteroidId): number | null {
+  return featureLayout(id).bay ? 1 : null;
 }
 
 function rockOf(id: AsteroidId): Rock {
@@ -63,7 +75,8 @@ function rockOf(id: AsteroidId): Rock {
     if (geom.kind === "hangar") {
       geom = withSupports(
         geom,
-        hangarSeat(ground, (spot.angleDeg * Math.PI) / 180, pos, quat).supports,
+        hangarSeat(ground, (spot.angleDeg * Math.PI) / 180, pos, quat, hangarSizeOf(spot.kind))
+          .supports,
       );
     } else placeSpot(ground, spot, pos, quat);
     // `pos` is the spot's base plane; the rocket rests where the geometry says (platform deck, cradle seat) and points along its axis.
@@ -257,4 +270,40 @@ export function worldToDeckInto(
   const [c, s] = [Math.cos(a), Math.sin(a)];
   const [dx, dy, dz] = [p.x - ox, p.y - oy - DECK_Y, p.z - oz];
   return out.set(dx * c - dz * s, dy, dx * s + dz * c);
+}
+
+/** A world point in the asteroid's grown-group deck coordinates (growth taken out: pads and surface features live here). */
+export function worldToGrownInto(
+  id: AsteroidId,
+  p: { x: number; y: number; z: number },
+  t: number,
+  speed: number,
+  growth: number,
+  out: Vec3,
+): Vec3 {
+  const r = rockOf(id);
+  const [ox, oy, oz] = orbitPosition(r.angleDeg, t, speed);
+  const a = t * spinRate(r.index);
+  const [c, s] = [Math.cos(a), Math.sin(a)];
+  const [dx, dy, dz] = [p.x - ox, p.y - oy - DECK_Y, p.z - oz];
+  return out.set((dx * c - dz * s) / growth, dy / growth, (dx * s + dz * c) / growth);
+}
+
+/** An asteroid's standing surface features as upright cylinders in deck coordinates (footprint radius, lowest and highest y). */
+export type FeatureColumn = { x: number; z: number; r: number; y0: number; y1: number };
+const columns = new Map<AsteroidId, FeatureColumn[]>();
+export function featureColumns(id: AsteroidId): FeatureColumn[] {
+  let list = columns.get(id);
+  if (list) return list;
+  const ground = rockOf(id).ground;
+  list = featureLayout(id)
+    .features.filter((f) => !f.onSide)
+    .map((f) => {
+      const a = (f.angleDeg * Math.PI) / 180;
+      const [x, z] = [Math.cos(a) * f.radialOffset, Math.sin(a) * f.radialOffset];
+      const base = ground.top(x, z);
+      return { x, z, r: f.size, y0: base - 0.3, y1: base + f.height };
+    });
+  columns.set(id, list);
+  return list;
 }

@@ -20,8 +20,9 @@ import {
   cylinderRect,
   near,
   rectOf,
+  viewPlace,
 } from "../src/belt/traffic/deskView.ts";
-import { hangarSeat, padFootprint, padGeometry } from "../src/belt/traffic/launchPads.ts";
+import { BAY_SIZE, hangarSeat, padFootprint, padGeometry } from "../src/belt/traffic/launchPads.ts";
 import { ROCKET_STYLES } from "../src/belt/traffic/rocketStyles.ts";
 import { solidOf } from "./collide.ts";
 import { make, shown, stubKit } from "./growthStub.ts";
@@ -444,4 +445,202 @@ test("a launch pad never overlaps the robot, the desk or the main screen on the 
     const cam = DESK_SPOT.camera;
     assert.ok(Math.hypot(p.x - cam.x, p.z - cam.z) > Math.hypot(cam.x, cam.z) + DECK_R * 0.5, id);
   }
+});
+
+// ---------------------------------------------------------------- the visitor bays
+
+const BAYED = IDS.filter((id) => id !== "mail");
+const BAY = LOOK.traffic.visitorBay;
+/** The widest rocket that can stand in a bay: its reach, and the tallest one's length. */
+const REACH = Math.max(...Object.values(LOOK.traffic.paths.rocketRadius));
+const TALL = Math.max(...Object.values(ROCKET_STYLES).map((s) => s.length));
+const bayOf = (id: Id): FeatureSpot => {
+  const b = (featureLayout(id) as { bay?: FeatureSpot }).bay;
+  assert.ok(b, `${id} has no visitor bay`);
+  return b;
+};
+/** A bay's seat and where its parked rocket's tail rests, in deck coordinates. */
+function seatOfBay(id: Id) {
+  const spot = bayOf(id);
+  const pos = new THREE.Vector3();
+  const quat = new THREE.Quaternion();
+  hangarSeat(groundOf(id), radians(spot.angleDeg), pos, quat, BAY_SIZE);
+  const g = padGeometry(spot);
+  const rest = new THREE.Vector3(...g.rest).applyQuaternion(quat).add(pos);
+  return { spot, pos, quat, rest };
+}
+
+test("every asteroid but the Post Office has exactly one visitor bay on its flank; the Post Office has none beyond its two hangars", () => {
+  for (const id of BAYED) {
+    const b = bayOf(id);
+    assert.equal(b.kind, "visitorBay", id);
+    assert.equal(b.onSide, true, id);
+    assert.ok(b.size >= padFootprint("visitorBay", true) - 1e-6, `${id} footprint`);
+    assert.equal(padGeometry(b).kind, "hangar");
+    assert.equal(
+      featureLayout(id).features.filter((s) => s.kind === "visitorBay").length,
+      0,
+      "the bay is not one of the features",
+    );
+  }
+  assert.equal((featureLayout("mail") as { bay?: FeatureSpot }).bay, undefined);
+  assert.equal(featureLayout("mail").features.filter((s) => s.kind === "pad").length, 2);
+});
+
+test("a bay is smaller than the Post Office hangar", () => {
+  const H = LOOK.traffic.hangar;
+  assert.ok(BAY.size.deckR < H.deckR && BAY.size.mouthH < H.mouthH && BAY.size.depth < H.depth);
+  const area = (s: { deckR: number; depth: number }) =>
+    (Math.PI / 2) * s.deckR ** 2 + 2 * s.deckR * s.depth;
+  assert.ok(area(BAY.size) < 0.8 * area(H));
+});
+
+test("a bay's mouth is on the flank, below the shoulder, behind the robot (190 to 350 degrees)", () => {
+  for (const id of BAYED) {
+    const { spot, pos } = seatOfBay(id);
+    const g = groundOf(id);
+    const az = radians(spot.angleDeg);
+    const shoulder = g.top(4.5 * Math.cos(az), 4.5 * Math.sin(az));
+    assert.ok(Math.abs(Math.hypot(pos.x, pos.z) - spot.radialOffset) <= 0.35, `${id} mouth radius`);
+    assert.ok(pos.y <= shoulder - 1.0, `${id} shoulder`);
+    assert.ok(spot.angleDeg >= 190 && spot.angleDeg <= 350, `${id} at ${spot.angleDeg}`);
+  }
+});
+
+/** The bay's footprint with its hangar and its parked rocket, as cylinders in deck coordinates scaled by growth k. */
+function bayShapes(id: Id, k: number) {
+  const { spot, pos, rest } = seatOfBay(id);
+  return [
+    // The deck, room and supports.
+    { x: pos.x * k, z: pos.z * k, r: spot.size * k, y0: (pos.y - 1.6) * k, y1: (pos.y + 1.4) * k },
+    // The widest, tallest rocket standing in it.
+    { x: rest.x * k, z: rest.z * k, r: REACH * k, y0: rest.y * k, y1: (rest.y + TALL) * k },
+  ];
+}
+
+/** The desk picture's rectangle round the part of a cylinder that is in front of the camera, or null. */
+function frontRect(c: { x: number; z: number; r: number; y0: number; y1: number }) {
+  const r = { x0: Infinity, x1: -Infinity, y0: Infinity, y1: -Infinity };
+  const q: [number, number] = [0, 0];
+  let any = false;
+  for (let m = 0; m < 16; m++)
+    for (const y of [c.y0, c.y1]) {
+      const a = (m / 16) * Math.PI * 2;
+      if (!viewPlace({ x: c.x + Math.cos(a) * c.r, y, z: c.z + Math.sin(a) * c.r }, q)) continue;
+      any = true;
+      r.x0 = Math.min(r.x0, q[0]);
+      r.x1 = Math.max(r.x1, q[0]);
+      r.y0 = Math.min(r.y0, q[1]);
+      r.y1 = Math.max(r.y1, q[1]);
+    }
+  return any ? r : null;
+}
+
+test("a bay never touches the robot, the desk or the main screen on the desk picture, at growth 1 to 1.3", () => {
+  for (const id of BAYED) {
+    for (const k of [1, LOOK.growth.maxAsteroidScale]) {
+      for (const c of bayShapes(id, k)) {
+        // Only what is in front of the desk camera lands on its picture (behind it, nothing is seen).
+        const rect = frontRect(c);
+        if (!rect) continue;
+        for (const [name, r] of Object.entries(DESK_RECTS)) {
+          assert.equal(near(rect, r, 0.02), false, `${id} bay at ${k} overlaps the ${name}`);
+        }
+      }
+    }
+  }
+});
+
+test("a bay stands outside the desk camera's view cone at growth 1 to 1.3", () => {
+  const cam = DESK_SPOT.camera;
+  const look = Math.atan2(DESK_SPOT.screen.z - cam.z, DESK_SPOT.screen.x - cam.x);
+  for (const id of BAYED) {
+    for (const k of [1, LOOK.growth.maxAsteroidScale]) {
+      for (const c of bayShapes(id, k)) {
+        const [dx, dz] = [c.x - cam.x, c.z - cam.z];
+        const turn = Math.atan2(dz, dx) - look;
+        const off = Math.abs(Math.atan2(Math.sin(turn), Math.cos(turn)));
+        assert.ok(
+          off > radians(55) + Math.asin(Math.min(1, c.r / Math.hypot(dx, dz))),
+          `${id} ${k}`,
+        );
+      }
+    }
+  }
+});
+
+test("a parked visitor is at least cameraGap from both desk cameras of its asteroid, at growth 1 to 1.3", () => {
+  for (const id of BAYED) {
+    for (const k of [1, LOOK.growth.maxAsteroidScale]) {
+      const { rest } = seatOfBay(id);
+      const at = rest.clone().multiplyScalar(k);
+      for (const cam of [DESK_SPOT.camera, DESK_SPOT.screenCamera]) {
+        assert.ok(at.distanceTo(cam) >= LOOK.traffic.cameraGap, `${id} at ${k}`);
+      }
+    }
+  }
+});
+
+test("a bay clears the asteroid's own pad and its rocket, and every surface feature", () => {
+  for (const id of BAYED) {
+    const { spot, pos, rest } = seatOfBay(id);
+    const pad = featureLayout(id).pad;
+    const p = at(pad);
+    const own = Math.hypot(pos.x - p.x, pos.z - p.z);
+    assert.ok(
+      own >= spot.size + pad.size,
+      `${id}: bay footprint touches its own pad (${own.toFixed(2)})`,
+    );
+    assert.ok(
+      Math.hypot(rest.x - p.x, rest.z - p.z) >= 2 * REACH + 0.3,
+      `${id}: the visitor's rocket would touch the home rocket`,
+    );
+    for (const f of featureLayout(id).features) {
+      const q = at(f);
+      assert.ok(
+        Math.hypot(pos.x - q.x, pos.z - q.z) > spot.size + f.size ||
+          Math.abs(pos.y - heightOf(id, f)) > 1.0,
+        `${id}: bay footprint / ${f.kind}`,
+      );
+      // The parked rocket's column, from its tail up, clear of the feature's footprint.
+      assert.ok(
+        Math.hypot(rest.x - q.x, rest.z - q.z) >= REACH + f.size + 0.15,
+        `${id}: a parked visitor would touch the ${f.kind}`,
+      );
+    }
+  }
+});
+
+test("a bay clears the landmark's footprint and the construction worksite", () => {
+  for (const id of BAYED) {
+    const { spot, pos } = seatOfBay(id);
+    const apart = Math.hypot(pos.x - WORKSITE.x, pos.z - WORKSITE.z);
+    assert.ok(apart >= WORKSITE.r + 1.0 + spot.size, `${id} worksite`);
+    assert.ok(Math.hypot(pos.x, pos.z) - spot.size >= DECK_R + 0.5, `${id} deck rim`);
+  }
+});
+
+test("the flight to the desk stays 0.5 clear of every bay's cylinder, at growth 1 and 1.3", () => {
+  const goal: Pose = { position: DESK_SPOT.camera.clone(), target: DESK_SPOT.screen.clone() };
+  for (const id of BAYED) {
+    for (const k of [1, LOOK.growth.maxAsteroidScale]) {
+      const shapes = bayShapes(id, k);
+      for (const from of beltSpots()) {
+        const turn = {};
+        for (let i = 0; i <= 100; i++) {
+          const p = asteroidApproach(from, goal, 0.5 + i / 200, turn).position;
+          for (const c of shapes) {
+            const across = Math.max(0, Math.hypot(p.x - c.x, p.z - c.z) - c.r);
+            const up = Math.max(0, p.y - c.y1, c.y0 - p.y);
+            assert.ok(Math.hypot(across, up) >= 0.5, `${id} at ${k}`);
+          }
+        }
+      }
+    }
+  }
+});
+
+test("the bays differ in bearing from one asteroid to the next", () => {
+  const angles = BAYED.map((id) => Math.round(bayOf(id).angleDeg));
+  assert.ok(new Set(angles).size >= 4, angles.join());
 });

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as THREE from "three";
 
-import { STATION_KEEP_OUT, intrudes } from "../src/belt/stationKeepOut.ts";
+import { STATION_KEEP_OUT, VAULT_DOCK, VAULT_PORT, intrudes } from "../src/belt/stationKeepOut.ts";
 
 const boxAt = (x: number, y: number, z: number, half = 0.2) =>
   new THREE.Box3(
@@ -52,4 +52,18 @@ test("custom zones are honoured", () => {
   const zones = [{ name: "only", box: boxAt(50, 0, 0, 1) }];
   assert.equal(intrudes(boxAt(50, 0, 0), zones)?.name, "only");
   assert.equal(intrudes(boxAt(0, 0.2, 8), zones), null);
+});
+
+test("the Vault's dock point and port sit on the Vault's hull side and outside every keep-out box", () => {
+  assert.ok(VAULT_DOCK.x > 6.5, "on the Vault side, not Mission Control's");
+  assert.equal(intrudes(boxAt(VAULT_DOCK.x, VAULT_DOCK.y, VAULT_DOCK.z, 1.7)), null);
+  const end = VAULT_PORT.mouth.clone().addScaledVector(VAULT_PORT.axis, VAULT_PORT.length);
+  for (const at of [VAULT_PORT.mouth, end])
+    assert.equal(intrudes(boxAt(at.x, at.y, at.z, VAULT_PORT.bore + 0.3)), null);
+  // The dock is in front of the mouth, on the port's axis, with the port's axis pointing into the hull.
+  const off = VAULT_DOCK.clone().sub(VAULT_PORT.mouth);
+  assert.ok(off.dot(VAULT_PORT.axis) < 0, "in front of the mouth");
+  assert.ok(
+    off.clone().addScaledVector(VAULT_PORT.axis, -off.dot(VAULT_PORT.axis)).length() < 1e-9,
+  );
 });

@@ -27,7 +27,9 @@ import {
 import { AMBIENT_STYLES, LONGEST_ROCKET, ROCKET_STYLES } from "../src/belt/traffic/rocketStyles.ts";
 import { DESK_SIGHTS, hidesDesk, inDeskPicture } from "../src/belt/traffic/deskView.ts";
 import {
+  climbClock,
   flightPose,
+  liftTime,
   padEnds,
   poseTmp,
   type PoseEnv,
@@ -48,6 +50,8 @@ import {
   homePoseRunner,
   pointAt,
   returnPath,
+  visitPath,
+  leavePath,
   startAt,
   trafficCameras,
   type PathContext,
@@ -168,13 +172,13 @@ function check(
       rockCentreWorld(id, t, w.speed, w.growth(id), c);
       const g = p.distanceTo(c) - rockRadius(id, w.growth(id));
       // The home rock is not a sphere: the raycast test below checks it against the real mesh.
-      if (id === path.home) continue;
+      if (id === path.home || id === path.dest) continue;
       into.rock = Math.min(into.rock, g);
       assert.ok(g >= rockFloor, `${label} ${id} gap ${g.toFixed(2)} at u=${u}`);
     }
     const foot = new THREE.Vector3();
     for (const id of ids) {
-      if (id === path.home && (u < 3 * END || u > 1 - 3 * END)) continue;
+      if ((id === path.home || id === path.dest) && (u < 3 * END || u > 1 - 3 * END)) continue;
       deckTopInto(id, t, w.speed, foot);
       const post = Math.hypot(
         p.x - foot.x,
@@ -192,7 +196,11 @@ function check(
     for (let k = 0; k < cams.length; k++) {
       const d = p.distanceTo(cams[k]!);
       const owner = k < 14 ? ids[k >> 1] : null;
-      if (owner && owner === path.home && (u < 2 * END || u > 1 - 2 * END)) {
+      if (
+        owner &&
+        (owner === path.home || owner === path.dest) &&
+        (u < 2 * END || u > 1 - 2 * END)
+      ) {
         // Beside its own pad the rocket may be nearer its desk camera than cameraGap, but only
         // more than 60 degrees off the camera's view axis.
         const axis = deskAxisInto(owner, k & 1, t, w.speed, new THREE.Vector3());
@@ -442,6 +450,7 @@ function padUp(path: TrafficPath, end: "start" | "end", w: (typeof WORLDS)[numbe
   const out = new THREE.Vector3(0, 1, 0);
   if (!path.home) return out;
   const t = end === "start" ? path.t0 : path.t0 + path.seconds;
+  if (end === "end" && path.dest) return padNormalInto(path.dest, path.destPad ?? 0, t, out);
   return padNormalInto(path.home, path.homePad, t, out);
 }
 
@@ -787,8 +796,152 @@ test("padEnds: one rule for which ends of a flight have a pad, for every kind", 
     inbound: { start: false, end: true },
     return: { start: true, end: true },
     data: { start: true, end: true },
+    visit: { start: true, end: true },
+    leave: { start: true, end: true },
   };
   for (const [kind, want] of Object.entries(kinds)) {
     assert.deepEqual(padEnds(kind as PathKind), want, kind);
   }
 });
+
+// ---------------------------------------------------------------- visits
+
+const BAYED = ids.filter((id) => id !== "mail");
+/** Every asteroid to every other asteroid that has a bay: 36 pairs. */
+const PAIRS: [AsteroidId, AsteroidId][] = ids.flatMap((a) =>
+  BAYED.filter((b) => b !== a).map((b): [AsteroidId, AsteroidId] => [a, b]),
+);
+
+test("there are 36 visit pairs: every asteroid to every other that has a bay", () => {
+  assert.equal(PAIRS.length, 36);
+});
+
+const visits = (w: (typeof WORLDS)[number], pairs = PAIRS, t0s = [0]) =>
+  pairs.flatMap(([a, b], i): [string, TrafficPath][] =>
+    t0s.flatMap((t0): [string, TrafficPath][] => {
+      const c = ctxOf(w);
+      const t = t0 + i * 3;
+      return [
+        [`${w.name} ${a}>${b} t0 ${t}`, visitPath(a, b, 1 + (i % 3), t, c)],
+        [`${w.name} ${b}>${a} (leave) t0 ${t}`, leavePath(b, a, 1 + (i % 3), t, c)],
+      ];
+    }),
+  );
+
+test("a visit leaves its own pad and lands in the other asteroid's bay; the way home is the reverse", () => {
+  const p = new THREE.Vector3();
+  for (const w of [world]) {
+    for (const [label, path] of visits(w)) {
+      const leaving = path.kind === "leave";
+      assert.ok(path.kind === "visit" || leaving, label);
+      const [from, to] = [path.home!, path.dest!];
+      assert.notEqual(from, to);
+      const [fromPad, toPad] = leaving ? [1, 0] : [0, 1];
+      assert.equal(path.homePad, fromPad, label);
+      assert.equal(path.destPad, toPad, label);
+      assert.ok(
+        pointAt(path, 0, p).distanceTo(
+          padInto(from, fromPad, path.t0, w.speed, w.growth(from), new THREE.Vector3()),
+        ) < 1e-6,
+        `${label} start`,
+      );
+      assert.ok(
+        pointAt(path, 1, p).distanceTo(
+          padInto(to, toPad, path.t0 + path.seconds, w.speed, w.growth(to), new THREE.Vector3()),
+        ) < 1e-6,
+        `${label} end`,
+      );
+      assert.deepEqual(padEnds(path.kind), { start: true, end: true });
+    }
+  }
+});
+
+test("visit paths keep every clearance the home paths keep: station, rocks, posts, cameras, turns", () => {
+  const into = fresh();
+  let n = 0;
+  for (const w of [world, WORLDS[2]!]) {
+    const pairs = w === world ? PAIRS : PAIRS.filter((_, i) => i % 3 === 0);
+    for (const [label, path] of visits(w, pairs)) {
+      check(path, label, w, into, 1.0);
+      n++;
+    }
+  }
+  console.log(
+    `${n} visit paths: rock gap ${into.rock.toFixed(2)}, camera ${into.camera.toFixed(2)}, heading ${into.heading.toFixed(2)}`,
+  );
+});
+
+test("a visit's real pose clears both pads, its own rocket's outline at take-off and in the bay at touchdown, and hides no desk", () => {
+  for (const [label, path] of visits(world)) {
+    assert.equal(padHits(path, ctxOf(world)), 0, label);
+    const m = measure(path, ctxOf(world));
+    assert.equal(m.hides, 0, `${label} hides a desk`);
+  }
+});
+
+test("a visit takes off and lands within 20 degrees of straight out of its pad and bay", () => {
+  const h = new THREE.Vector3();
+  for (const [label, path] of visits(world)) {
+    headingAt(path, 0, h);
+    assert.ok(angle(h, padUp(path, "start", world)) <= 20, `${label} start`);
+    headingAt(path, 1, h).negate();
+    assert.ok(angle(h, padUp(path, "end", world)) <= 20, `${label} end`);
+  }
+});
+
+test("a visit from the own pad keeps the eased climb; leaving a bay starts at the usual pace; both hold 1.6 s", () => {
+  const a = visitPath("jobs", "gym", 1, 0, ctx);
+  const b = leavePath("gym", "jobs", 1, 0, ctx);
+  const hold = LOOK.traffic.holdSec;
+  assert.equal(hold, 1.6);
+  assert.ok(climbClock(a, hold + 2, true) < liftTime(hold + 2, true), "eased");
+  assert.equal(climbClock(b, hold + 2, true), liftTime(hold + 2, true));
+  assert.equal(liftTime(hold - 0.1, true), 0, "idle on the pad");
+});
+
+test("after its engine-lit pause a visiting rocket climbs in its own desk picture for at least 2 seconds", () => {
+  const hold = LOOK.traffic.holdSec;
+  for (const id of ids) {
+    const to = BAYED.find((b) => b !== id)!;
+    const path = visitPath(id, to, 1, 0, ctx);
+    const list = climb(id, path, world, hold + 6);
+    for (const aspect of [16 / 10, 16 / 9, 21 / 9]) {
+      const deck = fresh3();
+      let seen = 0;
+      for (const { elapsed, p } of list) {
+        worldToDeckInto(id, p, path.t0 + elapsed, world.speed, deck);
+        if (!inDeskPicture(deck, aspect)) break;
+        seen = elapsed;
+      }
+      assert.ok(
+        seen - hold >= 2,
+        `${id} aspect ${aspect.toFixed(2)}: ${(seen - hold).toFixed(1)} s`,
+      );
+    }
+  }
+});
+
+test("a visit's flight time is its arc at cruise speed (at least visitSeconds[0]) plus the eased start's lag, the same rule as a return", () => {
+  for (const [from, to] of [
+    ["jobs", "library"],
+    ["gym", "projects"],
+    ["career", "relationships"],
+  ] as const) {
+    const path = visitPath(from, to, 1, 0, ctx);
+    let len = 0;
+    const p = new THREE.Vector3();
+    const q = new THREE.Vector3();
+    pointAt(path, 0, p);
+    for (let i = 1; i <= 400; i++) {
+      pointAt(path, i / 400, q);
+      len += q.distanceTo(p);
+      p.copy(q);
+    }
+    const cruise = path.seconds - T_LAG;
+    const [lo, hi] = LOOK.traffic.paths.visitSeconds;
+    assert.ok(cruise >= lo - 1e-6 && cruise <= hi + 1e-6, `${from}>${to}: cruise ${cruise}`);
+    const want = Math.min(hi, Math.max(lo, len / LOOK.traffic.speed));
+    assert.ok(Math.abs(want - cruise) / cruise < 0.08, `${from}>${to}: ${len} over ${cruise}`);
+  }
+});
+const T_LAG = LOOK.traffic.startEaseSec / 2;

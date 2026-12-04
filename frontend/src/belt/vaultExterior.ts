@@ -11,6 +11,7 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 
 import { LOOK } from "./look.ts";
+import { irisOf } from "./traffic/dockState.ts";
 import type { Kit } from "./materials";
 import { qualityPreset } from "./quality.ts";
 import { emblemTexture } from "./vaultEmblem.ts";
@@ -381,12 +382,80 @@ export function createVaultExterior(kit: Kit): VaultExterior {
   // Radiators, as before.
   for (const s of [-1, 1]) {
     const rad = new THREE.Mesh(geo(new THREE.BoxGeometry(5.2, 0.05, 2.2)), mats.radiator);
-    rad.position.set(0, s * 3.3, 0);
+    // The top radiator sits a little toward the hub so its edge clears the dock port's sleeve on that side.
+    const dx = s > 0 ? -0.3 : 0;
+    rad.position.set(dx, s * 3.3, 0);
     rad.rotation.x = s * 0.25;
     const strut = new THREE.Mesh(geo(new THREE.CylinderGeometry(0.06, 0.06, 1.1, 6)), mats.steel);
-    strut.position.set(0, s * 2.7, 0);
+    strut.position.set(dx, s * 2.7, 0);
     add(group, rad, "vault-radiator");
     add(group, strut, "vault-radiator-strut");
+  }
+
+  // --- Dock port: a sleeve of pale riveted armour like the hull's plates, lying along the top of the hull, open at its
+  // back (-z) end and shut at the far end, with gold edging, where the Opportunity Office's data rocket slides in
+  // (traffic/dockPort.ts). An iris at the mouth closes behind the rocket. The sleeve is opaque, so it hides what is inside.
+  let iris: THREE.Mesh | null = null;
+  {
+    const D = LOOK.traffic.vaultDock;
+    const port = named(new THREE.Group(), "vault-dock-port");
+    port.position.set(D.x - MODULE_X, D.y, D.mouthZ);
+    const outer = D.bore + D.wall;
+    // The hull's own plate colour (double-sided: the sleeve's inside is seen through the mouth).
+    const armour = std({
+      color: 0xb8b6b8,
+      roughness: 0.7,
+      metalness: 0.1,
+      emissive: 0x34353b,
+      emissiveIntensity: 1,
+      side: THREE.DoubleSide,
+    });
+    const pieces: THREE.BufferGeometry[] = [
+      new THREE.CylinderGeometry(outer, outer, D.length, seg(32), 1, true)
+        .rotateX(Math.PI / 2)
+        .translate(0, 0, D.length / 2),
+      new THREE.CircleGeometry(outer, seg(32)).translate(0, 0, D.length),
+    ];
+    // Rivets round both ends and the middle, like the hull plates'.
+    for (const z of [0.12, D.length / 2, D.length - 0.12])
+      for (let i = 0; i < 12; i++) {
+        const ang = (i / 12) * Math.PI * 2;
+        pieces.push(
+          new THREE.SphereGeometry(0.035, 6, 4).translate(
+            Math.cos(ang) * (outer + 0.005),
+            Math.sin(ang) * (outer + 0.005),
+            z,
+          ),
+        );
+      }
+    // Two saddles carry the sleeve clear above the hull's gold edge strips and lamps, standing on the top plate between
+    // them (the strips run along the top face's two edges, 0.88 either side of the middle). Their tops stop at the
+    // sleeve's outer wall, never in the bore.
+    const bottom = -D.y + 1.95; // just inside the plate
+    const top = -0.58; // the sleeve's outer wall, at the saddle's width
+    for (const wz of [-0.3, 0.3])
+      pieces.push(
+        new THREE.BoxGeometry(outer * 0.9, top - bottom, 0.3).translate(
+          0,
+          (top + bottom) / 2,
+          wz - D.mouthZ,
+        ),
+      );
+    const sleeve = new THREE.Mesh(geo(mergeGeometries(pieces)!), armour);
+    pieces.forEach((g) => g.dispose());
+    add(port, sleeve, "vault-dock-sleeve");
+    // Gold edging: a collar at the mouth, a band at the far end and one between.
+    const bands = [0, D.length * 0.5, D.length].map((z) =>
+      new THREE.TorusGeometry(outer + 0.02, 0.055, 8, seg(32)).translate(0, 0, z),
+    );
+    const collar = new THREE.Mesh(geo(mergeGeometries(bands)!), gold);
+    bands.forEach((g) => g.dispose());
+    add(port, collar, "vault-dock-collar");
+    // The iris: a disc across the whole mouth (out to the wall) just inside it, shut behind the rocket (grows from the middle).
+    iris = new THREE.Mesh(geo(new THREE.CircleGeometry(outer, seg(32))), armour);
+    iris.position.z = D.irisZ;
+    add(port, iris, "vault-dock-iris");
+    group.add(port);
   }
 
   // --- Hologram: a small gold bar chart and a thin tilting ring, hovering above.
@@ -441,6 +510,11 @@ export function createVaultExterior(kit: Kit): VaultExterior {
   return {
     group,
     update(t) {
+      if (iris) {
+        const k = irisOf();
+        iris.visible = k > 0.001;
+        iris.scale.setScalar(Math.max(k, 0.001));
+      }
       holo.visible = !domeShown();
       wheel.rotation.z = t * WHEEL_SPEED * look.wheelSpin;
       const h = t * 0.45 * look.hologramMotion;

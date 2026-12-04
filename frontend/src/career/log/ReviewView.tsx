@@ -3,6 +3,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
+import { BELT_EVENTS_KEY } from "../../belt/traffic/useBeltEvents";
 import { ApiError, decideProposal, type LogProposal, type LogView, type Mode } from "../../api";
 import { replaceCached } from "../gateView";
 import { monthName } from "../web/panelRows";
@@ -81,6 +82,8 @@ function Deciding({ proposal, view, mode }: { proposal: LogProposal; view: LogVi
         ["career-badge"],
         ["tasks", "open"],
         ["notifications"],
+        // An approved resume change flies a data rocket: look for it now, not in half a minute.
+        [BELT_EVENTS_KEY],
       ]) {
         void client.invalidateQueries({ queryKey });
       }

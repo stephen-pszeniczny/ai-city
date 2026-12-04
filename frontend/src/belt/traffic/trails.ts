@@ -14,6 +14,13 @@ type Vec3 = { x: number; y: number; z: number };
 const FIRE = 0;
 const SMOKE = 1;
 
+/** The data rocket's colour as 0..1 channels, as written straight to the screen (the trail shader does no colour conversion). */
+const DATA_RGB: [number, number, number] = [
+  parseInt(LOOK.traffic.dataColor.slice(1, 3), 16) / 255,
+  parseInt(LOOK.traffic.dataColor.slice(3, 5), 16) / 255,
+  parseInt(LOOK.traffic.dataColor.slice(5, 7), 16) / 255,
+];
+
 export class TrailPool {
   readonly capacity: number;
   readonly px: Float32Array;
@@ -28,6 +35,8 @@ export class TrailPool {
   readonly size1: Float32Array;
   readonly kind: Uint8Array;
   readonly heat: Float32Array;
+  /** 0 for a plain puff; up to 1 for a puff tinted toward the data rocket's colour. */
+  readonly tone: Float32Array;
   /** Particles alive now. */
   live = 0;
   private seed = 1;
@@ -47,6 +56,7 @@ export class TrailPool {
     this.size1 = new Float32Array(n);
     this.kind = new Uint8Array(n);
     this.heat = new Float32Array(n);
+    this.tone = new Float32Array(n);
   }
 
   isLive(i: number): boolean {
@@ -79,6 +89,7 @@ export class TrailPool {
     life: number,
     size0: number,
     size1: number,
+    tone = 0,
   ): void {
     const i = this.slot();
     if (!this.isLive(i)) this.live++;
@@ -94,6 +105,7 @@ export class TrailPool {
     this.size1[i] = size1;
     this.kind[i] = kind;
     this.heat[i] = heat;
+    this.tone[i] = tone;
   }
 
   /** A small deterministic wobble in [-1, 1] (no Math.random in the hot path). */
@@ -103,7 +115,7 @@ export class TrailPool {
   }
 
   /** One fire core and one smoke puff at `at`, drifting along `back` (unit vector, away from the nose). */
-  emit(at: Vec3, back: Vec3, heat: number): void {
+  emit(at: Vec3, back: Vec3, heat: number, tone = 0): void {
     const h = Math.min(1, Math.max(0, heat));
     const t = LOOK.traffic;
     this.spawn(
@@ -118,6 +130,7 @@ export class TrailPool {
       t.trailLife * t.fireShare,
       t.fireSize * (0.7 + 0.7 * h),
       t.fireSize * 0.18,
+      tone,
     );
     const j = t.smokeWobble;
     this.spawn(
@@ -132,6 +145,7 @@ export class TrailPool {
       t.smokeLife,
       t.smokeSize * 0.22,
       t.smokeSize,
+      tone,
     );
   }
 
@@ -227,11 +241,29 @@ export function createTrails(capacity: number, kit: Kit) {
           r = bright;
           g = bright * (0.45 + 0.5 * hot);
           b = bright * (0.12 + 0.7 * hot);
+          const tone = pool.tone[i]!;
+          if (tone > 0) {
+            // A data rocket's flame: its colour at the edge, white-hot near the nozzle.
+            const c = Math.min(1, tone);
+            // Only half as white as the plain flame, so it reads cyan right from the nozzle.
+            const w = hot * 0.5;
+            r += (bright * (DATA_RGB[0] * (1 - w) + w) - r) * c;
+            g += (bright * (DATA_RGB[1] * (1 - w) + w) - g) * c;
+            b += (bright * (DATA_RGB[2] * (1 - w) + w) - b) * c;
+          }
         } else {
           // Grey puff: fades in fast, then out; premultiplied by its alpha.
           a = LOOK.traffic.smokeAlpha * Math.min(1, k * 8) * (1 - k) * (1 - k);
           r = g = 0.62 * a;
           b = 0.66 * a;
+          const tone = pool.tone[i]!;
+          if (tone > 0) {
+            // A faint cyan smoke behind a data rocket.
+            const c = Math.min(1, tone);
+            r += (0.5 * DATA_RGB[0] * a - r) * c;
+            g += (0.8 * DATA_RGB[1] * a - g) * c;
+            b += (0.85 * DATA_RGB[2] * a - b) * c;
+          }
         }
       }
       m[o] = s;
@@ -253,8 +285,8 @@ export function createTrails(capacity: number, kit: Kit) {
 
   return {
     mesh,
-    emit(at: Vec3, back: Vec3, heat: number) {
-      pool.emit(at, back, heat);
+    emit(at: Vec3, back: Vec3, heat: number, tone = 0) {
+      pool.emit(at, back, heat, tone);
     },
     update(dt: number) {
       pool.update(dt);

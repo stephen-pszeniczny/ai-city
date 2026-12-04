@@ -10,6 +10,7 @@ import { LOOK } from "../src/belt/look.ts";
 import { ASTEROIDS } from "../src/belt/space/orbit.ts";
 import { featureLayout, type FeatureSpot } from "../src/belt/surfaceLayout.ts";
 import {
+  BAY_SIZE,
   buildLaunchPad,
   hangarSeat,
   isPadKind,
@@ -18,6 +19,7 @@ import {
   rocketHitsPad,
   withSupports,
 } from "../src/belt/traffic/launchPads.ts";
+import { setErector } from "../src/belt/traffic/erectorState.ts";
 import { padRock } from "../src/belt/traffic/padPoints.ts";
 import { stubKit } from "./growthStub.ts";
 
@@ -432,4 +434,166 @@ test("the tower stands clear of the rocket's reach and the deck holds the legs",
   const widest = LOOK.traffic.paths.rocketRadius.ambient;
   assert.ok(g.top >= widest * Math.sin(H.lean) + 0.05, "the leaning legs would touch the deck");
   assert.ok(Math.abs(g.towers[0]!.x) > widest + 0.2, "the hangar's tower is too near the rocket");
+});
+
+// ---------------------------------------------------------------- the visitor bays
+
+const BAYED = IDS.filter((id) => id !== "mail");
+const bayOf = (id: Id): FeatureSpot => (featureLayout(id) as { bay?: FeatureSpot }).bay!;
+const BAY_KIT = ["deck", "portal", "hangar", "lit-walls", "glow", "cradle", "supports", "lights"];
+const PO_ONLY = ["crane", "cart", "worker", "crates"];
+const builtBay = (id: Id, opts: { lite?: boolean; anim?: ((t: number) => void)[] } = {}) => {
+  const rock = padRock(id);
+  const spot = bayOf(id);
+  const seat = hangarSeat(
+    rock.ground,
+    az(spot),
+    new THREE.Vector3(),
+    new THREE.Quaternion(),
+    BAY_SIZE,
+  );
+  return {
+    seat,
+    g: buildLaunchPad(spot, stubKit().kit, { tint: tintOf(id), seat, style: id, ...opts }),
+  };
+};
+
+test("every asteroid but the Post Office has a visitor bay at pad 1, built to the shared kit with parts of its own", () => {
+  const unique = new Set<string>();
+  const sigs = new Set<number>();
+  for (const id of BAYED) {
+    assert.equal(padRock(id).pads.length, 2, `${id}: own pad and one bay`);
+    assert.equal(padRock(id).pads[1]!.geom.kind, "hangar");
+    assert.ok(isPadKind("visitorBay"));
+    const { g } = builtBay(id);
+    assert.equal(g.name, "visitor-bay");
+    const parts = g.userData.parts as string[];
+    for (const p of BAY_KIT) assert.ok(parts.includes(p), `${id} lacks ${p}`);
+    for (const p of PO_ONLY) assert.ok(!parts.includes(p), `${id} copies the hangar's ${p}`);
+    const own = parts.filter((p) => p.startsWith("bay-"));
+    assert.ok(own.length >= 1, `${id} has no part of its own`);
+    for (const p of own) {
+      assert.ok(!unique.has(p), `${id}: ${p} is shared`);
+      unique.add(p);
+    }
+    sigs.add(sigOf(g));
+  }
+  assert.equal(sigs.size, BAYED.length, "two bays share a silhouette");
+  assert.equal(padRock("mail").pads.length, 3, "the Post Office keeps its pad and two hangars");
+});
+
+test("a bay is smaller than the Post Office hangar and stays empty (no rocket in it)", () => {
+  const po = new THREE.Box3().setFromObject(built(bays[0]!));
+  for (const id of BAYED) {
+    const { g } = builtBay(id);
+    const box = new THREE.Box3().setFromObject(g);
+    assert.ok(box.max.x - box.min.x < po.max.x - po.min.x, `${id} width`);
+    assert.ok(BAY_SIZE.mouthH < H.mouthH && BAY_SIZE.depth < H.depth, `${id} opening`);
+    assert.equal(g.getObjectByName("rocket"), undefined);
+  }
+});
+
+test("a bay's room is inside the real rock, its supports touch deck and rock", () => {
+  for (const id of BAYED) {
+    const rock = padRock(id);
+    const pad = rock.pads[1]!;
+    const { seat } = builtBay(id);
+    const B = BAY_SIZE;
+    const gapAt = (x: number, y: number, z: number) => {
+      const p = new THREE.Vector3(x, y, z).applyQuaternion(pad.quat).add(pad.base);
+      return (
+        Math.hypot(p.x, p.z) - rock.ground.radius(Math.atan2(p.z, p.x) + (0.5 * Math.PI) / 180, p.y)
+      );
+    };
+    const wi = B.deckR - B.frame;
+    assert.ok(seat.depth - seat.back >= B.roomMin - 1e-9, `${id} room too short`);
+    const miss: string[] = [];
+    for (let z = -seat.back; z >= -seat.depth - 1e-9; z -= 0.1)
+      for (const x of [-wi, 0, wi])
+        for (const y of [0.02, B.mouthH - 0.02]) {
+          if (gapAt(x, y, z) > -0.02) miss.push(`${x.toFixed(1)},${y.toFixed(2)},${z.toFixed(1)}`);
+        }
+    assert.equal(miss.length, 0, `${id}: ${miss.slice(0, 5).join(" | ")}`);
+    for (const s of pad.geom.supports) {
+      assert.ok(gapAt(...s.b) <= 0.05, `${id} ${s.kind} ends off the rock`);
+    }
+    assert.ok(pad.geom.supports.length >= 6, id);
+  }
+});
+
+test("every bay holds every rocket (own styles and the ambient and data outline) on its cradle, and catches one sunk in it", () => {
+  for (const id of BAYED) {
+    const g = padRock(id).pads[1]!.geom;
+    for (const who of [...IDS, "ambient"] as (Id | "ambient")[]) {
+      assert.equal(rocketHitsPad(g, onCradle(g, 3.25), profileOf(who)), null, `${id} / ${who}`);
+    }
+    assert.equal(rocketHitsPad(g, onCradle(g, 3.25, 7, -0.3), profileOf("ambient")), "cradle");
+    assert.ok(g.top >= LOOK.traffic.paths.rocketRadius.ambient * Math.sin(BAY_SIZE.lean) + 0.05);
+    assert.ok(Math.abs(Math.atan2(g.axis[2], g.axis[1]) - BAY_SIZE.lean) < 1e-9);
+  }
+});
+
+test("a bay fits its footprint and height cap, and carries its asteroid's tint, lighter when lite, animation pooled", () => {
+  for (const id of BAYED) {
+    const spot = bayOf(id);
+    const anim: ((t: number) => void)[] = [];
+    const { g } = builtBay(id, { anim });
+    const ps = points(g);
+    assert.ok(Math.max(...ps.map((p) => Math.hypot(p.x, p.z))) <= spot.size + 0.02, `${id} radius`);
+    assert.ok(Math.max(...ps.map((p) => p.y)) <= spot.height + 0.02, `${id} height`);
+    assert.ok(Math.min(...ps.map((p) => p.y)) >= -1.6 - 1e-6, `${id} sinks`);
+    assert.ok(anim.length >= 1, `${id}: nothing animates`);
+    assert.ok(sigOf(builtBay(id, { lite: true }).g) <= sigOf(g), `${id} lite`);
+    const { kit, kept } = stubKit();
+    const seat = builtBay(id).seat;
+    const g2 = buildLaunchPad(spot, kit, { tint: tintOf(id), seat, style: id });
+    g2.traverse((o) => {
+      if (!(o instanceof THREE.Mesh)) return;
+      assert.ok(kept.has(o.geometry), "geometry not kept");
+      for (const m of [o.material].flat()) assert.ok(kept.has(m), "material not kept");
+    });
+  }
+});
+
+test("every visitor bay has its own erector, built to the shared kit, raised only by its own asteroid's setting", () => {
+  const styles = new Set<string>();
+  for (const id of BAYED) {
+    const anim: ((t: number) => void)[] = [];
+    const { g } = builtBay(id, { anim });
+    assert.ok((g.userData.parts as string[]).includes(`bay-erector-${id}`), `${id} has no erector`);
+    const hinge = g.getObjectByName("bay-erector-hinge")!;
+    assert.ok(hinge, `${id}: no boom hinge`);
+    // The boom lies back along the deck (no turn) until its asteroid's erector is raised.
+    const reach = (): number => {
+      for (const f of anim) f(0);
+      return hinge.rotation.x;
+    };
+    assert.equal(reach(), 0, `${id} starts down`);
+    setErector(id, 1);
+    assert.ok(reach() > 1.2, `${id} raised`);
+    for (const other of BAYED) {
+      if (other === id) continue;
+      const a: ((t: number) => void)[] = [];
+      const o = builtBay(other, { anim: a }).g.getObjectByName("bay-erector-hinge")!;
+      for (const f of a) f(0);
+      assert.equal(o.rotation.x, 0, `${other} moved with ${id}`);
+    }
+    setErector(id, 0);
+    styles.add(JSON.stringify(LOOK.traffic.visitorBay.erector[id]));
+  }
+  assert.equal(styles.size, BAYED.length, "each asteroid styles its erector its own way");
+});
+
+test("a bay built with no asteroid style has no erector (it is never assumed to be an asteroid's)", () => {
+  const rock = padRock("jobs");
+  const spot = bayOf("jobs");
+  const seat = hangarSeat(
+    rock.ground,
+    az(spot),
+    new THREE.Vector3(),
+    new THREE.Quaternion(),
+    BAY_SIZE,
+  );
+  const g = buildLaunchPad(spot, stubKit().kit, { tint: tintOf("jobs"), seat });
+  assert.ok(!(g.userData.parts as string[]).some((p) => p.startsWith("bay-erector")));
 });

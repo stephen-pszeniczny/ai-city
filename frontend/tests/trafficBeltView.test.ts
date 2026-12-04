@@ -1,6 +1,6 @@
-// The owner's ask: from the belt's start view, one rocket is usually seen crossing the scene.
-// Sampled every 2 s for 60 s over several seeds, at least 80% of samples have a rocket inside
-// the camera's view. Run: npm test.
+// Ambient rockets (the Post Office's and the station's) only launch when their path crosses the belt's
+// start view; visits go between asteroids (owner revision, 2026-12-03: the sky is often empty, so the old
+// "80% of samples have a rocket in view" rule is gone). Run: npm test.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as THREE from "three";
@@ -21,32 +21,37 @@ const frustum = new THREE.Frustum().setFromProjectionMatrix(
 );
 const inView = (p: THREE.Vector3) => frustum.containsPoint(p);
 
-test("at least 80% of 2-second samples of the belt view have a rocket crossing it", () => {
+test("every ambient rocket launched crosses the belt view, and the sky is empty a good share of the time", () => {
   const ctx: PathContext = { speed: ORBIT_SPEED, growthOf: () => 1, cameras: [] };
   const p = new THREE.Vector3();
-  let seen = 0;
+  let ambient = 0;
+  let empty = 0;
   let total = 0;
-  const per: string[] = [];
   for (const seed of [11, 12, 13, 14]) {
     const sched = createSchedule({ quality: LOOK.quality.level, seed, ctx });
-    let hit = 0;
-    let n = 0;
-    for (let i = 0; i <= 60 * 30; i++) {
+    for (let i = 0; i <= 60 * 1500; i++) {
       const t = i / 30;
-      sched.tick(t, false, inView);
-      if (i % 60 !== 0) continue;
-      n++;
-      const found = sched.inAir().some((f) => {
-        const u = Math.min(1, Math.max(0, (t - f.startedAt) / f.path.seconds));
-        return inView(pointAt(f.path, ease(u), p));
-      });
-      if (found) hit++;
+      const r = sched.tick(t, false, inView);
+      for (const f of r.launched) {
+        if (f.rocket || f.path.kind === "data") continue;
+        ambient++;
+        let seen = 0;
+        for (const u of [0.2, 0.35, 0.5, 0.65, 0.8])
+          if (inView(pointAt(f.path, ease(u), p))) seen++;
+        assert.ok(
+          seen >= LOOK.traffic.crossMinSeen,
+          `seed ${seed}: an ambient rocket crosses nothing`,
+        );
+      }
+      if (i % 60 === 0 && t > 120) {
+        total++;
+        if (sched.inAir().length === 0) empty++;
+      }
     }
-    per.push(`${seed}:${hit}/${n}`);
-    seen += hit;
-    total += n;
   }
-  const pct = (100 * seen) / total;
-  console.log(`belt-view samples with a rocket: ${seen}/${total} = ${pct.toFixed(1)}% (${per})`);
-  assert.ok(pct >= 80, `${pct.toFixed(1)}% of samples had a rocket in view (${per})`);
+  assert.ok(ambient > 0, "no ambient rocket flew");
+  assert.ok(
+    empty / total >= 0.25,
+    `sky empty only ${((100 * empty) / total).toFixed(0)}% of samples`,
+  );
 });

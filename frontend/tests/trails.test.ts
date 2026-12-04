@@ -71,3 +71,41 @@ test("trail settings come from LOOK.traffic", () => {
   assert.ok(Math.abs(pool.vz[0]! - -t.fireSpeed) < 1e-6);
   assert.ok(Math.abs(pool.size1[1]! - t.smokeSize) < 1e-6);
 });
+
+test("a data rocket's puffs carry the data tint; a plain rocket's carry none", () => {
+  const pool = new TrailPool(4);
+  pool.emit(at, back, 1);
+  assert.equal(pool.tone[0], 0);
+  assert.equal(pool.tone[1], 0);
+  pool.emit(at, back, 1, LOOK.traffic.dataTrailMix);
+  assert.ok(Math.abs(pool.tone[2]! - LOOK.traffic.dataTrailMix) < 1e-6);
+  assert.ok(Math.abs(pool.tone[3]! - LOOK.traffic.dataTrailMix) < 1e-6);
+});
+
+test("a tinted fire puff is cyan where a plain one is orange", () => {
+  const kit = { keep: <T extends { dispose(): void }>(x: T) => x } as unknown as Kit;
+  const colour = (tone: number) => {
+    const trails = createTrails(10, kit);
+    trails.emit(at, back, 0.5, tone);
+    trails.update(0.01);
+    const c = trails.mesh.geometry.getAttribute("aColor").array as Float32Array;
+    // The first live slot is the fire core (slot 0).
+    const out = [c[0]!, c[1]!, c[2]!];
+    trails.dispose();
+    return out;
+  };
+  const plain = colour(0);
+  const tinted = colour(LOOK.traffic.dataTrailMix);
+  assert.ok(plain[0]! > plain[2]!, "orange: red over blue");
+  assert.ok(tinted[2]! > tinted[0]!, "cyan: blue over red");
+});
+
+test("a data rocket's fresh flame reads cyan, not white (red well under blue)", () => {
+  const kit = { keep: <T extends { dispose(): void }>(x: T) => x } as unknown as Kit;
+  const trails = createTrails(10, kit);
+  trails.emit(at, back, 0.5, LOOK.traffic.dataTrailMix);
+  trails.update(0.01);
+  const c = trails.mesh.geometry.getAttribute("aColor").array as Float32Array;
+  assert.ok(c[0]! < c[2]! * 0.75, `red ${c[0]!.toFixed(2)} vs blue ${c[2]!.toFixed(2)}`);
+  trails.dispose();
+});

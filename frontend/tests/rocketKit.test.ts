@@ -5,7 +5,12 @@ import * as THREE from "three";
 
 import type { Kit } from "../src/belt/materials.ts";
 import { LOOK } from "../src/belt/look.ts";
-import { buildRocket, legDeploy, setRocketPhase } from "../src/belt/traffic/rocketKit.ts";
+import {
+  buildRocket,
+  legDeploy,
+  pulseRocket,
+  setRocketPhase,
+} from "../src/belt/traffic/rocketKit.ts";
 import {
   AMBIENT_STYLES,
   DATA_STYLE,
@@ -86,7 +91,8 @@ function outline(g: THREE.Group, length: number, slices = 32): number[] {
   const out = new Array<number>(slices).fill(0);
   const v = new THREE.Vector3();
   g.traverse((o) => {
-    if (!(o instanceof THREE.Mesh) || !o.visible) return;
+    // The halo is light, not hull: the clearance rules are about the solid rocket.
+    if (!(o instanceof THREE.Mesh) || !o.visible || o.userData.halo) return;
     const pos = o.geometry.getAttribute("position");
     for (let i = 0; i < pos.count; i++) {
       v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld);
@@ -217,4 +223,48 @@ test("legDeploy: in at lift-off, folds, out before touchdown, out on the pad", (
   assert.equal(legDeploy(0, 20, false, true), 0);
   const mid = legDeploy(30, 3.4 - 0.6, true, true);
   assert.ok(mid > 0 && mid < 1);
+});
+
+test("the data rocket has a halo and pulses softly; the others have neither", () => {
+  const data = buildRocket(DATA_STYLE, kit);
+  const refs = data.userData.rocket as { glow?: { halo: THREE.Mesh } };
+  assert.ok(refs.glow, "a halo");
+  assert.equal(refs.glow!.halo.userData.halo, true);
+  const hits: unknown[] = [];
+  refs.glow!.halo.raycast({} as never, hits as never);
+  assert.equal(hits.length, 0, "the halo takes no click");
+  const seen = new Set<number>();
+  const period = 1 / LOOK.traffic.dataPulseHz;
+  for (let k = 0; k < 8; k++) {
+    pulseRocket(data, (k / 8) * period);
+    seen.add(Math.round((refs.glow!.halo.material as THREE.MeshBasicMaterial).opacity * 1000));
+  }
+  assert.ok(seen.size > 3, "the halo's light moves");
+  const lo = Math.min(...seen) / 1000;
+  const hi = Math.max(...seen) / 1000;
+  const peak = Math.max(...Object.values(LOOK.traffic.dataHaloOpacity as Record<string, number>));
+  assert.ok(hi <= peak * (1 + LOOK.traffic.dataPulseDepth) + 1e-3);
+  assert.ok(lo > 0, "never goes dark");
+  for (const s of [...Object.values(ROCKET_STYLES), ...AMBIENT_STYLES]) {
+    assert.equal((buildRocket(s, kit).userData.rocket as { glow?: unknown }).glow, undefined);
+  }
+});
+
+test("the glow's peak is dataGlow itself, and the halo is fainter by day than by night", () => {
+  const data = buildRocket(DATA_STYLE, kit);
+  const g = (
+    data.userData.rocket as { glow: { tint: THREE.MeshStandardMaterial; halo: THREE.Mesh } }
+  ).glow;
+  let top = 0;
+  const period = 1 / LOOK.traffic.dataPulseHz;
+  for (let k = 0; k < 64; k++) {
+    pulseRocket(data, (k / 64) * period);
+    top = Math.max(top, g.tint.emissiveIntensity);
+  }
+  assert.ok(Math.abs(top - LOOK.traffic.dataGlow) < 0.02 * LOOK.traffic.dataGlow, `peak ${top}`);
+  const at = (night: boolean) => {
+    pulseRocket(data, 0, night);
+    return (g.halo.material as THREE.ShaderMaterial).opacity;
+  };
+  assert.ok(at(false) < at(true));
 });

@@ -221,10 +221,22 @@ export const LOOK = {
     gapSeconds: 1.5,
     /** Rocket size (1 = about a sixth of the station's length). */
     rocketSize: 1.0,
-    /** Engine glow under the rocket (0 = off, 1 = full). */
+    /** Engine fire and smoke from the shuttle's nozzles (0 = off, 1 = full). */
     glowStrength: 1.0,
+    /** The shuttle's trail: particles (halved on Balanced) and puffs a second from each nozzle. */
+    trailCapacity: 400,
+    emitPerSec: 30,
+    /** The robot at the window turns its head this far each way (radians), this many times a second. */
+    headTurnAngle: 0.55,
+    headTurnHz: 0.15,
     /** Longest banner title before it's cut with "…". */
     bannerMaxChars: 48,
+    /** The hologram projector's light cone: how bright it is by day (0 = off), soft so the text stays crisp. */
+    coneOpacity: 0.26,
+    /** Share of that brightness left at night (the text is the same, so the cone is dimmer than it). */
+    coneNightShare: 0.55,
+    /** The banner flickers in for this many seconds when the shuttle appears, once per trip. */
+    flickerSeconds: 0.45,
     /** Seconds each reminder shows in the ticker before the next. */
     tickerSecondsPerItem: 6,
     /** With reduced motion: seconds the banner shows at the top instead of a flight. */
@@ -309,27 +321,29 @@ export const LOOK = {
 
   /** Calm rocket traffic between the asteroids. */
   traffic: {
-    /** Fewest and most rockets in the air at once. */
-    minInAir: 1,
+    /** Fewest and most rockets in the air at once (the sky may be empty). */
+    minInAir: 0,
     maxInAir: 3,
+    /** Plain rockets (not data rockets) in the air at once, at most. */
+    maxPlainInAir: 1,
+    /** Seconds between plain launches, the visit out and the way home alike (random in this range). */
+    plainEverySec: [45, 90],
+    /** Seconds a visitor stays parked in the bay before it flies home (random in this range). */
+    stayRangeSec: [90, 200],
+    /** Share of the plain launches that are the Post Office's and the station's ambient rockets instead of a visit. */
+    ambientShare: 0.2,
     /** Cruise speed, in scene units per second. */
     speed: 7,
-    /** Seconds between data rockets coming back to the station (random in this range). */
-    returnEverySec: [70, 160],
     /** Least seconds between two launches, unless the sky would otherwise be empty. */
     launchGapSec: 1.5,
-    /** Seconds between ambient rockets launched (random in this range); the sky may be empty between them. */
-    ambientEverySec: [12, 30],
     /** A path is drawn (one per tick) this many seconds before its flight is due. */
     prepSec: 8,
     /** A path drawn this long ago is drawn again before it flies (the world has moved on). */
     staleSec: 15,
-    /** An ambient rocket whose path crosses nobody's view is drawn again; after this long with the sky empty the next one flies anyway. */
-    emptyLaunchSec: 4,
     /** An ambient path is kept only if at least this many of five points along it (20% to 80%) are inside the camera's view. */
     crossMinSeen: 3,
-    /** The last rocket in the sky is replaced this many seconds before it lands. */
-    overlapSec: 5,
+    /** Data rockets pooled: in the air or parked in a bay waiting, at most this many. */
+    dataRockets: 3,
     /** Data routes that can wait for a free slot. */
     dataQueueMax: 32,
     /** How long a rocket's hover label stays up after the pointer is on it. */
@@ -395,6 +409,84 @@ export const LOOK = {
       glow: 0.55,
       glowReach: 1.7,
     },
+    /**
+     * A visitor bay: a smaller hangar built into the flank of every asteroid but the Post Office, empty until a
+     * visitor lands (the dimensions follow `hangar`, in deck units). The cradle sits far enough out for the widest
+     * rocket's fins to clear the mouth.
+     */
+    visitorBay: {
+      size: {
+        deckR: 1.25,
+        deckThick: 0.12,
+        depth: 1.1,
+        mouthH: 1.0,
+        frame: 0.14,
+        cradleZ: 1.0,
+        cradleH: 0.38,
+        cradleR: 0.5,
+        lean: 0.3,
+        anchorSink: 0.5,
+        strutDrop: 0.9,
+        chainRise: 0.65,
+        chainOut: 0.55,
+        roomMin: 0.8,
+        strutZ2: 0.45,
+        strutIn2: 0.3,
+      },
+      /** Seconds a loop of a bay's own moving part takes, and its status lamps' blink. */
+      partSec: 5,
+      blinkSec: 1.1,
+      /**
+       * The erector beside each bay's launch spot (a data rocket is raised on it), styled per asteroid: the boom's and
+       * the tip's palette parts ("steel", "paint", "lit", "dark" and "lamp", "white_lamp", "lit"), the boom's thickness, and
+       * whether it is a twin boom (two rails with a lit rung between them).
+       */
+      erector: {
+        career: { boom: "steel", tip: "lamp", thick: 0.06, twin: false },
+        jobs: { boom: "lit", tip: "white_lamp", thick: 0.05, twin: true },
+        gym: { boom: "paint", tip: "lamp", thick: 0.08, twin: false },
+        projects: { boom: "dark", tip: "lit", thick: 0.07, twin: true },
+        relationships: { boom: "paint", tip: "white_lamp", thick: 0.05, twin: false },
+        library: { boom: "steel", tip: "lit", thick: 0.04, twin: true },
+        mail: { boom: "steel", tip: "lamp", thick: 0.06, twin: false },
+      } as Record<
+        string,
+        {
+          boom: "steel" | "paint" | "lit" | "dark";
+          tip: "lamp" | "white_lamp" | "lit";
+          thick: number;
+          twin: boolean;
+        }
+      >,
+    },
+    /**
+     * The Vault's dock port, where the Opportunity Office's data rocket ends its flight: a sleeve lying along
+     * the top of the Vault's hull, open at its back (-z) end, closed at its far end. `x` and `y` are its axis in
+     * station coordinates, `mouthZ` where its open end is, `length` and `bore` (inside radius) its size, `wall`
+     * its thickness. The rocket comes to rest `standoff` in front of the mouth (nose at that distance), arrives at
+     * its flight speed and slows to a stop in `slideMin` to `slideMax` seconds with its tail `tailMargin` inside the
+     * mouth, engine cut and halo faded; an iris `irisZ` inside the mouth then closes over `irisSec` and only then is
+     * the rocket hidden. The iris opens during the last `irisLead` seconds of the flight. `dockHoldSec` is how long the
+     * schedule keeps a docking flight counted after its flight (the slide's longest plus the iris, and a little more).
+     * `glowBoost` is how much brighter its glow swells (once, early in the slide).
+     */
+    vaultDock: {
+      x: 13.6,
+      y: 3.1,
+      mouthZ: -1.25,
+      length: 3.0,
+      bore: 0.56,
+      wall: 0.09,
+      standoff: 0.5,
+      slideMin: 1.2,
+      slideMax: 3.5,
+      irisSec: 0.7,
+      irisZ: 0.08,
+      irisLead: 1.2,
+      tailMargin: 0.5,
+      dockHoldSec: 4.5,
+      glowBoost: 1.2,
+    },
     /** Seconds before touchdown a landing rocket turns tail-first, and seconds it stays on its pad before it hides. */
     flipSec: 2.4,
     settleSec: 1.2,
@@ -417,6 +509,34 @@ export const LOOK = {
     /** Colour and glow of the data rocket. */
     dataColor: "#7cf4ff",
     dataGlow: 1.6,
+    /** The data rocket reads apart from the grey and asteroid rockets by day and night: a soft pulse of its glow (cycles a second, and how deep: 0.35 is plus or minus 35%), a halo round the hull (size in hull lengths, and its light), and a tinted trail (0 to 1 toward dataColor). */
+    dataPulseHz: 0.8,
+    dataPulseDepth: 0.35,
+    dataHaloScale: 1.5,
+    dataHaloOpacity: { day: 0.3, night: 0.7 },
+    dataTrailMix: 0.9,
+    /**
+     * A data rocket's pre-launch, before the usual engine-lit hold: it rolls out of Flight School's visitor hangar
+     * lying down on a trolley (`rollSec`), is raised upright onto the bay's launch spot by an erector arm
+     * (`erectSec`), and the arm lowers again within the hold (stays up `liftHoldSec`, then `lowerSec`).
+     * `lowY` is the lying rocket's axis height above the deck while it is in the mouth (the opening is 1.0 high);
+     * `riseFrom` / `riseTo` are the distances the tail has come out past the mouth over which the trolley
+     * lifts it clear of the cradle plate (`clear` above it). `profile` is the rocket's reach from its axis at eight
+     * stations, tail to nose, folded for the roll and with the legs out for the stand (a test ties them to the built rocket).
+     */
+    dataRoll: {
+      rollSec: 2,
+      erectSec: 1.5,
+      liftHoldSec: 0.3,
+      lowerSec: 1.0,
+      lowY: 0.6,
+      riseFrom: 0.07,
+      riseTo: 0.22,
+      clear: 0.04,
+      reach: 0.34,
+      profile: [0.34, 0.35, 0.17, 0.17, 0.19, 0.11, 0.09, 0.06],
+      profileLegs: [0.47, 0.35, 0.17, 0.13, 0.19, 0.11, 0.09, 0.06],
+    },
     /** Seconds the fire trail lasts, scaled by fireShare. */
     trailLife: 1.4,
     /** Seconds a smoke puff grows and fades. */
@@ -447,6 +567,21 @@ export const LOOK = {
       tries: 8,
       /** A return loop is drawn up to this many times (its cone-limited arms leave less room than an ambient path's). */
       returnTries: 40,
+      /** A visit or homecoming (pad to another asteroid's bay) is drawn up to this many times; the arms are this share of the chord (base, extra); each later try lifts the middle by lift (base, per try) and bows it sideways by up to bow. */
+      visitTries: 90,
+      /** A flight to the Vault's dock port is drawn up to this many times (it must go round the solar wings and other asteroids, and arrive along the port's axis). */
+      dockTries: 90,
+      /** ...and drawn again with another seed up to this many times in all until one comes out clear. */
+      dockSeeds: 8,
+      visitArm: [0.3, 0.2],
+      /** A flight that ends at the Vault's dock port takes its arms (a share of the chord, base and extra) longer: it must arrive along the port's axis, from the far side of the station for a start on the other side. */
+      dockArm: [0.45, 0.6],
+      /** The docking end's arm, in scene units (base, extra) rather than a share of the chord: the final approach lies along the port's axis for about this far, so it comes in clear of the solar wings whatever the start. */
+      dockIn: [26, 50],
+      visitLift: [1, 2.5],
+      visitBow: 8,
+      /** A visit's cruise time is its arc over the cruise speed, but at least the first and at most the second of these (the asteroids are only 20 to 40 apart: a bare arc would be a five second hop, shorter than the take-off and landing together). */
+      visitSeconds: [10, 30],
       /** Path points checked per path. */
       samples: 100,
       /** The first and last share of a path: the lift-off and landing windows. */
@@ -533,7 +668,7 @@ export const LOOK = {
         ambient: 0.86,
       },
       /** The tallest thing standing on a deck (banner, hologram, landmark): its height above the deck and its radius. */
-      standingHeight: 8,
+      standingHeight: 9,
       standingRadius: 3,
       /** Inside the home window a point may be nearer a desk camera than cameraGap if it is more than this many degrees off the camera's view axis. */
       viewHalfAngle: 60,

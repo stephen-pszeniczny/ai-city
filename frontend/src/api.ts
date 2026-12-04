@@ -79,6 +79,15 @@ export class ApiError extends Error {
 
 export const getHealth = () => request<Health>("GET", "/api/health");
 
+/** The belt's data rockets still to fly: a route and an id each, oldest first, at most 20. The server reads its own current mode (`mode` only keeps cached answers apart). */
+export const getBeltEvents = (after: number, mode: Mode) =>
+  request<{
+    events: { id: number; route: "career>jobs" | "jobs>finance" }[];
+    latest: number;
+    /** The mode the server read (its own current one), which can differ from the one asked about. */
+    mode: Mode;
+  }>("GET", `/api/belt/events?after=${Math.max(0, Math.floor(after))}&mode=${mode}`);
+
 export const getMode = async (): Promise<Mode> =>
   (await request<{ mode: Mode }>("GET", "/api/mode")).mode;
 
