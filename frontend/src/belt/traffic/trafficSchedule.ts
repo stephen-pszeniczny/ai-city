@@ -249,10 +249,13 @@ export function createSchedule(opts: ScheduleOpts): Schedule {
   /** Bays with a visit or data rocket on its way, and bays an outside caller holds. */
   const reserved: boolean[] = IDS.map(() => false);
   const claimed: boolean[] = IDS.map(() => false);
+  /** A data rocket's source bay is held from launch until it has lifted off (its roll-out, erect and hold). */
+  const sourceUntil = new Float64Array(IDS.length).fill(-Infinity);
+  let now = 0;
   const idx = (id: string): number => IDS.indexOf(id as AsteroidId);
   const bayFree = (id: BuildingId): boolean => {
     const i = isBayed(id) ? idx(id) : -1;
-    return i < 0 || (holder[i]! < 0 && !reserved[i] && !claimed[i]);
+    return i < 0 || (holder[i]! < 0 && !reserved[i] && !claimed[i] && now >= sourceUntil[i]!);
   };
 
   // What is ready, and what is due.
@@ -463,6 +466,8 @@ export function createSchedule(opts: ScheduleOpts): Schedule {
     // The bay is claimed at launch; on landing the claim becomes a hold (the rocket stays parked).
     // The rocket rolls out of its hangar and is raised upright first (Traffic draws that); the flight proper, with its engine-lit hold, starts after.
     f.startedAt = t + PRE_SEC;
+    const src = idx(SOURCE_OF_ROUTE[routes[qHead]!]);
+    if (src >= 0) sourceUntil[src] = f.startedAt + T.holdSec;
     shiftStart(f.path, f.startedAt);
     f.stays = isBayed(to);
     if (f.stays) reserved[idx(to)] = true;
@@ -522,11 +527,14 @@ export function createSchedule(opts: ScheduleOpts): Schedule {
   return {
     tick(t, hold, inView) {
       if (!started) init(t);
+      now = t;
       launched.length = 0;
       landed.length = 0;
       for (let i = air.length - 1; i >= 0; i--) {
         const f = air[i]!;
-        if (t < f.startedAt + f.path.seconds) continue;
+        // A flight that docks at the Vault stays counted through its slide and the iris closing (Traffic draws them).
+        if (t < f.startedAt + f.path.seconds + (f.path.docks ? T.vaultDock.dockHoldSec : 0))
+          continue;
         landed.push(f.id);
         used[pool.indexOf(f)] = false;
         if (f.rocket) {

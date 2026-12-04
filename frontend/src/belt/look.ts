@@ -451,20 +451,28 @@ export const LOOK = {
      * The Vault's dock port, where the Opportunity Office's data rocket ends its flight: a sleeve lying along
      * the top of the Vault's hull, open at its back (-z) end, closed at its far end. `x` and `y` are its axis in
      * station coordinates, `mouthZ` where its open end is, `length` and `bore` (inside radius) its size, `wall`
-     * its thickness. The rocket comes to rest `standoff` in front of the mouth (nose at that distance), slides in
-     * over `slideSec`, and is left undrawn only once its tail is `tailMargin` inside the mouth. `glowBoost` is how
-     * much brighter its glow swells (once) while it slides.
+     * its thickness. The rocket comes to rest `standoff` in front of the mouth (nose at that distance), arrives at
+     * its flight speed and slows to a stop in `slideMin` to `slideMax` seconds with its tail `tailMargin` inside the
+     * mouth, engine cut and halo faded; an iris `irisZ` inside the mouth then closes over `irisSec` and only then is
+     * the rocket hidden. The iris opens during the last `irisLead` seconds of the flight. `dockHoldSec` is how long the
+     * schedule keeps a docking flight counted after its flight (the slide's longest plus the iris, and a little more).
+     * `glowBoost` is how much brighter its glow swells (once, early in the slide).
      */
     vaultDock: {
       x: 13.6,
       y: 3.1,
       mouthZ: -1.25,
-      length: 2.6,
+      length: 3.0,
       bore: 0.56,
       wall: 0.09,
       standoff: 0.5,
-      slideSec: 2.2,
-      tailMargin: 0.15,
+      slideMin: 1.2,
+      slideMax: 3.5,
+      irisSec: 0.7,
+      irisZ: 0.08,
+      irisLead: 1.2,
+      tailMargin: 0.5,
+      dockHoldSec: 4.5,
       glowBoost: 1.2,
     },
     /** Seconds before touchdown a landing rocket turns tail-first, and seconds it stays on its pad before it hides. */

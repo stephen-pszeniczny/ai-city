@@ -583,3 +583,17 @@ test("every visitor bay has its own erector, built to the shared kit, raised onl
   }
   assert.equal(styles.size, BAYED.length, "each asteroid styles its erector its own way");
 });
+
+test("a bay built with no asteroid style has no erector (it is never assumed to be an asteroid's)", () => {
+  const rock = padRock("jobs");
+  const spot = bayOf("jobs");
+  const seat = hangarSeat(
+    rock.ground,
+    az(spot),
+    new THREE.Vector3(),
+    new THREE.Quaternion(),
+    BAY_SIZE,
+  );
+  const g = buildLaunchPad(spot, stubKit().kit, { tint: tintOf("jobs"), seat });
+  assert.ok(!(g.userData.parts as string[]).some((p) => p.startsWith("bay-erector")));
+});

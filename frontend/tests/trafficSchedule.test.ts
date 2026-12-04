@@ -698,3 +698,51 @@ test("a data flight's engine-lit hold and take-off start after the roll-out and 
   }
   assert.ok(checked);
 });
+
+test("a docking flight stays in the air through the slide and the iris: the cap of 3 holds, and its slot is not freed early", () => {
+  const s = stubsWithOut();
+  const paths: PathFactories = {
+    ...s.paths,
+    data: (route, seed, t0) => {
+      const p = s.paths.data!(route, seed, t0, ctx) as TrafficPath;
+      if (route === "jobs>finance") p.docks = true;
+      return p;
+    },
+  };
+  const sched = createSchedule({ quality: "high", seed: 3, ctx, paths });
+  sched.enqueueData("jobs>finance");
+  let f: Flight | null = null;
+  let i = 0;
+  for (; i < 60 * 120 && !f; i++)
+    for (const l of sched.tick(i * DT, false, seen).launched) if (l.path.kind === "data") f = l;
+  assert.ok(f, "launched");
+  const flight = f as unknown as Flight;
+  const end = flight.startedAt + flight.path.seconds;
+  const inAir = () => sched.inAir().some((x) => x.id === flight.id);
+  for (; i * DT < end + 1; i++) sched.tick(i * DT, false, seen);
+  assert.equal(inAir(), true, "still counted just after its flight");
+  for (; i * DT < end + T.vaultDock.dockHoldSec - 0.2; i++) sched.tick(i * DT, false, seen);
+  assert.equal(inAir(), true, "still counted until its slide and iris are done");
+  for (; i * DT < end + T.vaultDock.dockHoldSec + 1; i++) sched.tick(i * DT, false, seen);
+  assert.equal(inAir(), false, "gone after");
+});
+
+test("a data rocket's source bay is reserved from launch until lift-off, so no visitor takes it during the roll-out", () => {
+  const s = stubsWithOut();
+  const sched = createSchedule({ quality: "high", seed: 3, ctx, paths: s.paths });
+  sched.enqueueData("jobs>finance");
+  let f: Flight | null = null;
+  let i = 0;
+  for (; i < 60 * 120 && !f; i++)
+    for (const l of sched.tick(i * DT, false, seen).launched) if (l.path.kind === "data") f = l;
+  const flight = f as unknown as Flight;
+  assert.ok(flight, "launched");
+  const liftOff = flight.startedAt + T.holdSec;
+  assert.equal(sched.bayFree("jobs"), false, "taken at launch");
+  for (; i * DT < liftOff - 0.1; i++) {
+    sched.tick(i * DT, false, seen);
+    assert.equal(sched.bayFree("jobs"), false, `taken at ${i * DT}`);
+  }
+  for (; i * DT < liftOff + 0.5; i++) sched.tick(i * DT, false, seen);
+  assert.equal(sched.bayFree("jobs"), true, "free once it has lifted off");
+});

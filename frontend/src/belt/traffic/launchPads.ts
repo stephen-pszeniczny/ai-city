@@ -1044,7 +1044,7 @@ function bayParts(c: Ctx, kit: Kit, spot: FeatureSpot) {
     default:
       part(c, `bay-${spot.kind}`);
   }
-  erector(c, kit, c.style ?? "jobs");
+  if (c.style) erector(c, kit, c.style);
 }
 
 /**

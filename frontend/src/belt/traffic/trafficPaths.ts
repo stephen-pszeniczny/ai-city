@@ -548,7 +548,8 @@ export function measure(path: TrafficPath, ctx: PathContext): Measure {
     h0.copy(h);
     const ends = u < ENDS || u > 1 - ENDS;
     // Near a visitor bay (behind the robot, among the surface features) the rocket keeps clear of them.
-    if (twoEnds && (u < 4 * ENDS || u > 1 - 4 * ENDS)) {
+    // (A flight that docks at the Vault has only its start bay to keep clear of.)
+    if ((twoEnds || path.docks) && (u < 4 * ENDS || (twoEnds && u > 1 - 4 * ENDS))) {
       const e = u < 0.5 ? { id: path.home!, pad: path.homePad } : stop;
       if (e.pad >= 1 && e.id !== "mail") {
         const g = ctx.growthOf(e.id);

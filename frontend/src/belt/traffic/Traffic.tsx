@@ -43,7 +43,8 @@ import { findLeaver } from "./dataLeaver";
 import { PRE_SEC, erectorRaise, rollPose, type RollGeom, type RollPoseOut } from "./dataRoll";
 import { setErector } from "./erectorState";
 import { dataDrawing, dataOutDrawing, isLiveRoute } from "./dataPaths";
-import { dockPose, type DockOut } from "./dockPort";
+import { arrivalSpeed, dockPose, irisApproach, type DockOut } from "./dockPort";
+import { setIris } from "./dockState";
 import { hoverText, pickRocket } from "./trafficHover";
 import {
   ambientPath,
@@ -82,6 +83,9 @@ const dockOut: DockOut = {
   p: new THREE.Vector3(),
   h: new THREE.Vector3(),
   boost: 0,
+  fade: 1,
+  iris: 0,
+  burning: true,
   drawn: true,
 };
 const poseTmpV = poseTmp();
@@ -107,6 +111,8 @@ type Active = {
   hasEnd: boolean;
   /** The flight ends at the Vault's dock port: no pad, it slides into the port after its flight and is hidden only inside the sleeve. */
   docks: boolean;
+  /** Its speed on reaching the dock (NaN until known): the slide starts from it. */
+  dockV0: number;
   start: PadRef;
   end: PadRef;
   flipSet: boolean;
@@ -229,6 +235,7 @@ export function Traffic({
         hasStart: false,
         hasEnd: false,
         docks: false,
+        dockV0: NaN,
         rocket: null,
         resting: false,
         rest: { id: null, pad: 0 },
@@ -445,6 +452,7 @@ export function Traffic({
     slot.phase = "";
     slot.hasStart = slot.hasEnd = false;
     slot.docks = !!path?.docks;
+    slot.dockV0 = NaN;
     if (path) {
       const ends = padEndsOf(path);
       if (ends.start) {
@@ -493,6 +501,7 @@ export function Traffic({
     a.hasStart = ends.start;
     a.hasEnd = ends.end;
     a.docks = !!path.docks;
+    a.dockV0 = NaN;
     a.start.id = path.home ?? null;
     a.start.pad = path.homePad;
     const stop = path.home || a.rocket ? endPadOf(path) : null;
@@ -542,6 +551,7 @@ export function Traffic({
     let burning = false;
     let deploy = 0;
     let boost = 0;
+    let fade = 1;
     if (a.resting) {
       // Standing on its pad or in its bay (the same pose a landing settles into).
       a.phase = "parked";
@@ -568,15 +578,18 @@ export function Traffic({
         // On the pad (or gone, where there is none).
         const age = elapsed - secs;
         if (a.docks && a.frozenU === null) {
-          // At the Vault: it slides nose first into the dock port, glows once, and is hidden once it is inside the sleeve.
-          dockPose(age, L, dockOut);
+          // At the Vault: it slides nose first into the dock port at its flight speed, glows once, its engine cut and halo fading, and is hidden only once the iris has closed behind it.
+          if (Number.isNaN(a.dockV0)) a.dockV0 = arrivalSpeed(path);
+          dockPose(age, L, a.dockV0, dockOut);
+          setIris(dockOut.iris);
           if (!dockOut.drawn) return false;
           a.phase = "docking";
           a.u = 1;
           p.copy(dockOut.p);
           h.copy(dockOut.h);
           boost = dockOut.boost;
-          burning = true;
+          fade = dockOut.fade;
+          burning = dockOut.burning;
         } else if ((a.rocket || a.stays) && a.hasEnd && a.frozenU === null) {
           // An own rocket, an ambient arrival or a data rocket stays where it came down: from now on it rests there.
           a.resting = true;
@@ -642,6 +655,8 @@ export function Traffic({
         // A far end has no pad: grow in there, or shrink away.
         if (!a.hasStart) scale = Math.min(scale, smooth01(elapsed / T.fadeSec));
         if (!a.hasEnd && !a.docks) scale = Math.min(scale, smooth01((secs - elapsed) / T.fadeSec));
+        // The Vault's iris opens as the rocket nears the dock.
+        if (a.docks) setIris(irisApproach(secs - elapsed));
         // The bay's erector arm lowers again while the rocket sits through the hold.
         if (path.kind === "data" && a.hasStart && a.start.id && elapsed < ERECTOR_WINDOW)
           setErector(a.start.id, erectorRaise(elapsed + PRE_SEC));
@@ -658,7 +673,7 @@ export function Traffic({
     a.group.quaternion.setFromRotationMatrix(tmp.m);
     a.group.position.copy(p);
     setRocketPhase(a.group, deploy, t);
-    if (a.style.glow) pulseRocket(a.group, t, liveState.current.night, boost);
+    if (a.style.glow) pulseRocket(a.group, t, liveState.current.night, boost, fade);
     a.group.scale.setScalar(Math.max(scale, 0.001));
     a.group.visible = scale > 0.02;
     a.pos.copy(p);
