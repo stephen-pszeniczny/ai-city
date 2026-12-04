@@ -10,10 +10,10 @@ import { useRef } from "react";
 import { getBeltEvents, type Mode } from "../../api.ts";
 import type { BeltRoute } from "./beltRoute.ts";
 
-/** How often the page asks (milliseconds), besides straight after Flight School approves a resume change. */
+/** How often the page asks (milliseconds), besides straight after Flight School approves a resume change or a new project is saved. */
 export const BELT_POLL_MS = 30_000;
 
-/** The query key every belt-events query starts with (the Flight School page invalidates it). */
+/** The query key every belt-events query starts with (the Flight School page and the project form invalidate it). */
 export const BELT_EVENTS_KEY = "belt-events";
 
 export type CursorState = { mode: Mode | null; cursor: number | null };

@@ -9,7 +9,7 @@
 // schedule's business: a route waits in the queue until it is.) Pure (three.js maths only).
 import { LOOK } from "../look.ts";
 import type { AsteroidId } from "../surfaceLayout.ts";
-import type { BeltRoute } from "./beltRoute.ts";
+import { ROUTE_ENDS, type BeltRoute } from "./beltRoute.ts";
 import { bayPadOf } from "./padPoints.ts";
 import {
   finishDrawing,
@@ -21,16 +21,8 @@ import {
   type TrafficPath,
 } from "./trafficPaths.ts";
 
-type Ends = { from: AsteroidId; to: AsteroidId | "vault" };
-
-/** The routes that have a live path now, each with the asteroids at its two ends. */
-export const LIVE_ROUTES: Partial<Record<BeltRoute, Ends>> = {
-  "career>jobs": { from: "career", to: "jobs" },
-  "jobs>finance": { from: "jobs", to: "vault" },
-};
-
-/** Does this route fly yet? */
-export const isLiveRoute = (route: BeltRoute): boolean => LIVE_ROUTES[route] !== undefined;
+/** Does this route fly yet? Every route in the table does. */
+export const isLiveRoute = (route: BeltRoute): boolean => ROUTE_ENDS[route] !== undefined;
 
 const bay = (id: AsteroidId): { id: AsteroidId; pad: number } => {
   const pad = bayPadOf(id);
@@ -63,10 +55,10 @@ function dockDrawing(from: AsteroidId, seed: number, t0: number, ctx: PathContex
 
 /** The route's flight, one try per `step()`. Throws for a route that does not fly yet. */
 export function dataDrawing(route: BeltRoute, seed: number, t0: number, ctx: PathContext): Drawing {
-  const ends = LIVE_ROUTES[route];
+  const ends = ROUTE_ENDS[route];
   if (!ends) throw new Error(`no data path for route ${route}`);
-  if (ends.to === "vault") return dockDrawing(ends.from, seed, t0, ctx);
-  return tripDrawing("data", bay(ends.from), bay(ends.to), seed, t0, ctx);
+  if (ends.to === "finance") return dockDrawing(ends.from, seed, t0, ctx);
+  return tripDrawing("data", bay(ends.from), bay(ends.to as AsteroidId), seed, t0, ctx);
 }
 
 /** `dataDrawing` run to its end. For `career>jobs` it runs from Flight School's bay to the Opportunity Office's bay, both ends live, at u = 1 on the bay; `jobs>finance` ends at VAULT_DOCK. */

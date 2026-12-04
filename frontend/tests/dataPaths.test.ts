@@ -6,7 +6,7 @@ import * as THREE from "three";
 
 import type { BuildingId } from "../src/api.ts";
 import { LOOK } from "../src/belt/look.ts";
-import { padInto } from "../src/belt/traffic/padPoints.ts";
+import { deckWorldInto, featureColumns, padInto } from "../src/belt/traffic/padPoints.ts";
 import { padEnds } from "../src/belt/traffic/rocketPose.ts";
 import { dataOutPath, dataPath } from "../src/belt/traffic/dataPaths.ts";
 import { padEndsOf } from "../src/belt/traffic/rocketPose.ts";
@@ -187,4 +187,27 @@ test("the leaving rocket is found by its bay, or while it has only just come dow
   assert.equal(findLeaver([other, landing], "jobs"), landing);
   // None at all: null, so the caller makes a new one and no stale mesh is left parked.
   assert.equal(findLeaver([other, plain, mk({ on: false })], "jobs"), null);
+});
+
+test("a flight that docks keeps clear of its start bay's surface features, as a two-ended one does", () => {
+  // The Vault flight has no destination asteroid, so the feature check must run for it on `docks` alone.
+  const w = worlds[1]!;
+  const c = ctxOf(w);
+  const path = dataPath("jobs>finance", 1, c, 0);
+  assert.equal(path.docks, true);
+  assert.equal(path.dest, undefined);
+  assert.equal(measure(path, c).violation, 0);
+  const f = featureColumns("jobs")[0]!;
+  const inside = deckWorldInto(
+    "jobs",
+    { x: f.x, y: (f.y0 + f.y1) / 2, z: f.z },
+    path.t0,
+    c.speed,
+    new THREE.Vector3(),
+  );
+  const through = { ...path, from: () => inside };
+  assert.ok(
+    measure(through, c).violation > 0,
+    "a start inside a bay feature must count against the path",
+  );
 });

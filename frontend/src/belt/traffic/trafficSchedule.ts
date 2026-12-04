@@ -10,7 +10,7 @@
 // rockets and nothing launches toward a taken bay. Data rockets go first, in order. A data rocket leaves its
 // route's source bay and lands in its destination's bay, so it waits while either is taken; it claims the
 // destination at launch, stays parked there for the visit stay range, then (with a `dataOut` path factory)
-// flies out of the belt, freeing the bay as it goes. `claimBay` / `releaseBay` let outside callers hold a bay.
+// flies out of the belt, freeing the bay as it goes. `claimBay` / `releaseBay` let outside callers hold a bay (`claimBay` is used by tests only; nothing in the app claims one).
 // While `hold` is true (a computer screen is open) nothing launches; flights in the air still land.
 //
 // Drawing a path is slow (1 to 43 ms, far more on the first call), so a tick draws AT MOST
@@ -29,7 +29,7 @@ import { LOOK } from "../look.ts";
 import { ASTEROIDS } from "../space/orbit.ts";
 import type { QualityLevel } from "../quality.ts";
 import type { AsteroidId } from "../surfaceLayout.ts";
-import type { BeltRoute } from "./beltRoute.ts";
+import { ROUTE_ENDS, type BeltRoute } from "./beltRoute.ts";
 import type { Vec3 } from "./padPoints.ts";
 import { AMBIENT_STYLES, DATA_STYLE, ROCKET_STYLES, type RocketStyle } from "./rocketStyles.ts";
 import { PRE_SEC } from "./dataRoll.ts";
@@ -143,19 +143,12 @@ export type Schedule = {
 };
 
 const T = LOOK.traffic;
+/** The data rocket meshes the view builds: one more than may be out at once, since a tick shows its launches before it releases the flights that ended in it. */
+export const DATA_MESHES = T.dataRockets + 1;
 const IDS = ASTEROIDS.map((a) => a.id as AsteroidId);
 /** The asteroids with a visitor bay: all but the Post Office. */
 const BAYED: AsteroidId[] = IDS.filter((id) => id !== "mail");
 const isBayed = (id: string): boolean => (BAYED as string[]).includes(id);
-const DEST_OF_ROUTE: Record<BeltRoute, BuildingId> = {
-  "career>jobs": "jobs",
-  "jobs>finance": "finance",
-};
-/** Where a route's data rocket takes off: that asteroid's visitor bay. */
-const SOURCE_OF_ROUTE: Record<BeltRoute, BuildingId> = {
-  "career>jobs": "career",
-  "jobs>finance": "jobs",
-};
 // Destinations are shared constants, so a launch allocates none.
 const OUTBOUND: Destination = { kind: "outbound" };
 const STATION: Destination = { kind: "station" };
@@ -430,7 +423,7 @@ export function createSchedule(opts: ScheduleOpts): Schedule {
     qLen > 0 &&
     dataOut < T.dataRockets &&
     bayFree(queue[qHead]!) &&
-    bayFree(SOURCE_OF_ROUTE[routes[qHead]!]);
+    bayFree(ROUTE_ENDS[routes[qHead]!].from);
 
   /** The bay whose parked data rocket leaves first, if its stay ends by `by`; else -1. */
   const outDue = (by: number): number => {
@@ -459,14 +452,14 @@ export function createSchedule(opts: ScheduleOpts): Schedule {
 
   const launchData = (t: number): boolean => {
     const to = queue[qHead]!;
-    if (!bayFree(to) || !bayFree(SOURCE_OF_ROUTE[routes[qHead]!]) || dataOut >= T.dataRockets)
+    if (!bayFree(to) || !bayFree(ROUTE_ENDS[routes[qHead]!].from) || dataOut >= T.dataRockets)
       return false;
     const f = launch(t, dataReady, DATA_STYLE, THERE[to]!);
     if (!f) return false;
     // The bay is claimed at launch; on landing the claim becomes a hold (the rocket stays parked).
     // The rocket rolls out of its hangar and is raised upright first (Traffic draws that); the flight proper, with its engine-lit hold, starts after.
     f.startedAt = t + PRE_SEC;
-    const src = idx(SOURCE_OF_ROUTE[routes[qHead]!]);
+    const src = idx(ROUTE_ENDS[routes[qHead]!].from);
     if (src >= 0) sourceUntil[src] = f.startedAt + T.holdSec;
     shiftStart(f.path, f.startedAt);
     f.stays = isBayed(to);
@@ -578,7 +571,7 @@ export function createSchedule(opts: ScheduleOpts): Schedule {
       if (qLen >= QUEUE) return false;
       const tail = (qHead + qLen) % QUEUE;
       routes[tail] = route;
-      queue[tail] = DEST_OF_ROUTE[route];
+      queue[tail] = ROUTE_ENDS[route].to;
       qLen++;
       return true;
     },

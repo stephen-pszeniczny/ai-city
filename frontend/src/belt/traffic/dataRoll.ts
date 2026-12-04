@@ -4,6 +4,7 @@
 // raises it upright onto the launch spot, where the usual engine-lit hold begins. It is always at
 // full scale. Pure (plain numbers), shared by Traffic.tsx and the tests.
 import { LOOK } from "../look.ts";
+import { smooth01 } from "./rocketPose.ts";
 
 const R = LOOK.traffic.dataRoll;
 
@@ -34,15 +35,10 @@ export type RollPoseOut = {
   scale: number;
 };
 
-const smooth = (x: number): number => {
-  const k = x <= 0 ? 0 : x >= 1 ? 1 : x;
-  return k * k * (3 - 2 * k);
-};
-
 /** The pose `tau` seconds into the pre-launch (it stays at the final one after PRE_SEC). */
 export function rollPose(tau: number, g: RollGeom, out: RollPoseOut): RollPoseOut {
-  const roll = smooth(tau / R.rollSec);
-  const e = smooth((tau - R.rollSec) / R.erectSec);
+  const roll = smooth01(tau / R.rollSec);
+  const e = smooth01((tau - R.rollSec) / R.erectSec);
   const tail0 = -g.depth + 0.05; // the tail starts at the hangar's back wall
   const tailZ = tail0 + (g.restZ - tail0) * roll;
   const theta = e * (Math.PI / 2 - g.lean);
@@ -51,18 +47,18 @@ export function rollPose(tau: number, g: RollGeom, out: RollPoseOut): RollPoseOu
   let tailY: number;
   if (e <= 0) {
     // Rolling: low through the mouth, then lifted clear of the cradle plate once the tail is out.
-    tailY = R.lowY + (liftY - R.lowY) * smooth((tailZ - R.riseFrom) / (R.riseTo - R.riseFrom));
+    tailY = R.lowY + (liftY - R.lowY) * smooth01((tailZ - R.riseFrom) / (R.riseTo - R.riseFrom));
   } else {
     // Erecting: the tail lowers onto the spot as the nose rises, always above the plate.
     const base = g.plateTop + R.reach * cosT + R.clear;
-    const settle = smooth((e - 0.8) / 0.2);
+    const settle = smooth01((e - 0.8) / 0.2);
     tailY = base + (g.restY - base) * settle;
   }
   out.tailY = tailY;
   out.tailZ = tailZ;
   out.headY = Math.sin(theta);
   out.headZ = cosT;
-  out.deploy = smooth((e - 0.5) / 0.5);
+  out.deploy = smooth01((e - 0.5) / 0.5);
   out.scale = 1;
   return out;
 }
@@ -73,7 +69,7 @@ export function rollPose(tau: number, g: RollGeom, out: RollPoseOut): RollPoseOu
  */
 export function erectorRaise(tau: number): number {
   if (tau <= R.rollSec) return 0;
-  if (tau < PRE_SEC) return smooth((tau - R.rollSec) / R.erectSec);
+  if (tau < PRE_SEC) return smooth01((tau - R.rollSec) / R.erectSec);
   const into = tau - PRE_SEC - R.liftHoldSec;
-  return into <= 0 ? 1 : 1 - smooth(into / R.lowerSec);
+  return into <= 0 ? 1 : 1 - smooth01(into / R.lowerSec);
 }

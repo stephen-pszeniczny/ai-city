@@ -11,7 +11,7 @@ import { BELT_HOME } from "../src/belt/beltHome.ts";
 import { VAULT_DOCK, VAULT_PORT, intrudes } from "../src/belt/stationKeepOut.ts";
 import { dataPath } from "../src/belt/traffic/dataPaths.ts";
 import { arrivalSpeed, dockPose, type DockOut } from "../src/belt/traffic/dockPort.ts";
-import { setIris } from "../src/belt/traffic/dockState.ts";
+import { commitIris, irisOf, offerIris, setIris } from "../src/belt/traffic/dockState.ts";
 import { buildRocket, pulseRocket } from "../src/belt/traffic/rocketKit.ts";
 import {
   flightPose,
@@ -312,4 +312,19 @@ test("the dock port stays outside every keep-out box and inside the Vault's foot
   assert.ok(box.min.x > 6.5 && box.max.x < 15, "over the Vault module");
   assert.ok(box.max.y <= 3.5964 * 1.15, "no taller than the Vault's own limit");
   void VAULT_DOCK;
+});
+
+test("two docking rockets in one frame: the iris obeys the one still sliding in, not the last one placed", () => {
+  // The second rocket (about 5 s behind the first) has not reached the port, so it wants the iris shut.
+  commitIris();
+  offerIris(0);
+  offerIris(1);
+  commitIris();
+  assert.equal(irisOf(), 0);
+  offerIris(1);
+  offerIris(0);
+  commitIris();
+  assert.equal(irisOf(), 0, "the order the rockets are placed in does not matter");
+  commitIris();
+  assert.equal(irisOf(), 1, "shut when nothing offers");
 });

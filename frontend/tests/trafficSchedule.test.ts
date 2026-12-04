@@ -15,6 +15,7 @@ import type { PathContext, TrafficPath } from "../src/belt/traffic/trafficPaths.
 import { ambientPath, leavePath, visitPath } from "../src/belt/traffic/trafficPaths.ts";
 import {
   createSchedule,
+  DATA_MESHES,
   type Flight,
   type PathFactories,
   type Schedule,
@@ -745,4 +746,41 @@ test("a data rocket's source bay is reserved from launch until lift-off, so no v
   }
   for (; i * DT < liftOff + 0.5; i++) sched.tick(i * DT, false, seen);
   assert.equal(sched.bayFree("jobs"), true, "free once it has lifted off");
+});
+
+test("the view's data meshes cover a launch in the same tick as an out-flight's end", () => {
+  // Traffic shows a tick's launches before it releases the flights that ended in that same tick, so
+  // it is built with one data mesh more than the data rockets that may be out at once. (The schedule
+  // draws the next data path only after a slot frees, so today a launch trails the end by a tick or
+  // more; the spare mesh keeps a same-tick launch from flying unseen should that ever change.)
+  assert.equal(DATA_MESHES, T.dataRockets + 1);
+  let best = 0;
+  for (let seed = 1; seed <= 12; seed++) {
+    for (const every of [200, 400, 900]) {
+      const s = stubsWithOut();
+      const sched = createSchedule({ quality: "high", seed, ctx, paths: s.paths });
+      const meshes = new Map<number, boolean>(); // flight id -> its mesh is freed when it lands
+      let busy = 0;
+      let peak = 0;
+      for (let i = 0; i < 60 * 3600; i++) {
+        const t = i * DT;
+        if (i % every === 0) {
+          sched.enqueueData(seed % 2 ? "career>jobs" : "jobs>finance");
+          sched.enqueueData(seed % 3 ? "jobs>finance" : "career>jobs");
+        }
+        const r = sched.tick(t, false, seen);
+        for (const f of r.launched) {
+          if (!f.style.glow) continue;
+          if (!f.leavesBay) busy++;
+          meshes.set(f.id, !f.stays);
+        }
+        peak = Math.max(peak, busy);
+        for (const id of r.landed) if (meshes.get(id)) busy--;
+        for (const id of r.landed) meshes.delete(id);
+        if (i % every === every / 2) sched.releaseBay("jobs");
+      }
+      best = Math.max(best, peak);
+    }
+  }
+  assert.ok(best <= DATA_MESHES, `${best} data meshes wanted, ${DATA_MESHES} built`);
 });

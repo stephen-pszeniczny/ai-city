@@ -41,10 +41,10 @@ import {
 import { createTrails } from "./trails";
 import { findLeaver } from "./dataLeaver";
 import { PRE_SEC, erectorRaise, rollPose, type RollGeom, type RollPoseOut } from "./dataRoll";
-import { setErector } from "./erectorState";
+import { resetErectors, setErector } from "./erectorState";
 import { dataDrawing, dataOutDrawing, isLiveRoute } from "./dataPaths";
 import { arrivalSpeed, dockPose, irisApproach, type DockOut } from "./dockPort";
-import { setIris } from "./dockState";
+import { commitIris, offerIris, resetDock } from "./dockState";
 import { hoverText, pickRocket } from "./trafficHover";
 import {
   ambientPath,
@@ -57,14 +57,14 @@ import {
   type TrafficPath,
 } from "./trafficPaths";
 import { trafficPreviewOn } from "./trafficPreview";
-import { createSchedule, type Destination, type Flight } from "./trafficSchedule";
+import { createSchedule, DATA_MESHES, type Destination, type Flight } from "./trafficSchedule";
 import { useBeltEvents } from "./useBeltEvents";
 
 const T = LOOK.traffic;
 const OWN_IDS = ASTEROIDS.map((a) => a.id as AsteroidId);
 /** Most rockets shown at once: the seven asteroid rockets (always shown), the other flights, plus any still settling, plus a few forced by a preview. */
 /** Own rockets, the three parked ambient ones, the parked data rockets, the ones in the air, and a few spare. */
-const MAX_ACTIVE = OWN_IDS.length + 3 + T.dataRockets + T.maxInAir + 2;
+const MAX_ACTIVE = OWN_IDS.length + 3 + DATA_MESHES + T.maxInAir + 2;
 
 const rollGeom: RollGeom = {
   depth: 0,
@@ -219,7 +219,7 @@ export function Traffic({
     for (const s of Object.values(ROCKET_STYLES)) add(s, 1);
     // Ambient rockets park: up to three on their spots and one in the air, of any style.
     for (const s of AMBIENT_STYLES) add(s, 4);
-    add(DATA_STYLE, T.dataRockets);
+    add(DATA_STYLE, DATA_MESHES);
     const trails = createTrails(T.trailCapacity, kit);
     root.add(trails.mesh);
     const actives: Active[] = [];
@@ -302,6 +302,8 @@ export function Traffic({
   useEffect(
     () => () => {
       world.trails.dispose();
+      resetDock();
+      resetErectors();
     },
     [world],
   );
@@ -581,7 +583,7 @@ export function Traffic({
           // At the Vault: it slides nose first into the dock port at its flight speed, glows once, its engine cut and halo fading, and is hidden only once the iris has closed behind it.
           if (Number.isNaN(a.dockV0)) a.dockV0 = arrivalSpeed(path);
           dockPose(age, L, a.dockV0, dockOut);
-          setIris(dockOut.iris);
+          offerIris(dockOut.iris);
           if (!dockOut.drawn) return false;
           a.phase = "docking";
           a.u = 1;
@@ -656,7 +658,7 @@ export function Traffic({
         if (!a.hasStart) scale = Math.min(scale, smooth01(elapsed / T.fadeSec));
         if (!a.hasEnd && !a.docks) scale = Math.min(scale, smooth01((secs - elapsed) / T.fadeSec));
         // The Vault's iris opens as the rocket nears the dock.
-        if (a.docks) setIris(irisApproach(secs - elapsed));
+        if (a.docks) offerIris(irisApproach(secs - elapsed));
         // The bay's erector arm lowers again while the rocket sits through the hold.
         if (path.kind === "data" && a.hasStart && a.start.id && elapsed < ERECTOR_WINDOW)
           setErector(a.start.id, erectorRaise(elapsed + PRE_SEC));
@@ -715,6 +717,7 @@ export function Traffic({
       if (!a.on) continue;
       if (!place(a, t, dt)) release(a);
     }
+    commitIris();
     world.trails.update(dt);
 
     // Hover: from the last pointer position, every third frame.
