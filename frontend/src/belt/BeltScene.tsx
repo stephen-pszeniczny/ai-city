@@ -413,7 +413,14 @@ export function BeltScene({
 
   return (
     <>
-      {shuttle && <Shuttle key={shuttle.key} banner={shuttle.banner} onDone={shuttle.onDone} />}
+      {shuttle && (
+        <Shuttle
+          key={shuttle.key}
+          kit={world.kit}
+          banner={shuttle.banner}
+          onDone={shuttle.onDone}
+        />
+      )}
       <primitive object={world.station.group} {...events} />
       {space && (
         <Traffic

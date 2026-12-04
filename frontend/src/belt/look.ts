@@ -221,8 +221,14 @@ export const LOOK = {
     gapSeconds: 1.5,
     /** Rocket size (1 = about a sixth of the station's length). */
     rocketSize: 1.0,
-    /** Engine glow under the rocket (0 = off, 1 = full). */
+    /** Engine fire and smoke from the shuttle's nozzles (0 = off, 1 = full). */
     glowStrength: 1.0,
+    /** The shuttle's trail: particles (halved on Balanced) and puffs a second from each nozzle. */
+    trailCapacity: 160,
+    emitPerSec: 14,
+    /** The robot at the window turns its head this far each way (radians), this many times a second. */
+    headTurnAngle: 0.55,
+    headTurnHz: 0.15,
     /** Longest banner title before it's cut with "…". */
     bannerMaxChars: 48,
     /** Seconds each reminder shows in the ticker before the next. */
