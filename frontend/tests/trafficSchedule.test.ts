@@ -546,3 +546,111 @@ test("the real ambient factory serves each spot: rockets leave full spots and pa
   assert.ok(out > 3 && inn > 3, `${out} out, ${inn} in`);
   assert.equal(spotsSeen.size, 3, `spots used: ${[...spotsSeen].join()}`);
 });
+
+// ---------------------------------------------------------------- data rocket: source bay, stay, fly-off
+
+/** The stand-in paths plus a way out of a bay (the real one is dataOutDrawing). */
+function stubsWithOut() {
+  const s = stubs();
+  const paths: PathFactories = {
+    ...s.paths,
+    data: (route: BeltRoute, seed, t0) => {
+      s.counter.ids.push(route);
+      const p = s.paths.ambient(seed, t0, ctx);
+      p.kind = "data";
+      p.home = route === "career>jobs" ? "career" : "jobs";
+      p.homePad = 1;
+      p.dest = route === "career>jobs" ? "jobs" : undefined;
+      p.destPad = 1;
+      return p;
+    },
+    dataOut: (host, seed, t0) => {
+      const p = s.paths.ambient(seed, t0, ctx, { spot: 2, outbound: true });
+      p.kind = "outbound";
+      p.home = host;
+      p.homePad = 1;
+      return p;
+    },
+  };
+  return { ...s, paths };
+}
+
+test("a data rocket leaves from Flight School's bay, so it waits while that bay is taken", () => {
+  const s = stubsWithOut();
+  const sched = createSchedule({ quality: "high", seed: 3, ctx, paths: s.paths });
+  assert.equal(sched.claimBay("career"), true);
+  sched.enqueueData("career>jobs");
+  let i = 0;
+  let flew = 0;
+  for (; i < 60 * 300; i++) {
+    for (const f of sched.tick(i * DT, false, seen).launched) if (f.path.kind === "data") flew++;
+  }
+  assert.equal(flew, 0, "launched from a taken bay");
+  sched.releaseBay("career");
+  for (let n = 0; n < 60 * 300; n++, i++) {
+    for (const f of sched.tick(i * DT, false, seen).launched) {
+      if (f.path.kind !== "data") continue;
+      flew++;
+      assert.deepEqual(f.dest, { kind: "building", id: "jobs", home: false });
+      assert.equal(f.path.home, "career");
+    }
+  }
+  assert.equal(flew, 1);
+});
+
+test("a data rocket parks in the bay for the visit stay range, then flies outbound and frees the bay", () => {
+  const s = stubsWithOut();
+  const sched = createSchedule({ quality: "high", seed: 5, ctx, paths: s.paths });
+  sched.enqueueData("career>jobs");
+  let landedAt = -1;
+  let leftAt = -1;
+  let dataIn = false;
+  const isData = (f: Flight) => f.style.glow;
+  for (let i = 0; i < 60 * 1800 && leftAt < 0; i++) {
+    const t = i * DT;
+    const r = sched.tick(t, false, seen);
+    for (const f of r.launched) {
+      if (f.path.kind === "outbound" && isData(f)) {
+        leftAt = t;
+        assert.deepEqual(f.dest, { kind: "outbound" });
+        assert.equal(f.leavesBay, "jobs");
+        assert.equal(f.stays, false);
+        assert.equal(sched.dataHeld("jobs"), false, "the bay is let go as it leaves");
+        assert.equal(sched.bayFree("jobs"), true);
+      }
+    }
+    const flying = sched.inAir().some((f) => f.path.kind === "data");
+    if (flying) dataIn = true;
+    if (dataIn && !flying && landedAt < 0) landedAt = t;
+    if (landedAt >= 0 && leftAt < 0) {
+      assert.equal(sched.dataHeld("jobs"), true, "still parked");
+      assert.equal(sched.bayFree("jobs"), false);
+    }
+  }
+  assert.ok(landedAt > 0 && leftAt > 0, "it landed and then left");
+  const stay = leftAt - landedAt;
+  const [lo, hi] = T.stayRangeSec;
+  // The path is drawn ahead and launches wait for a free slot, so allow a little slack.
+  assert.ok(stay >= lo - 1 && stay <= hi + 20, `stayed ${stay.toFixed(1)} s`);
+});
+
+test("an outbound data rocket does not count as a plain rocket and never blocks the plain schedule", () => {
+  const s = stubsWithOut();
+  const sched = createSchedule({ quality: "high", seed: 7, ctx, paths: s.paths });
+  let enq = 0;
+  let plain = 0;
+  let outbound = 0;
+  for (let i = 0; i < 60 * 3600; i++) {
+    if (i % (60 * 400) === 0) sched.enqueueData(enq++ % 2 ? "jobs>finance" : "career>jobs");
+    const r = sched.tick(i * DT, false, seen);
+    const plainNow = sched.inAir().filter((f) => !f.style.glow).length;
+    assert.ok(plainNow <= T.maxPlainInAir);
+    assert.ok(sched.inAir().length <= T.maxInAir);
+    for (const f of r.launched) {
+      if (f.style.glow && f.path.kind === "outbound") outbound++;
+      else if (!f.style.glow) plain++;
+    }
+  }
+  assert.ok(outbound >= 3, `${outbound} fly-offs`);
+  assert.ok(plain > 20, `${plain} plain launches`);
+});

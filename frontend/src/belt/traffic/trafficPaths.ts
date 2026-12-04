@@ -1048,8 +1048,9 @@ export function leaveDrawing(
 }
 
 type Stop = { id: AsteroidId; pad: number };
-function tripDrawing(
-  kind: "visit" | "leave",
+/** A trip between two pads or bays: a visit, the way home, or a data rocket's flight (see `dataPaths.ts`). One try per `step()`. */
+export function tripDrawing(
+  kind: "visit" | "leave" | "data",
   a: Stop,
   b: Stop,
   seed: number,
@@ -1068,7 +1069,7 @@ function tripDrawing(
 }
 
 function tripVia(
-  kind: "visit" | "leave",
+  kind: "visit" | "leave" | "data",
   a: Stop,
   b: Stop,
   seed: number,
@@ -1146,6 +1147,42 @@ function tripVia(
   };
   path.redraw = (t) => finish(draw(t));
   return { path, steps: draw(t0) };
+}
+
+/**
+ * A calm passage from an asteroid's pad or bay out of the belt (an outbound path from any pad, not
+ * only the Post Office's), leaving within LOOK's coneDeg of the pad's own up. The far bearing is
+ * tried along the way the pad faces first, then straight out from the station; the first that comes
+ * out clear is used, otherwise the best. One try per `step()`.
+ */
+export function outboundDrawing(from: Stop, seed: number, t0: number, ctx: PathContext): Drawing {
+  const rng = mulberry32(seed * 7919 + 29);
+  const pad = padInto(from.id, from.pad, t0, ctx.speed, ctx.growthOf(from.id), new THREE.Vector3());
+  const nrm = padNormalInto(from.id, from.pad, t0, new THREE.Vector3());
+  const facing = Math.atan2(nrm.z, nrm.x);
+  const radial = Math.atan2(pad.z, pad.x);
+  const jit = () => rad((rng() - 0.5) * 24);
+  const bearings = [
+    facing + jit(),
+    radial + jit(),
+    facing + rad(50),
+    facing - rad(50),
+    radial + jit(),
+  ];
+  let best: { path: TrafficPath; v: number } | null = null;
+  let idx = 0;
+  let cur: Steps | null = null;
+  return {
+    step() {
+      cur ??= ambientVia(seed, t0, ctx, { id: from.id, pad: from.pad }, true, bearings[idx]!);
+      const r = cur.steps.next();
+      if (!r.done) return null;
+      if (!best || r.value < best.v) best = { path: cur.path, v: r.value };
+      cur = null;
+      idx++;
+      return r.value === 0 || idx >= bearings.length ? best.path : null;
+    },
+  };
 }
 
 /** Start the path at `t0`: it is drawn again for that moment. Allocates; call it once per flight. */

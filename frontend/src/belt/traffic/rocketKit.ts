@@ -54,6 +54,8 @@ export type RocketRefs = {
   strobe: THREE.Mesh;
   /** Where in its blink cycle this rocket's strobe starts (0 to 1). */
   phase: number;
+  /** The data rocket only: its halo, and the (shared) tint material whose glow pulses. */
+  glow?: { halo: THREE.Mesh; tint: THREE.MeshStandardMaterial };
 };
 
 const cache = new WeakMap<Kit, Map<string, Built>>();
@@ -574,12 +576,28 @@ export function buildRocket(style: RocketStyle, kit: Kit): THREE.Group {
     legs.push(m);
   }
   group.raycast = () => {};
+  let glow: RocketRefs["glow"];
+  if (style.glow) {
+    // A soft additive halo round the hull (an ellipsoid a little shorter than the rocket, so its length is the rocket's).
+    const geo = haloGeometry(kit);
+    const mat = material(kit, "dataHalo", () => haloMaterial()) as THREE.ShaderMaterial;
+    const halo = new THREE.Mesh(geo, mat);
+    const w = style.length * 0.3 * LOOK.traffic.dataHaloScale;
+    halo.scale.set(w, w, style.length * 0.45);
+    halo.userData.halo = true;
+    halo.raycast = () => {};
+    halo.renderOrder = 2;
+    group.add(halo);
+    const tint = matCache.get(kit)?.get(`tint:${style.tint}`) as THREE.MeshStandardMaterial;
+    glow = { halo, tint };
+  }
   const refs: RocketRefs = {
     kinds: built.kinds,
     parts: built.parts,
     legs,
     strobe,
     phase: (strobeCount++ * 0.618034) % 1,
+    glow,
   };
   group.userData.rocket = refs;
   return group;
@@ -618,4 +636,60 @@ export function setRocketPhase(group: THREE.Group, deploy: number, t: number): v
   const x = -deploy * (Math.PI - SPLAY);
   for (let i = 0; i < r.legs.length; i++) r.legs[i]!.rotation.x = x;
   r.strobe.visible = (t * 0.9 + r.phase) % 1 < 0.14;
+}
+
+/** A soft glow: brightest where the surface faces the camera, fading to nothing at the rim, added to what is behind. */
+function haloMaterial(): THREE.ShaderMaterial {
+  const m = new THREE.ShaderMaterial({
+    uniforms: {
+      uColor: { value: new THREE.Color(LOOK.traffic.dataColor) },
+      uOpacity: { value: LOOK.traffic.dataHaloOpacity },
+    },
+    vertexShader: `
+      varying vec3 vN;
+      varying vec3 vV;
+      void main() {
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        vN = normalize(normalMatrix * normal);
+        vV = normalize(-mv.xyz);
+        gl_Position = projectionMatrix * mv;
+      }`,
+    fragmentShader: `
+      uniform vec3 uColor;
+      uniform float uOpacity;
+      varying vec3 vN;
+      varying vec3 vV;
+      void main() {
+        float f = pow(clamp(dot(normalize(vN), normalize(vV)), 0.0, 1.0), 2.4);
+        gl_FragColor = vec4(uColor, f * uOpacity);
+      }`,
+    transparent: true,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    toneMapped: false,
+  });
+  m.opacity = LOOK.traffic.dataHaloOpacity;
+  return m;
+}
+
+const haloGeos = new WeakMap<Kit, THREE.BufferGeometry>();
+function haloGeometry(kit: Kit): THREE.BufferGeometry {
+  let g = haloGeos.get(kit);
+  if (!g) haloGeos.set(kit, (g = kit.keep(new THREE.SphereGeometry(1, 14, 10))));
+  return g;
+}
+
+/**
+ * Per frame: the data rocket's soft pulse (its hull glow and halo swell and ease together, a few
+ * per cycle: LOOK dataPulseHz and dataPulseDepth). Does nothing for any other rocket. Allocates nothing.
+ */
+export function pulseRocket(group: THREE.Group, t: number): void {
+  const g = (group.userData.rocket as RocketRefs | undefined)?.glow;
+  if (!g) return;
+  const T = LOOK.traffic;
+  const k = 1 + T.dataPulseDepth * Math.sin(2 * Math.PI * T.dataPulseHz * t);
+  const m = g.halo.material as THREE.ShaderMaterial;
+  m.opacity = T.dataHaloOpacity * k;
+  m.uniforms.uOpacity!.value = m.opacity;
+  g.tint.emissiveIntensity = T.dataGlow * 0.6 * k;
 }

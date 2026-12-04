@@ -10,13 +10,15 @@
 // visited asteroid's bay, until it flies again (the schedule's fleet); only the grey ambient
 // rockets hide after settling. A far end has no pad: the rocket grows in or shrinks away there.
 // Traffic shows from inside the station too, so rockets pass the control rooms' windows.
+import { useQuery } from "@tanstack/react-query";
 import { useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, type RefObject } from "react";
 import * as THREE from "three";
 
-import type { BuildingId } from "../../api";
+import { getMode, type BuildingId } from "../../api";
 import type { AsteroidBuilding } from "../asteroids";
 import { BELT_HOME } from "../beltHome";
+import type { BeltRoute } from "./beltRoute";
 import { useHold } from "../HoldContext";
 import { LOOK, motionScale } from "../look";
 import type { Kit } from "../materials";
@@ -24,7 +26,7 @@ import { qualityPreset } from "../quality";
 import { STATION_TOP_PAD } from "../stationKeepOut";
 import type { AsteroidId } from "../surfaceLayout";
 import { padInto, padNormalInto, rockCentreWorld, type Vec3 } from "./padPoints";
-import { buildRocket, legDeploy, setRocketPhase } from "./rocketKit";
+import { buildRocket, legDeploy, pulseRocket, setRocketPhase } from "./rocketKit";
 import { ASTEROIDS } from "../space/orbit";
 import { AMBIENT_STYLES, DATA_STYLE, ROCKET_STYLES, type RocketStyle } from "./rocketStyles";
 import {
@@ -37,6 +39,7 @@ import {
   type PoseOut,
 } from "./rocketPose";
 import { createTrails } from "./trails";
+import { dataDrawing, dataOutDrawing, isLiveRoute } from "./dataPaths";
 import { hoverText, pickRocket } from "./trafficHover";
 import {
   ambientPath,
@@ -50,6 +53,7 @@ import {
 } from "./trafficPaths";
 import { trafficPreviewOn } from "./trafficPreview";
 import { createSchedule, type Destination, type Flight } from "./trafficSchedule";
+import { useBeltEvents } from "./useBeltEvents";
 
 const T = LOOK.traffic;
 const OWN_IDS = ASTEROIDS.map((a) => a.id as AsteroidId);
@@ -159,6 +163,8 @@ export function Traffic({
       seed: 20261203,
       ctx,
     });
+    // The data rocket's paths: Flight School's bay to the Opportunity Office's, and the way out of a bay afterwards.
+    schedule.attachDataPath(dataDrawing, dataOutDrawing);
     const root = new THREE.Group();
     root.name = "traffic";
     root.raycast = () => {};
@@ -352,6 +358,12 @@ export function Traffic({
 
   const inView = useMemo(() => (p: Vec3) => tmp.frustum.containsPoint(p), [tmp]);
 
+  // The data rockets: each new belt event for a route that flies joins the schedule's queue.
+  const mode = useQuery({ queryKey: ["mode"], queryFn: getMode, retry: false }).data;
+  useBeltEvents(mode, (route) => {
+    if (isLiveRoute(route)) world.schedule.enqueueData(route);
+  });
+
   // ---------------------------------------------------------------- rockets
 
   const padLive = (ref: PadRef, t: number, out: THREE.Vector3): THREE.Vector3 =>
@@ -461,7 +473,14 @@ export function Traffic({
   /** Show a flight the schedule launched: an own rocket flies from where it stands; the others take a free rocket. */
   const show = (f: Flight): void => {
     if (f.rocket) fly(f.id, ownOf(f.rocket), f.path, f.startedAt, f.dest);
-    else if (f.spot !== undefined && !f.stays) {
+    else if (f.leavesBay) {
+      // A data rocket leaving the bay it was parked in: that very mesh flies out of the belt.
+      const a = world.actives.find(
+        (x) => x.on && x.resting && x.style === DATA_STYLE && x.rest.id === f.leavesBay,
+      );
+      if (a) fly(f.id, a, f.path, f.startedAt, f.dest);
+      else begin(f.id, f.style, f.path, f.startedAt, f.dest);
+    } else if (f.spot !== undefined && !f.stays) {
       // An ambient rocket leaving: the very mesh parked on that spot flies.
       const a = world.actives.find((x) => x.on && x.resting && x.spot === f.spot);
       if (a) fly(f.id, a, f.path, f.startedAt, f.dest);
@@ -546,6 +565,8 @@ export function Traffic({
         // A far end has no pad: grow in there, or shrink away.
         if (!a.hasStart) scale = Math.min(scale, smooth01(elapsed / T.fadeSec));
         if (!a.hasEnd) scale = Math.min(scale, smooth01((secs - elapsed) / T.fadeSec));
+        // A data rocket is made in its source bay (it was not parked there): it grows in while the engine lights.
+        if (path.kind === "data") scale = Math.min(scale, smooth01(elapsed / T.dataGrowSec));
       }
     }
     // Orientation: nose along h, roll carried along (so it never jumps).
@@ -559,6 +580,7 @@ export function Traffic({
     a.group.quaternion.setFromRotationMatrix(tmp.m);
     a.group.position.copy(p);
     setRocketPhase(a.group, deploy, t);
+    if (a.style.glow) pulseRocket(a.group, t);
     a.group.scale.setScalar(Math.max(scale, 0.001));
     a.group.visible = scale > 0.02;
     a.pos.copy(p);
@@ -568,7 +590,7 @@ export function Traffic({
       back.copy(h).multiplyScalar(-1);
       nozzle.copy(p).addScaledVector(h, -L / 2);
       for (let i = 0; a.emitAcc >= 1 && i < 4; i++, a.emitAcc -= 1) {
-        world.trails.emit(nozzle, back, heat);
+        world.trails.emit(nozzle, back, heat, a.style.glow ? T.dataTrailMix : 0);
       }
       if (a.emitAcc > 4) a.emitAcc = 0;
     }
@@ -598,16 +620,6 @@ export function Traffic({
     }
     for (const a of world.actives) {
       if (!a.on) continue;
-      // A data rocket parked in a bay goes when the bay is let go.
-      if (
-        a.resting &&
-        a.stays &&
-        a.style === DATA_STYLE &&
-        !world.schedule.dataHeld(a.rest.id as AsteroidId)
-      ) {
-        release(a);
-        continue;
-      }
       if (!place(a, t, dt)) release(a);
     }
     world.trails.update(dt);
@@ -756,6 +768,8 @@ export function Traffic({
             ...screen(a),
           }));
       },
+      /** Queue a data route as the belt events would (stop plain traffic with pause(true) to watch it alone). */
+      enqueue: (route: BeltRoute) => world.schedule.enqueueData(route),
       /** Rockets in the air by the schedule alone (not forced ones). */
       inAir: () => world.schedule.inAir().length,
       /** The seven asteroid rockets: where each stands, or null while flying. */

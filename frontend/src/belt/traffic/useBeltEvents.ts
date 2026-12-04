@@ -1,0 +1,70 @@
+// Belt events: the page asks the backend now and then for the data rockets to fly. An event is a
+// route and an id, nothing else. The first answer only sets the cursor (so a reload replays
+// nothing); after that, events past the cursor launch in id order. The server reads its own
+// current mode, and each mode has its own ids, so a mode change starts over from that mode's
+// newest id and launches nothing; an answer that comes back for a mode that is no longer the
+// current one is dropped.
+import { useQuery } from "@tanstack/react-query";
+import { useRef } from "react";
+
+import { getBeltEvents, type Mode } from "../../api.ts";
+import type { BeltRoute } from "./beltRoute.ts";
+
+/** How often the page asks (milliseconds), besides straight after Flight School approves a resume change. */
+export const BELT_POLL_MS = 30_000;
+
+/** The query key every belt-events query starts with (the Flight School page invalidates it). */
+export const BELT_EVENTS_KEY = "belt-events";
+
+export type CursorState = { mode: Mode | null; cursor: number | null };
+export type BeltReply = { events: { id: number; route: BeltRoute }[]; latest: number };
+
+/**
+ * Where the cursor goes after a reply, and which routes to launch (in id order). Pure.
+ * Nothing launches on the first answer, on a mode change, or when the newest id is below the
+ * cursor (the database was swapped under us): the cursor then goes to `latest`. A reply carries
+ * at most 20 events, so the cursor moves only as far as the last event it sent.
+ */
+export function nextCursor(
+  state: CursorState,
+  reply: BeltReply,
+  mode: Mode,
+): { cursor: number; launch: BeltRoute[] } {
+  if (state.cursor === null || state.mode !== mode || reply.latest < state.cursor) {
+    return { cursor: reply.latest, launch: [] };
+  }
+  const after = state.cursor;
+  const fresh = reply.events.filter((e) => e.id > after).sort((a, b) => a.id - b.id);
+  return {
+    cursor: fresh.length > 0 ? fresh[fresh.length - 1]!.id : after,
+    launch: fresh.map((e) => e.route),
+  };
+}
+
+/** Kept for the whole page session, not per mount, so leaving the belt for a Flight School page and coming back still finds the new event. A reload starts empty. */
+const session: CursorState = { mode: null, cursor: null };
+
+/** Poll the belt events while the belt shows; `onRoute` is told each route to fly. */
+export function useBeltEvents(mode: Mode | undefined, onRoute: (route: BeltRoute) => void): void {
+  const current = useRef({ mode, onRoute });
+  current.current = { mode, onRoute };
+  useQuery({
+    queryKey: [BELT_EVENTS_KEY, mode],
+    enabled: mode !== undefined,
+    refetchInterval: BELT_POLL_MS,
+    retry: false,
+    staleTime: 0,
+    gcTime: 0,
+    queryFn: async () => {
+      const asked = mode!;
+      const reply = await getBeltEvents(session.mode === asked ? (session.cursor ?? 0) : 0, asked);
+      // The mode changed while this was on its way: its answer is about the other database.
+      if (current.current.mode !== asked) return null;
+      const next = nextCursor(session, reply, asked);
+      session.mode = asked;
+      session.cursor = next.cursor;
+      for (const route of next.launch) current.current.onRoute(route);
+      return null;
+    },
+  });
+}

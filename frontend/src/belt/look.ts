@@ -447,6 +447,14 @@ export const LOOK = {
     /** Colour and glow of the data rocket. */
     dataColor: "#7cf4ff",
     dataGlow: 1.6,
+    /** The data rocket reads apart from the grey and asteroid rockets by day and night: a soft pulse of its glow (cycles a second, and how deep: 0.35 is plus or minus 35%), a halo round the hull (size in hull lengths, and its light), and a tinted trail (0 to 1 toward dataColor). */
+    dataPulseHz: 0.8,
+    dataPulseDepth: 0.35,
+    dataHaloScale: 1.5,
+    dataHaloOpacity: 0.7,
+    dataTrailMix: 0.9,
+    /** Seconds a data rocket takes to grow in on a bay it was not parked on (it is made there, so it does not pop). */
+    dataGrowSec: 1.0,
     /** Seconds the fire trail lasts, scaled by fireShare. */
     trailLife: 1.4,
     /** Seconds a smoke puff grows and fades. */
