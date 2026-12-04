@@ -712,19 +712,31 @@ const jitter = (rng: () => number, s: number, out: Vec3): Vec3 =>
  * seeds never leave the same way. The pad end leaves and lands within LOOK's coneDeg of
  * straight out of the pad, so a rocket parked there is not turned at launch.
  */
-export function ambientPath(seed: number, t: number, ctx: PathContext): TrafficPath {
-  return finishDrawing(ambientDrawing(seed, t, ctx));
+export function ambientPath(
+  seed: number,
+  t: number,
+  ctx: PathContext,
+  want?: AmbientWant,
+): TrafficPath {
+  return finishDrawing(ambientDrawing(seed, t, ctx, want));
 }
 
 /**
  * The same draw as `ambientPath`, one try per `step()` (it returns the path on the step that
  * finishes, null before), so a frame never pays for a whole draw.
  */
-export function ambientDrawing(seed: number, t: number, ctx: PathContext): Drawing {
+/** Which of the three ambient spots (0 and 1: the Post Office's hangars, 2: the station's top pad) and which way: the schedule decides, from which spots hold a rocket. */
+export type AmbientWant = { spot: 0 | 1 | 2; outbound: boolean };
+export function ambientDrawing(
+  seed: number,
+  t: number,
+  ctx: PathContext,
+  want?: AmbientWant,
+): Drawing {
   const rng = mulberry32(seed * 7919 + 13);
   const candidates = [OFFICE[0]!, OFFICE[1]!, TOP];
-  const first = candidates[Math.floor(rng() * 3)]!;
-  const outbound = rng() < 0.5;
+  const first = want ? candidates[want.spot]! : candidates[Math.floor(rng() * 3)]!;
+  const outbound = want ? want.outbound : rng() < 0.5;
   const bearing = rad(seed * 137.508 + (rng() - 0.5) * 16);
   // A Post Office pad that faces away from where the rocket is going (it turns with its rock)
   // would need a U-turn, so the pads are tried best-facing first (the station's top pad always
@@ -747,9 +759,11 @@ export function ambientDrawing(seed: number, t: number, ctx: PathContext): Drawi
     ).normalize();
     return nrm.setY(0).normalize().dot(toFar);
   };
-  const order = [first, ...candidates.filter((e) => e !== first)].sort(
-    (x, y) => Number(facing(y) >= P.facingMin) - Number(facing(x) >= P.facingMin),
-  );
+  const order = want
+    ? [first]
+    : [first, ...candidates.filter((e) => e !== first)].sort(
+        (x, y) => Number(facing(y) >= P.facingMin) - Number(facing(x) >= P.facingMin),
+      );
   let best: { path: TrafficPath; v: number } | null = null;
   let idx = 0;
   let cur: Steps | null = null;

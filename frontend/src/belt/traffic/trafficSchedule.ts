@@ -33,6 +33,7 @@ import { AMBIENT_STYLES, DATA_STYLE, ROCKET_STYLES, type RocketStyle } from "./r
 import { ease } from "./flightEase.ts";
 import {
   ambientDrawing,
+  type AmbientWant,
   leaveDrawing,
   pointAt,
   shiftStart,
@@ -57,12 +58,16 @@ export type Flight = {
   dest: Destination;
   /** The asteroid whose own rocket this is (visits and homecomings), if any. */
   rocket?: AsteroidId;
+  /** Ambient flights: which ambient spot (0 and 1 the Post Office's hangars, 2 the station's top pad) it left or lands on. */
+  spot?: number;
+  /** The rocket stays parked where it lands (an ambient arrival, a data rocket in a bay) instead of hiding. */
+  stays?: boolean;
 };
 
 /** How paths are drawn: the real ones by default, stubs in tests, the data path from Task 6. */
 export type PathFactories = {
   /** A factory gives the path, or a Drawing that makes it one try per tick. */
-  ambient(seed: number, t0: number, ctx: PathContext): TrafficPath | Drawing;
+  ambient(seed: number, t0: number, ctx: PathContext, want?: AmbientWant): TrafficPath | Drawing;
   /** A rocket from its own pad to `to`'s visitor bay. */
   visit(
     from: AsteroidId,
@@ -98,12 +103,23 @@ export type Spot = { readonly asteroid: AsteroidId; readonly pad: number };
 /** One of the seven asteroid rockets: parked at `at`, or in the air (`at` is null). */
 export type FleetEntry = { readonly id: AsteroidId; at: Spot | null };
 
+/** An ambient spot: a Post Office hangar (asteroid "mail", pad 1 or 2) or the station's top pad (asteroid null). */
+export type AmbientSpot = {
+  readonly asteroid: AsteroidId | null;
+  readonly pad: number;
+  style: RocketStyle | null;
+};
+
 export type Schedule = {
   /** `launched` and `landed` (flight ids) are reused: read them before the next tick. */
   tick(t: number, hold: boolean, inView: (p: Vec3) => boolean): TickResult;
   inAir(): readonly Flight[];
   /** The seven asteroid rockets, always: each is parked on a pad or in a bay, or flying. Stable objects, updated by `tick`. */
   fleet(): readonly FleetEntry[];
+  /** The three ambient spots: the rocket parked there (its style), or null when empty. Stable objects, updated by `tick`. */
+  ambientSpots(): readonly AmbientSpot[];
+  /** Is a data rocket parked in this asteroid's bay (it stays until `releaseBay`)? */
+  dataHeld(id: BuildingId): boolean;
   /** Queue a data rocket. False when the queue is full (it is never dropped otherwise). */
   enqueueData(route: BeltRoute): boolean;
   /** Where data paths come from; routes queued before it was attached then fly. */
@@ -112,7 +128,7 @@ export type Schedule = {
   bayFree(id: BuildingId): boolean;
   /** Hold this asteroid's bay for a data rocket that lands and waits there; false when it is taken. */
   claimBay(id: BuildingId): boolean;
-  /** Let go of a claim (a no-op when there is none). */
+  /** Let go of a claim or of a parked data rocket's bay (a no-op when there is neither). */
   releaseBay(id: BuildingId): void;
 };
 
@@ -151,6 +167,9 @@ const CROSS_AT = [0.2, 0.35, 0.5, 0.65, 0.8];
 /** What the next plain launch is: chosen a little ahead, so its path can be drawn in time. */
 type Plan = {
   kind: "none" | "visit" | "leave" | "ambient";
+  /** Ambient: the spot, and whether its parked rocket leaves (otherwise a rocket arrives). */
+  spot: 0 | 1 | 2;
+  outbound: boolean;
   /** The rocket (index into the fleet) for a visit or homecoming, and the bay's asteroid. */
   rocket: number;
   host: AsteroidId;
@@ -193,6 +212,18 @@ export function createSchedule(opts: ScheduleOpts): Schedule {
   const stayUntil = new Float64Array(IDS.length);
   /** Which rocket (fleet index) is parked in each asteroid's bay, or -1. */
   const holder = new Int8Array(IDS.length).fill(-1);
+  /** A data rocket parked in a bay is held by this marker (never a fleet index). */
+  const DATA = 100;
+  let dataOut = 0;
+  /** The ambient spots; some start with a rocket, chosen by the seed. */
+  const spots: AmbientSpot[] = [
+    { asteroid: "mail", pad: 1, style: null },
+    { asteroid: "mail", pad: 2, style: null },
+    { asteroid: null, pad: 0, style: null },
+  ];
+  for (const sp of spots) {
+    if (rng() < 0.5) sp.style = AMBIENT_STYLES[Math.floor(rng() * AMBIENT_STYLES.length)]!;
+  }
   /** Bays with a visit or data rocket on its way, and bays an outside caller holds. */
   const reserved: boolean[] = IDS.map(() => false);
   const claimed: boolean[] = IDS.map(() => false);
@@ -203,7 +234,7 @@ export function createSchedule(opts: ScheduleOpts): Schedule {
   };
 
   // What is ready, and what is due.
-  const plan: Plan = { kind: "none", rocket: -1, host: "jobs" };
+  const plan: Plan = { kind: "none", rocket: -1, host: "jobs", spot: 0, outbound: false };
   const planReady = empty();
   const dataReady = empty();
   const queue: BuildingId[] = [];
@@ -270,7 +301,10 @@ export function createSchedule(opts: ScheduleOpts): Schedule {
         }
       }
     }
+    // An ambient rocket: a random spot; its rocket leaves if it holds one, otherwise one arrives.
     plan.kind = "ambient";
+    plan.spot = Math.floor(rng() * 3) as 0 | 1 | 2;
+    plan.outbound = spots[plan.spot]!.style !== null;
   }
 
   /** Give up the plan (a visit's bay is let go). */
@@ -319,7 +353,12 @@ export function createSchedule(opts: ScheduleOpts): Schedule {
       begin(planReady, make.visit(rid, plan.host, visitSeed++, when, ctx), t);
     else if (plan.kind === "leave")
       begin(planReady, make.leave(plan.host, rid, visitSeed++, when, ctx), t);
-    else begin(planReady, make.ambient(ambientSeed++, aim, ctx), t);
+    else
+      begin(
+        planReady,
+        make.ambient(ambientSeed++, aim, ctx, { spot: plan.spot, outbound: plan.outbound }),
+        t,
+      );
   }
 
   function launch(
@@ -343,6 +382,8 @@ export function createSchedule(opts: ScheduleOpts): Schedule {
     f.startedAt = t;
     f.dest = dest;
     f.rocket = rocket;
+    f.spot = undefined;
+    f.stays = false;
     air.push(f);
     launched.push(f);
     r.path = null;
@@ -351,14 +392,17 @@ export function createSchedule(opts: ScheduleOpts): Schedule {
   }
 
   /** The data route at the head of the queue goes to an asteroid whose bay is free, or to a room. */
-  const dataDestFree = (): boolean => qLen > 0 && bayFree(queue[qHead]!);
+  const dataDestFree = (): boolean => qLen > 0 && dataOut < T.dataRockets && bayFree(queue[qHead]!);
 
   const launchData = (t: number): boolean => {
     const to = queue[qHead]!;
-    if (!bayFree(to)) return false;
-    if (!launch(t, dataReady, DATA_STYLE, THERE[to]!)) return false;
-    const i = idx(to);
-    if (i >= 0 && isBayed(to)) reserved[i] = true;
+    if (!bayFree(to) || dataOut >= T.dataRockets) return false;
+    const f = launch(t, dataReady, DATA_STYLE, THERE[to]!);
+    if (!f) return false;
+    // The bay is claimed at launch; on landing the claim becomes a hold (the rocket stays parked).
+    f.stays = isBayed(to);
+    if (f.stays) reserved[idx(to)] = true;
+    dataOut++;
     qHead = (qHead + 1) % QUEUE;
     qLen--;
     return true;
@@ -377,9 +421,17 @@ export function createSchedule(opts: ScheduleOpts): Schedule {
         nextPlainAt = t + 2;
         return;
       }
-      const style = AMBIENT_STYLES[Math.floor(rng() * AMBIENT_STYLES.length)]!;
+      const sp = spots[plan.spot]!;
+      // An outbound flight is the rocket parked on the spot; an inbound one is a new rocket that will park there.
+      const style = plan.outbound
+        ? sp.style!
+        : AMBIENT_STYLES[Math.floor(rng() * AMBIENT_STYLES.length)]!;
       const dest = p.kind !== "inbound" ? OUTBOUND : p.home ? THERE[p.home]! : STATION;
-      if (launch(t, planReady, style, dest)) {
+      const f = launch(t, planReady, style, dest);
+      if (f) {
+        f.spot = plan.spot;
+        f.stays = !plan.outbound;
+        if (plan.outbound) sp.style = null;
         plan.kind = "none";
         nextPlainAt = t + between(rng, T.plainEverySec);
       }
@@ -422,10 +474,14 @@ export function createSchedule(opts: ScheduleOpts): Schedule {
             reserved[h] = false;
             stayUntil[r] = t + between(rng, T.stayRangeSec);
           } else fleet[r]!.at = PAD[f.rocket]!;
-        } else if (f.path.kind === "data" && f.dest.kind === "building") {
-          const h = idx(f.dest.id);
-          if (h >= 0 && isBayed(f.dest.id)) reserved[h] = false;
-        }
+        } else if (f.path.kind === "data") {
+          // The claim made at launch becomes a hold: the data rocket stays parked in the bay until released.
+          if (f.stays && f.dest.kind === "building") {
+            const h = idx(f.dest.id);
+            reserved[h] = false;
+            holder[h] = DATA;
+          } else dataOut--;
+        } else if (f.spot !== undefined && f.stays) spots[f.spot]!.style = f.style;
         for (let k = i; k < air.length - 1; k++) air[k] = air[k + 1]!;
         air.length--;
       }
@@ -435,6 +491,8 @@ export function createSchedule(opts: ScheduleOpts): Schedule {
     },
     inAir: () => air,
     fleet: () => fleet,
+    ambientSpots: () => spots,
+    dataHeld: (id) => isBayed(id) && holder[idx(id)] === DATA,
     attachDataPath(factory) {
       make.data = factory;
     },
@@ -456,7 +514,12 @@ export function createSchedule(opts: ScheduleOpts): Schedule {
     },
     releaseBay(id) {
       const i = idx(id);
-      if (i >= 0) claimed[i] = false;
+      if (i < 0) return;
+      claimed[i] = false;
+      if (holder[i] === DATA) {
+        holder[i] = -1;
+        dataOut--;
+      }
     },
   };
 }

@@ -56,7 +56,14 @@ function stubs() {
     };
   };
   const paths: PathFactories = {
-    ambient: (seed, t0) => stub("outbound", seed, t0),
+    ambient: (seed, t0, _c, want) => {
+      const p = stub(want?.outbound === false ? "inbound" : "outbound", seed, t0);
+      if (want && want.spot < 2) {
+        p.home = "mail";
+        p.homePad = want.spot + 1;
+      }
+      return p;
+    },
     visit: (from, to, seed, t0) => stub("visit", seed, t0, from, to),
     leave: (host, own, seed, t0) => stub("leave", seed, t0, host, own),
     data: (route: BeltRoute, seed, t0) => {
@@ -274,7 +281,7 @@ test("queued data rockets launch in order, do not count toward the plain limit, 
   assert.ok(withPlain >= 0);
 });
 
-test("a data rocket waits while its destination's bay is taken, and holds that bay while it flies", () => {
+test("a data rocket waits while its destination's bay is taken, claims it at launch and stays parked after landing", () => {
   const s = stubs();
   const sched = createSchedule({ quality: "high", seed: 3, ctx, paths: s.paths });
   assert.equal(sched.bayFree("jobs"), true);
@@ -289,17 +296,121 @@ test("a data rocket waits while its destination's bay is taken, and holds that b
   }
   assert.equal(flew, 0, "launched toward a taken bay");
   sched.releaseBay("jobs");
-  let airBayFree = true;
-  for (let n = 0; n < 60 * 300; n++, i++) {
-    for (const f of sched.tick(i * DT, false, seen).launched) if (f.path.kind === "data") flew++;
-    if (sched.inAir().some((f) => f.path.kind === "data"))
-      airBayFree = airBayFree && sched.bayFree("jobs");
+  let landed = false;
+  for (let n = 0; n < 60 * 900 && !landed; n++, i++) {
+    const r = sched.tick(i * DT, false, seen);
+    for (const f of r.launched) if (f.path.kind === "data") flew++;
+    if (flew) assert.equal(sched.bayFree("jobs"), false, "the bay was free while data held it");
+    if (flew && !sched.inAir().some((f) => f.path.kind === "data")) landed = true;
   }
   assert.equal(flew, 1);
-  assert.equal(airBayFree, false, "the bay was free while a data rocket was on its way");
-  assert.equal(sched.bayFree("jobs"), true, "released at touchdown");
+  assert.equal(landed, true);
+  // It stays parked: no visit ever takes the bay, however long we wait.
+  for (let n = 0; n < 60 * 1200; n++, i++) {
+    for (const f of sched.tick(i * DT, false, seen).launched) {
+      assert.ok(
+        !(f.path.kind === "visit" && f.path.dest === "jobs"),
+        "a visit took the data rocket's bay",
+      );
+    }
+    assert.equal(sched.dataHeld("jobs"), true);
+    assert.equal(sched.bayFree("jobs"), false);
+  }
+  sched.releaseBay("jobs");
+  assert.equal(sched.dataHeld("jobs"), false);
+  assert.equal(sched.bayFree("jobs"), true);
   // The Vault's route goes to a station room, which has no bay to wait for.
   assert.equal(sched.bayFree("planner" as never), true);
+});
+
+test("a data flight claimed its bay at launch: a visit planned in the same tick never gets it", () => {
+  for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
+    const s = stubs();
+    const sched = createSchedule({ quality: "high", seed, ctx, paths: s.paths });
+    let i = 0;
+    let enq = 0;
+    const heldBays = new Set<string>();
+    for (; i < 60 * 3600; i++) {
+      if (i % (60 * 150) === 0) sched.enqueueData(enq++ % 3 === 2 ? "jobs>finance" : "career>jobs");
+      const r = sched.tick(i * DT, false, seen);
+      for (const f of r.launched) {
+        if (f.path.kind === "visit")
+          assert.ok(!heldBays.has(f.path.dest!), `seed ${seed}: visit into a held bay`);
+        if (f.path.kind === "data" && f.dest.kind === "building" && f.dest.id !== "finance") {
+          assert.equal(sched.bayFree(f.dest.id), false, "the bay was not claimed at launch");
+          heldBays.add(f.dest.id);
+        }
+      }
+      for (const b of [...heldBays])
+        assert.equal(sched.bayFree(b as never), false, `${b} lost to someone else`);
+      if (i % (60 * 400) === 0) {
+        for (const b of [...heldBays]) {
+          sched.releaseBay(b as never);
+          heldBays.delete(b);
+        }
+      }
+    }
+    assert.ok(enq > 10);
+  }
+});
+
+test("ambient rockets park too: every ambient rocket is flying or parked on a hangar or the station pad, none pops in or out", () => {
+  const { sched } = make("high", 21);
+  const spotsNow = () => sched.ambientSpots().map((x) => x.style !== null);
+  assert.equal(sched.ambientSpots().length, 3);
+  let prev = spotsNow();
+  const starts = new Set<string>();
+  starts.add(prev.join());
+  let outbound = 0;
+  let inbound = 0;
+  let sawParkedAfterLanding = 0;
+  for (let i = 0; i < 4 * 3600 * 60; i++) {
+    const r = sched.tick(i * DT, false, seen);
+    const now = spotsNow();
+    const air = sched
+      .inAir()
+      .filter((f) => f.path.kind === "outbound" || f.path.kind === "inbound");
+    assert.ok(air.length <= 1, "more than one ambient flight");
+    for (const f of r.launched) {
+      if (f.path.kind === "outbound") {
+        outbound++;
+        assert.equal(prev[f.spot!], true, "an outbound rocket left an empty spot");
+        assert.equal(now[f.spot!], false, "the spot still holds the rocket that left");
+        assert.equal(f.stays, false);
+      } else if (f.path.kind === "inbound") {
+        inbound++;
+        assert.equal(prev[f.spot!], false, "an inbound rocket is heading for a taken spot");
+        assert.equal(f.stays, true);
+      }
+    }
+    // Only the landing of an inbound flight fills a spot, and only the launch of an outbound one empties it.
+    for (let k = 0; k < 3; k++) {
+      if (now[k] && !prev[k]) {
+        assert.ok(r.landed.length > 0, "a rocket appeared on a spot with no landing");
+        sawParkedAfterLanding++;
+      }
+      if (!now[k] && prev[k])
+        assert.ok(
+          r.launched.some((f) => f.spot === k),
+          "a rocket vanished from a spot",
+        );
+    }
+    // No spot is ever promised to two rockets.
+    for (const f of air) if (f.path.kind === "inbound") assert.equal(now[f.spot!], false);
+    prev = now;
+  }
+  assert.ok(outbound > 5 && inbound > 5, `${outbound} out, ${inbound} in`);
+  assert.ok(sawParkedAfterLanding > 5);
+  // The start state follows the seed: across seeds the hangars are sometimes full and sometimes empty.
+  for (const seed of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]) {
+    starts.add(
+      make("high", seed)
+        .sched.ambientSpots()
+        .map((x) => x.style !== null)
+        .join(),
+    );
+  }
+  assert.ok(starts.size >= 3, `${starts.size} different start states`);
 });
 
 test("data routes wait for a data path factory and are never dropped silently", () => {
@@ -332,18 +443,7 @@ test("enqueueData says when the queue is full", () => {
 
 test("arriving ambient rockets name where they land", () => {
   const s = stubs();
-  const inbound: PathFactories["ambient"] = (seed, t0) => {
-    const p = s.paths.ambient(seed, t0, ctx) as TrafficPath;
-    p.kind = "inbound";
-    if (seed % 2) p.home = "mail";
-    return p;
-  };
-  const sched = createSchedule({
-    quality: "high",
-    seed: 2,
-    ctx,
-    paths: { ...s.paths, ambient: inbound },
-  });
+  const sched = createSchedule({ quality: "high", seed: 2, ctx, paths: s.paths });
   const kinds = new Set<string>();
   for (let i = 0; i < 60 * 4 * 3600; i++) {
     for (const f of sched.tick(i * DT, false, seen).launched) {
@@ -369,6 +469,8 @@ test("a long run with data routes and a sometimes-blind inView never has more th
     assert.ok(counter.draws - before <= 1);
     for (const f of r.launched) if (f.path.kind === "data") data++;
     assert.ok(sched.inAir().length <= 3);
+    // A parked data rocket holds its bay until the caller lets it go (Task 6 will).
+    if (i % 600 === 0 && sched.dataHeld("jobs")) sched.releaseBay("jobs");
   }
   assert.equal(data, enq, "every queued data route flew");
 });
@@ -416,4 +518,31 @@ test("the real path factories: one draw per tick, visits and homecomings fly", (
   assert.ok(launched >= 5, `${launched} launches`);
   assert.ok(kinds.has("visit"), [...kinds].join());
   console.log(`# real paths: ${launched} launches in 12 min, worst tick ${worst.toFixed(0)} ms`);
+});
+
+test("the real ambient factory serves each spot: rockets leave full spots and park on empty ones", () => {
+  const sched = createSchedule({
+    quality: "high",
+    seed: 5,
+    ctx,
+    paths: {
+      ambient: (...a) => ambientPath(...a),
+      visit: (...a) => visitPath(...a),
+      leave: (...a) => leavePath(...a),
+    },
+  });
+  const spotsSeen = new Set<number>();
+  let out = 0;
+  let inn = 0;
+  const dt = 0.25;
+  for (let i = 0; i < 1.5 * 3600 * 4; i++) {
+    for (const f of sched.tick(i * dt, false, seen).launched) {
+      if (f.spot === undefined) continue;
+      spotsSeen.add(f.spot);
+      if (f.stays) inn++;
+      else out++;
+    }
+  }
+  assert.ok(out > 3 && inn > 3, `${out} out, ${inn} in`);
+  assert.equal(spotsSeen.size, 3, `spots used: ${[...spotsSeen].join()}`);
 });

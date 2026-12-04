@@ -330,6 +330,8 @@ export const LOOK = {
     staleSec: 15,
     /** An ambient path is kept only if at least this many of five points along it (20% to 80%) are inside the camera's view. */
     crossMinSeen: 3,
+    /** Data rockets pooled: in the air or parked in a bay waiting, at most this many. */
+    dataRockets: 3,
     /** Data routes that can wait for a free slot. */
     dataQueueMax: 32,
     /** How long a rocket's hover label stays up after the pointer is on it. */

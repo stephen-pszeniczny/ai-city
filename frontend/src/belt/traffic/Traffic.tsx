@@ -54,7 +54,8 @@ import { createSchedule, type Destination, type Flight } from "./trafficSchedule
 const T = LOOK.traffic;
 const OWN_IDS = ASTEROIDS.map((a) => a.id as AsteroidId);
 /** Most rockets shown at once: the seven asteroid rockets (always shown), the other flights, plus any still settling, plus a few forced by a preview. */
-const MAX_ACTIVE = OWN_IDS.length + T.maxInAir + 5;
+/** Own rockets, the three parked ambient ones, the parked data rockets, the ones in the air, and a few spare. */
+const MAX_ACTIVE = OWN_IDS.length + 3 + T.dataRockets + T.maxInAir + 2;
 
 const poseTmpV = poseTmp();
 const poseOut: PoseOut = {
@@ -85,6 +86,10 @@ type Active = {
   /** Parked on a pad or in a bay (`rest`) rather than flying; every own rocket is one or the other. */
   resting: boolean;
   rest: PadRef;
+  /** A grey rocket that parks where it lands (an ambient arrival, a data rocket in a bay) instead of hiding. */
+  stays: boolean;
+  /** Ambient: which ambient spot (0, 1, 2) this rocket leaves or parks on; -1 for none. */
+  spot: number;
   /** Preview only: hold the flight at this share of its length (1 = settled on the pad). */
   frozenU: number | null;
   /** Preview only: stand still here, nose along `parkDir`. */
@@ -148,6 +153,7 @@ export function Traffic({
       // inside each path's own check; nothing fixed is left to add.
       cameras: [],
     };
+    // Note: the schedule is built once per mount (and per quality switch), so a remount puts the whole fleet back on its home pads.
     const schedule = createSchedule({
       quality: LOOK.quality.level,
       seed: 20261203,
@@ -170,8 +176,9 @@ export function Traffic({
       }
     };
     for (const s of Object.values(ROCKET_STYLES)) add(s, 1);
-    for (const s of AMBIENT_STYLES) add(s, 2);
-    add(DATA_STYLE, 2);
+    // Ambient rockets park: up to three on their spots and one in the air, of any style.
+    for (const s of AMBIENT_STYLES) add(s, 4);
+    add(DATA_STYLE, T.dataRockets);
     const trails = createTrails(T.trailCapacity, kit);
     root.add(trails.mesh);
     const actives: Active[] = [];
@@ -189,6 +196,8 @@ export function Traffic({
         rocket: null,
         resting: false,
         rest: { id: null, pad: 0 },
+        stays: false,
+        spot: -1,
         start: { id: null, pad: 0 },
         end: { id: null, pad: 0 },
         flipSet: false,
@@ -221,6 +230,27 @@ export function Traffic({
       a.rest.pad = spot.pad;
       a.fid = -1000 - i;
       a.dest = { kind: "building", id, home: true };
+      a.phase = "parked";
+    });
+    // The ambient rockets the seed parked on the Post Office's hangars and the station's top pad.
+    schedule.ambientSpots().forEach((spot, k) => {
+      if (!spot.style) return;
+      const list = pools.get(keyOf(spot.style))!;
+      const mesh = list.find((m) => !m.busy)!;
+      const a = actives.find((x) => !x.on)!;
+      mesh.busy = true;
+      a.on = true;
+      a.rocket = null;
+      a.group = mesh.group;
+      a.style = spot.style;
+      a.group.visible = true;
+      a.resting = true;
+      a.stays = true;
+      a.spot = k;
+      a.rest.id = spot.asteroid;
+      a.rest.pad = spot.pad;
+      a.fid = -2000 - k;
+      a.dest = { kind: "outbound" };
       a.phase = "parked";
     });
     return { ctx, schedule, root, pools, trails, actives };
@@ -366,6 +396,8 @@ export function Traffic({
     slot.parked = false;
     slot.rocket = null;
     slot.resting = false;
+    slot.stays = false;
+    slot.spot = -1;
     slot.vel.set(0, 0, 0);
     slot.emitAcc = 0;
     slot.phase = "";
@@ -393,14 +425,18 @@ export function Traffic({
   /** Send an asteroid's own rocket (already shown, resting) on a flight: its mesh, roll and place carry on, so there is no pop. */
   const fly = (
     fid: number,
-    rocket: AsteroidId,
+    a: Active | undefined,
     path: TrafficPath,
     startedAt: number,
     dest: Destination,
   ): Active | null => {
-    const a = world.actives.find((x) => x.rocket === rocket);
     if (!a) return null;
     a.fid = fid;
+    if (!a.rocket) {
+      // A parked ambient rocket leaving: it hides after its flight like any other.
+      a.stays = false;
+      a.spot = -1;
+    }
     a.path = path;
     a.startedAt = startedAt;
     a.dest = dest;
@@ -410,18 +446,33 @@ export function Traffic({
     a.frozenU = null;
     a.emitAcc = 0;
     a.phase = "";
-    a.hasStart = a.hasEnd = true;
+    const ends = padEnds(path.kind);
+    a.hasStart = ends.start;
+    a.hasEnd = ends.end;
     a.start.id = path.home ?? null;
     a.start.pad = path.homePad;
-    const stop = endPadOf(path);
-    a.end.id = stop.id;
-    a.end.pad = stop.pad;
+    const stop = path.home || a.rocket ? endPadOf(path) : null;
+    a.end.id = stop ? stop.id : null;
+    a.end.pad = stop ? stop.pad : path.homePad;
     return a;
   };
+  const ownOf = (rocket: AsteroidId): Active | undefined =>
+    world.actives.find((x) => x.rocket === rocket);
   /** Show a flight the schedule launched: an own rocket flies from where it stands; the others take a free rocket. */
   const show = (f: Flight): void => {
-    if (f.rocket) fly(f.id, f.rocket, f.path, f.startedAt, f.dest);
-    else begin(f.id, f.style, f.path, f.startedAt, f.dest);
+    if (f.rocket) fly(f.id, ownOf(f.rocket), f.path, f.startedAt, f.dest);
+    else if (f.spot !== undefined && !f.stays) {
+      // An ambient rocket leaving: the very mesh parked on that spot flies.
+      const a = world.actives.find((x) => x.on && x.resting && x.spot === f.spot);
+      if (a) fly(f.id, a, f.path, f.startedAt, f.dest);
+      else begin(f.id, f.style, f.path, f.startedAt, f.dest);
+    } else {
+      const a = begin(f.id, f.style, f.path, f.startedAt, f.dest);
+      if (a && f.stays) {
+        a.stays = true;
+        a.spot = f.spot ?? -1;
+      }
+    }
   };
 
   const release = (a: Active): void => {
@@ -466,8 +517,8 @@ export function Traffic({
       if (elapsed >= secs) {
         // On the pad (or gone, where there is none).
         const age = elapsed - secs;
-        if (a.rocket && a.hasEnd && a.frozenU === null) {
-          // An asteroid's own rocket stays where it came down: from now on it rests there.
+        if ((a.rocket || a.stays) && a.hasEnd && a.frozenU === null) {
+          // An own rocket, an ambient arrival or a data rocket stays where it came down: from now on it rests there.
           a.resting = true;
           a.rest.id = a.end.id;
           a.rest.pad = a.end.pad;
@@ -547,6 +598,16 @@ export function Traffic({
     }
     for (const a of world.actives) {
       if (!a.on) continue;
+      // A data rocket parked in a bay goes when the bay is let go.
+      if (
+        a.resting &&
+        a.stays &&
+        a.style === DATA_STYLE &&
+        !world.schedule.dataHeld(a.rest.id as AsteroidId)
+      ) {
+        release(a);
+        continue;
+      }
       if (!place(a, t, dt)) release(a);
     }
     world.trails.update(dt);
@@ -673,7 +734,7 @@ export function Traffic({
       },
       /** Hide every rocket, scheduled or forced. */
       clear() {
-        for (const a of world.actives) if (a.on && !a.rocket) release(a);
+        for (const a of world.actives) if (a.on && !a.rocket && !a.resting) release(a);
       },
       /** The rockets showing now. */
       state() {
@@ -701,7 +762,7 @@ export function Traffic({
       fleet: () => world.schedule.fleet().map((r) => ({ id: r.id, at: r.at && { ...r.at } })),
       /** Put an asteroid's own rocket in a bay or on a pad at once (stop the schedule first with pause(true)). */
       park(id: AsteroidId, host: AsteroidId, pad = 1) {
-        const a = world.actives.find((x) => x.rocket === id);
+        const a = ownOf(id);
         if (!a) return null;
         a.resting = true;
         a.path = null;
@@ -712,16 +773,67 @@ export function Traffic({
       /** A visit flight for an asteroid's own rocket (from its pad to `to`'s bay), optionally held at u. */
       visit(from: AsteroidId, to: AsteroidId, u: number | null = null, seed = 1) {
         const path = visitPath(from, to, seed, now(), world.ctx);
-        const a = fly(nextFid--, from, path, now(), { kind: "building", id: to, home: false });
+        const a = fly(nextFid--, ownOf(from), path, now(), {
+          kind: "building",
+          id: to,
+          home: false,
+        });
         if (a) a.frozenU = u;
         return a ? a.fid : null;
       },
       /** The way home from `host`'s bay to the rocket's own pad. */
       leave(host: AsteroidId, own: AsteroidId, u: number | null = null, seed = 1) {
         const path = leavePath(host, own, seed, now(), world.ctx);
-        const a = fly(nextFid--, own, path, now(), { kind: "building", id: own, home: true });
+        const a = fly(nextFid--, ownOf(own), path, now(), {
+          kind: "building",
+          id: own,
+          home: true,
+        });
         if (a) a.frozenU = u;
         return a ? a.fid : null;
+      },
+      /** The three ambient spots now: the parked rocket's style index, or null when empty. */
+      spots: () =>
+        world.schedule
+          .ambientSpots()
+          .map((x) => ({ asteroid: x.asteroid, pad: x.pad, parked: x.style !== null })),
+      /** Preview only: stand an ambient rocket on a spot at once (stop the schedule first with pause(true)). */
+      parkAmbient(k: number, style = 0) {
+        const sp = world.schedule.ambientSpots()[k]!;
+        const a = begin(nextFid--, AMBIENT_STYLES[style]!, null, now(), { kind: "outbound" });
+        if (!a) return null;
+        a.resting = true;
+        a.stays = true;
+        a.spot = -1;
+        a.rest.id = sp.asteroid;
+        a.rest.pad = sp.pad;
+        return a.fid;
+      },
+      /** Put the camera near an ambient spot (0, 1: the Post Office's hangars; 2: the station's top pad). */
+      frameSpot(k: number, dist = 6, yawDeg = 0, rise = 0.4) {
+        const t = now();
+        const sp = world.schedule.ambientSpots()[k]!;
+        const pad = padLive({ id: sp.asteroid, pad: sp.pad }, t, new THREE.Vector3());
+        const out = new THREE.Vector3(0, 0, 1);
+        if (sp.asteroid) {
+          const g = world.ctx.growthOf(sp.asteroid);
+          out
+            .copy(pad)
+            .sub(rockCentreWorld(sp.asteroid, t, orbitSpeed, g))
+            .setY(0)
+            .normalize();
+        }
+        out.applyAxisAngle(new THREE.Vector3(0, 1, 0), (yawDeg * Math.PI) / 180);
+        out.y += rise;
+        camera.position.copy(pad).addScaledVector(out.normalize(), dist);
+        const aimAt = pad.clone().add(new THREE.Vector3(0, 1.2, 0));
+        const ctl = controls as unknown as { target: THREE.Vector3; update(): void } | null;
+        (ctl as unknown as { minDistance: number } | null) &&
+          ((ctl as unknown as { minDistance: number }).minDistance = 1);
+        ctl?.target.copy(aimAt);
+        ctl?.update();
+        camera.lookAt(aimAt);
+        return pad.toArray();
       },
       /** Put the camera near an asteroid's visitor bay, on the side the bay faces, looking at the cradle. */
       frameBay(host: AsteroidId, dist = 6, yawDeg = 0, rise = 0.3) {
@@ -748,7 +860,7 @@ export function Traffic({
       ret(id: AsteroidId, u: number | null = null, seed = 1) {
         const path = returnPath(id, seed, now(), world.ctx);
         const dest: Destination = { kind: "building", id, home: true };
-        const a = fly(nextFid--, id, path, now(), dest);
+        const a = fly(nextFid--, ownOf(id), path, now(), dest);
         if (a) a.frozenU = u;
         return a ? a.fid : null;
       },
