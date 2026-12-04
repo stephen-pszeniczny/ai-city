@@ -224,7 +224,8 @@ def test_endpoint_returns_only_id_and_route(client):
     reply = client.get("/api/belt/events?after=0&mode=sample")
     assert reply.status_code == 200
     body = reply.json()
-    assert set(body) == {"events", "latest"}
+    assert set(body) == {"events", "latest", "mode"}
+    assert body["mode"] == "sample"
     assert body["latest"] == 2
     assert body["events"] == [
         {"id": 1, "route": "career>jobs"},
@@ -246,11 +247,19 @@ def test_endpoint_pages_with_after_and_20_at_most(client):
     assert first["latest"] == 23
     rest = client.get("/api/belt/events?after=20").json()
     assert [e["id"] for e in rest["events"]] == [21, 22, 23]
-    assert client.get("/api/belt/events?after=23").json() == {"events": [], "latest": 23}
+    assert client.get("/api/belt/events?after=23").json() == {
+        "events": [],
+        "latest": 23,
+        "mode": "sample",
+    }
 
 
 def test_endpoint_after_defaults_to_zero_and_rejects_bad_values(client):
-    assert client.get("/api/belt/events").json() == {"events": [], "latest": 0}
+    assert client.get("/api/belt/events").json() == {
+        "events": [],
+        "latest": 0,
+        "mode": "sample",
+    }
     assert client.get("/api/belt/events?after=-1").status_code == 422
     assert client.get("/api/belt/events?after=abc").status_code == 422
 
@@ -267,6 +276,7 @@ def test_sample_and_personal_read_their_own_databases(app, client):
     assert client.get("/api/belt/events?mode=sample").json() == {
         "events": [{"id": 1, "route": "career>jobs"}],
         "latest": 1,
+        "mode": "sample",
     }
     app.state.db_kind = DbKind.PERSONAL
     body = client.get("/api/belt/events?mode=personal").json()
@@ -294,3 +304,11 @@ def test_a_huge_cursor_is_refused_cleanly_and_the_error_leaks_nothing(client):
         assert reply.status_code == 422
         for secret in (SECRET_TITLE, SECRET_PLATFORM, SECRET_TEXT, "987654"):
             assert secret not in reply.text
+
+
+def test_reply_names_the_server_mode_whatever_the_page_asked(app, client):
+    """The page's cached mode can lag a server-side switch: the reply says which database it read."""
+    app.state.db_kind = DbKind.PERSONAL
+    assert client.get("/api/belt/events?mode=sample").json()["mode"] == "personal"
+    app.state.db_kind = DbKind.SAMPLE
+    assert client.get("/api/belt/events?mode=personal").json()["mode"] == "sample"

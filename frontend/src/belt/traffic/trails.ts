@@ -245,9 +245,11 @@ export function createTrails(capacity: number, kit: Kit) {
           if (tone > 0) {
             // A data rocket's flame: its colour at the edge, white-hot near the nozzle.
             const c = Math.min(1, tone);
-            r += (bright * (DATA_RGB[0] * (1 - hot) + hot) - r) * c;
-            g += (bright * (DATA_RGB[1] * (1 - hot) + hot) - g) * c;
-            b += (bright * (DATA_RGB[2] * (1 - hot) + hot) - b) * c;
+            // Only half as white as the plain flame, so it reads cyan right from the nozzle.
+            const w = hot * 0.5;
+            r += (bright * (DATA_RGB[0] * (1 - w) + w) - r) * c;
+            g += (bright * (DATA_RGB[1] * (1 - w) + w) - g) * c;
+            b += (bright * (DATA_RGB[2] * (1 - w) + w) - b) * c;
           }
         } else {
           // Grey puff: fades in fast, then out; premultiplied by its alpha.

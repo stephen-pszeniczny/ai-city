@@ -1,11 +1,13 @@
 """Web route for belt events (the data rockets the page flies).
 
-    GET /api/belt/events?after=<id>&mode=<mode>   {"events": [{"id", "route"}], "latest": id}
+    GET /api/belt/events?after=<id>&mode=<mode>   {"events": [{"id", "route"}], "latest": id, "mode": "sample"|"personal"}
 
 Only an id and a route per event, at most 20, oldest first. No Touch ID check, like
 xp_routes: the answer holds nothing from any record. The page asks for the newest id
 once and then polls with it. The GET only reads. The database is the app's current mode
-(Sample or Personal); `mode` only keeps the page's cached answers apart.
+(Sample or Personal); `mode` only keeps the page's cached answers apart. The reply
+names the mode it read (the mode name only), so a page whose cached mode lags a switch can
+drop the answer.
 """
 
 from typing import Annotated
@@ -29,7 +31,7 @@ def get_events(
     conn = open_database(db_path(kind), kind)
     try:
         store = BeltEventStore(conn, request.app.state.clock)
-        return {"events": store.after(after), "latest": store.latest_id()}
+        return {"events": store.after(after), "latest": store.latest_id(), "mode": kind.value}
     finally:
         conn.close()
 

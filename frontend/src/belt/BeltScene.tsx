@@ -424,6 +424,7 @@ export function BeltScene({
           names={names}
           label={trafficLabel}
           hoverOn={view.level === "belt"}
+          night={sky.night}
         />
       )}
       <DeskLightPool />

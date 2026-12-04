@@ -242,9 +242,29 @@ test("the data rocket has a halo and pulses softly; the others have neither", ()
   assert.ok(seen.size > 3, "the halo's light moves");
   const lo = Math.min(...seen) / 1000;
   const hi = Math.max(...seen) / 1000;
-  assert.ok(hi <= LOOK.traffic.dataHaloOpacity * (1 + LOOK.traffic.dataPulseDepth) + 1e-3);
+  const peak = Math.max(...Object.values(LOOK.traffic.dataHaloOpacity as Record<string, number>));
+  assert.ok(hi <= peak * (1 + LOOK.traffic.dataPulseDepth) + 1e-3);
   assert.ok(lo > 0, "never goes dark");
   for (const s of [...Object.values(ROCKET_STYLES), ...AMBIENT_STYLES]) {
     assert.equal((buildRocket(s, kit).userData.rocket as { glow?: unknown }).glow, undefined);
   }
+});
+
+test("the glow's peak is dataGlow itself, and the halo is fainter by day than by night", () => {
+  const data = buildRocket(DATA_STYLE, kit);
+  const g = (
+    data.userData.rocket as { glow: { tint: THREE.MeshStandardMaterial; halo: THREE.Mesh } }
+  ).glow;
+  let top = 0;
+  const period = 1 / LOOK.traffic.dataPulseHz;
+  for (let k = 0; k < 64; k++) {
+    pulseRocket(data, (k / 64) * period);
+    top = Math.max(top, g.tint.emissiveIntensity);
+  }
+  assert.ok(Math.abs(top - LOOK.traffic.dataGlow) < 0.02 * LOOK.traffic.dataGlow, `peak ${top}`);
+  const at = (night: boolean) => {
+    pulseRocket(data, 0, night);
+    return (g.halo.material as THREE.ShaderMaterial).opacity;
+  };
+  assert.ok(at(false) < at(true));
 });

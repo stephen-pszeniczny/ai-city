@@ -168,7 +168,7 @@ function build(kit: Kit, s: RocketStyle): Built {
       roughness: 0.4,
       metalness: 0.25,
       emissive: c,
-      emissiveIntensity: s.glow ? LOOK.traffic.dataGlow * 0.6 : 0.18,
+      emissiveIntensity: s.glow ? LOOK.traffic.dataGlow : 0.18,
     });
   });
   const stripeMat = material(
@@ -643,7 +643,7 @@ function haloMaterial(): THREE.ShaderMaterial {
   const m = new THREE.ShaderMaterial({
     uniforms: {
       uColor: { value: new THREE.Color(LOOK.traffic.dataColor) },
-      uOpacity: { value: LOOK.traffic.dataHaloOpacity },
+      uOpacity: { value: LOOK.traffic.dataHaloOpacity.day },
     },
     vertexShader: `
       varying vec3 vN;
@@ -668,7 +668,7 @@ function haloMaterial(): THREE.ShaderMaterial {
     depthWrite: false,
     toneMapped: false,
   });
-  m.opacity = LOOK.traffic.dataHaloOpacity;
+  m.opacity = LOOK.traffic.dataHaloOpacity.day;
   return m;
 }
 
@@ -683,13 +683,15 @@ function haloGeometry(kit: Kit): THREE.BufferGeometry {
  * Per frame: the data rocket's soft pulse (its hull glow and halo swell and ease together, a few
  * per cycle: LOOK dataPulseHz and dataPulseDepth). Does nothing for any other rocket. Allocates nothing.
  */
-export function pulseRocket(group: THREE.Group, t: number): void {
+export function pulseRocket(group: THREE.Group, t: number, night = false): void {
   const g = (group.userData.rocket as RocketRefs | undefined)?.glow;
   if (!g) return;
   const T = LOOK.traffic;
-  const k = 1 + T.dataPulseDepth * Math.sin(2 * Math.PI * T.dataPulseHz * t);
+  // Peaks at the settings' values (dataGlow, the day or night halo) and dips by dataPulseDepth below them.
+  const k =
+    (1 + T.dataPulseDepth * Math.sin(2 * Math.PI * T.dataPulseHz * t)) / (1 + T.dataPulseDepth);
   const m = g.halo.material as THREE.ShaderMaterial;
-  m.opacity = T.dataHaloOpacity * k;
+  m.opacity = (night ? T.dataHaloOpacity.night : T.dataHaloOpacity.day) * k;
   m.uniforms.uOpacity!.value = m.opacity;
-  g.tint.emissiveIntensity = T.dataGlow * 0.6 * k;
+  g.tint.emissiveIntensity = T.dataGlow * k;
 }

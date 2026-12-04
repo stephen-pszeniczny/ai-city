@@ -99,3 +99,13 @@ test("a tinted fire puff is cyan where a plain one is orange", () => {
   assert.ok(plain[0]! > plain[2]!, "orange: red over blue");
   assert.ok(tinted[2]! > tinted[0]!, "cyan: blue over red");
 });
+
+test("a data rocket's fresh flame reads cyan, not white (red well under blue)", () => {
+  const kit = { keep: <T extends { dispose(): void }>(x: T) => x } as unknown as Kit;
+  const trails = createTrails(10, kit);
+  trails.emit(at, back, 0.5, LOOK.traffic.dataTrailMix);
+  trails.update(0.01);
+  const c = trails.mesh.geometry.getAttribute("aColor").array as Float32Array;
+  assert.ok(c[0]! < c[2]! * 0.75, `red ${c[0]!.toFixed(2)} vs blue ${c[2]!.toFixed(2)}`);
+  trails.dispose();
+});

@@ -34,11 +34,13 @@ import {
   liftTime,
   padEnds,
   poseTmp,
+  rollOutLeft,
   smooth01,
   type PoseEnv,
   type PoseOut,
 } from "./rocketPose";
 import { createTrails } from "./trails";
+import { findLeaver } from "./dataLeaver";
 import { dataDrawing, dataOutDrawing, isLiveRoute } from "./dataPaths";
 import { hoverText, pickRocket } from "./trafficHover";
 import {
@@ -127,6 +129,8 @@ export type TrafficProps = {
   label: RefObject<HTMLDivElement | null>;
   /** Hover shows on the belt only. */
   hoverOn: boolean;
+  /** Night: the data rocket's halo is brighter. */
+  night: boolean;
 };
 
 export function Traffic({
@@ -137,6 +141,7 @@ export function Traffic({
   names,
   label,
   hoverOn,
+  night,
 }: TrafficProps) {
   const { camera, gl, clock, controls, scene } = useThree();
   const hold = useHold();
@@ -146,8 +151,9 @@ export function Traffic({
   const preview = useMemo(() => ({ paused: false, off: false, warmMs: 0 }), []);
   /** Development only: a held turn of the camera's aim toward a rocket. */
   const aim = useRef<{ fid: number; f: number } | null>(null);
-  const live = useRef({ names, hoverOn, hold });
-  live.current = { names, hoverOn, hold };
+  const live = useRef({ names, hoverOn, hold, night });
+  live.current = { names, hoverOn, hold, night };
+  const liveState = live;
 
   const world = useMemo(() => {
     const ctx: PathContext = {
@@ -475,9 +481,7 @@ export function Traffic({
     if (f.rocket) fly(f.id, ownOf(f.rocket), f.path, f.startedAt, f.dest);
     else if (f.leavesBay) {
       // A data rocket leaving the bay it was parked in: that very mesh flies out of the belt.
-      const a = world.actives.find(
-        (x) => x.on && x.resting && x.style === DATA_STYLE && x.rest.id === f.leavesBay,
-      );
+      const a = findLeaver(world.actives, f.leavesBay);
       if (a) fly(f.id, a, f.path, f.startedAt, f.dest);
       else begin(f.id, f.style, f.path, f.startedAt, f.dest);
     } else if (f.spot !== undefined && !f.stays) {
@@ -565,8 +569,15 @@ export function Traffic({
         // A far end has no pad: grow in there, or shrink away.
         if (!a.hasStart) scale = Math.min(scale, smooth01(elapsed / T.fadeSec));
         if (!a.hasEnd) scale = Math.min(scale, smooth01((secs - elapsed) / T.fadeSec));
-        // A data rocket is made in its source bay (it was not parked there): it grows in while the engine lights.
-        if (path.kind === "data") scale = Math.min(scale, smooth01(elapsed / T.dataGrowSec));
+        // A data rocket starts inside its source bay's hangar and rolls out onto the deck during the hold, at full size.
+        const left = rollOutLeft(path.kind, elapsed);
+        if (left > 0 && a.hasStart && a.start.id) {
+          const g = world.ctx.growthOf(a.start.id);
+          rockCentreWorld(a.start.id, t, orbitSpeed, g, tmp.d);
+          tmp.d.sub(p).setY(0);
+          if (tmp.d.lengthSq() > 1e-6)
+            p.addScaledVector(tmp.d.normalize(), left * T.dataRollOut * g);
+        }
       }
     }
     // Orientation: nose along h, roll carried along (so it never jumps).
@@ -580,7 +591,7 @@ export function Traffic({
     a.group.quaternion.setFromRotationMatrix(tmp.m);
     a.group.position.copy(p);
     setRocketPhase(a.group, deploy, t);
-    if (a.style.glow) pulseRocket(a.group, t);
+    if (a.style.glow) pulseRocket(a.group, t, liveState.current.night);
     a.group.scale.setScalar(Math.max(scale, 0.001));
     a.group.visible = scale > 0.02;
     a.pos.copy(p);
@@ -770,6 +781,8 @@ export function Traffic({
       },
       /** Queue a data route as the belt events would (stop plain traffic with pause(true) to watch it alone). */
       enqueue: (route: BeltRoute) => world.schedule.enqueueData(route),
+      /** Send a parked data rocket on its way out now (as if its stay were over). */
+      releaseBay: (id: AsteroidId) => world.schedule.releaseBay(id),
       /** Rockets in the air by the schedule alone (not forced ones). */
       inAir: () => world.schedule.inAir().length,
       /** The seven asteroid rockets: where each stands, or null while flying. */

@@ -451,10 +451,10 @@ export const LOOK = {
     dataPulseHz: 0.8,
     dataPulseDepth: 0.35,
     dataHaloScale: 1.5,
-    dataHaloOpacity: 0.7,
+    dataHaloOpacity: { day: 0.3, night: 0.7 },
     dataTrailMix: 0.9,
-    /** Seconds a data rocket takes to grow in on a bay it was not parked on (it is made there, so it does not pop). */
-    dataGrowSec: 1.0,
+    /** How far back inside its hangar a data rocket starts (deck units, times the asteroid's growth): it rolls out onto the bay deck at full size during the engine-lit hold. */
+    dataRollOut: 2.2,
     /** Seconds the fire trail lasts, scaled by fireShare. */
     trailLife: 1.4,
     /** Seconds a smoke puff grows and fades. */
@@ -578,7 +578,7 @@ export const LOOK = {
         ambient: 0.86,
       },
       /** The tallest thing standing on a deck (banner, hologram, landmark): its height above the deck and its radius. */
-      standingHeight: 8,
+      standingHeight: 9,
       standingRadius: 3,
       /** Inside the home window a point may be nearer a desk camera than cameraGap if it is more than this many degrees off the camera's view axis. */
       viewHalfAngle: 60,
