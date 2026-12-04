@@ -118,13 +118,18 @@ export function BeltCanvas({
                 ? ({
                     "--still-seconds": `${LOOK.notifications.reducedMotionBannerSeconds}s`,
                   } as CSSProperties)
-                : undefined
+                : ({
+                    "--cone-opacity": LOOK.notifications.coneOpacity,
+                    "--cone-night-share": LOOK.notifications.coneNightShare,
+                    "--flicker-seconds": `${LOOK.notifications.flickerSeconds}s`,
+                  } as CSSProperties)
             }
+            data-night={sky.night ? "true" : "false"}
             role="status"
           >
             <span className="shuttle-banner__text">{tripBanner(trip)}</span>
-            {/* The tow line from the rocket's hitch to the banner (not with reduced motion). */}
-            {!still && <span className="shuttle-banner__tow" aria-hidden="true" />}
+            {/* The projector's light cone, behind the text (not with reduced motion). */}
+            {!still && <span className="shuttle-banner__cone" aria-hidden="true" />}
           </div>
         )}
       </ThreeErrorBoundary>

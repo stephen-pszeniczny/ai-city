@@ -1,5 +1,6 @@
 // Tests for the notification shuttle's model. Run: npm test.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import * as THREE from "three";
 
@@ -15,6 +16,7 @@ import {
   animateShuttle,
   buildShuttle,
   createShuttleRig,
+  projectorCone,
   SHUTTLE_LENGTH,
   SHUTTLE_WINDOW,
 } from "../src/notifications/shuttleModel.ts";
@@ -207,4 +209,74 @@ test("a fast shuttle's trail is a stream: puffs along the whole distance travell
   assert.ok(zs.length > 10, `${zs.length} puffs`);
   const span = Math.max(...zs) - Math.min(...zs);
   assert.ok(span > 8, `puffs spread over ${span}`);
+});
+
+// ---- Task 8b: the hologram projector (no tow line)
+const read = (p: string) => readFileSync(new URL(p, import.meta.url), "utf8");
+
+test("an emitter sits on each side of the hull, facing out, and takes no click", () => {
+  const { group } = build();
+  group.updateMatrixWorld(true);
+  const em = meshes(group).filter((m) => m.name === "emitter");
+  assert.equal(em.length, 2, "one emitter a side");
+  const xs = em.map((m) => m.getWorldPosition(new THREE.Vector3()).x).sort((a, b) => a - b);
+  assert.ok(xs[0]! < -0.3 && xs[1]! > 0.3, `sides ${xs}`);
+  for (const m of em) {
+    const p = m.getWorldPosition(new THREE.Vector3());
+    assert.ok(p.z > -1.3 && p.z < 0.45, `amidships z ${p.z}`);
+    const hits: unknown[] = [];
+    m.raycast({} as never, hits as never);
+    assert.equal(hits.length, 0);
+  }
+});
+
+test("the projector cone runs from the emitter to the banner's near edge, no gap, no overshoot", () => {
+  const out = { ax: 0, ay: 0, x1: 0, y1: 0, x2: 0, y2: 0 };
+  for (let i = 0; i < 40; i++) {
+    const ex = 100 + i * 31.7;
+    const ey = 50 + i * 9.3;
+    const bx = ex - 96 - (i % 5) * 7;
+    const by = ey - 28 + (i % 3) * 5;
+    projectorCone(ex, ey, bx, by, 17, out);
+    assert.equal(out.ax, ex);
+    assert.equal(out.ay, ey);
+    assert.equal(out.x1, bx);
+    assert.equal(out.x2, bx);
+    assert.equal(out.y1, by - 17);
+    assert.equal(out.y2, by + 17);
+  }
+});
+
+test("no tow line is left anywhere", () => {
+  for (const f of [
+    "../src/notifications/Shuttle.tsx",
+    "../src/notifications/notifications.css",
+    "../src/belt/BeltCanvas.tsx",
+  ]) {
+    assert.ok(
+      !/\btow(ed|ing)?\b|__tow|--tow|TOW_/i.test(read(f)),
+      `${f} still mentions a tow line`,
+    );
+  }
+});
+
+test("cone and flicker values: soft, dimmer at night, short, once", () => {
+  const n = LOOK.notifications;
+  assert.ok(n.coneOpacity > 0 && n.coneOpacity <= 0.35, "soft cone");
+  assert.ok(n.coneNightShare > 0 && n.coneNightShare < 1, "dimmer at night");
+  assert.ok(n.flickerSeconds > 0 && n.flickerSeconds < 0.6, "well under a second");
+  const css = read("../src/notifications/notifications.css");
+  assert.match(css, /animation:[^;]*holo-flicker[^;]*\b1\b[^;]*;/, "plays once");
+  assert.ok(!/infinite/.test(css.slice(css.indexOf("holo-flicker"))), "never loops");
+  // The cone sits behind the text, never over it.
+  assert.match(css, /\.shuttle-banner__cone\s*\{[^}]*z-index:\s*-1/);
+  assert.match(css, /pointer-events:\s*none/);
+});
+
+test("the flight loop allocates nothing for the cone: no new objects in useFrame", () => {
+  const src = read("../src/notifications/Shuttle.tsx");
+  const frame = src.slice(src.indexOf("useFrame("));
+  assert.ok(!/new THREE\./.test(frame), "no THREE allocation per frame");
+  assert.match(frame, /projectorCone\(/);
+  assert.match(frame, /flicker/i);
 });

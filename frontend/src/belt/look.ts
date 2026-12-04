@@ -231,6 +231,12 @@ export const LOOK = {
     headTurnHz: 0.15,
     /** Longest banner title before it's cut with "…". */
     bannerMaxChars: 48,
+    /** The hologram projector's light cone: how bright it is by day (0 = off), soft so the text stays crisp. */
+    coneOpacity: 0.26,
+    /** Share of that brightness left at night (the text is the same, so the cone is dimmer than it). */
+    coneNightShare: 0.55,
+    /** The banner flickers in for this many seconds when the shuttle appears, once per trip. */
+    flickerSeconds: 0.45,
     /** Seconds each reminder shows in the ticker before the next. */
     tickerSecondsPerItem: 6,
     /** With reduced motion: seconds the banner shows at the top instead of a flight. */

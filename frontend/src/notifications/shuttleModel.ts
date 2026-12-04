@@ -41,6 +41,8 @@ export type ShuttleModel = {
   group: THREE.Group;
   robot: THREE.Object3D;
   nozzles: THREE.Object3D[];
+  /** The projector lenses, port and starboard: where the banner's light cone starts. */
+  emitters: THREE.Object3D[];
   /** Pieces animate() moves, found once at build time. */
   head: THREE.Object3D;
   strobe: THREE.Object3D;
@@ -235,6 +237,28 @@ export function buildShuttle(kit: Kit, keep: Kit["keep"] = kit.keep): ShuttleMod
     group.add(tip);
     nozzles.push(tip);
   }
+  // ---- the hologram projector: a small emitter on each side of the hull, a steel housing
+  // with a glowing cyan lens (the city's hologram colour), facing out toward the banner.
+  const lens = keep(
+    new THREE.MeshBasicMaterial({ color: 0x7fe8ff, toneMapped: false, fog: false }),
+  );
+  const housing = keep(new THREE.CylinderGeometry(0.1, 0.13, 0.08, 14));
+  const lensGeo = keep(new THREE.SphereGeometry(0.075, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2));
+  const emitters: THREE.Object3D[] = [];
+  for (const s of [-1, 1]) {
+    const emitter = new THREE.Group();
+    emitter.position.set(s * (R - 0.01), 0.05, -0.2);
+    emitter.rotation.z = -s * (Math.PI / 2); // +y of the parts now points out of the hull
+    const base = new THREE.Mesh(housing, steel);
+    base.position.y = 0.04;
+    const dome = new THREE.Mesh(lensGeo, lens);
+    dome.position.y = 0.08;
+    emitter.add(base, dome);
+    emitters.push(dome);
+    // The one mesh the cone starts from, named for the tests and the live check.
+    base.name = "emitter";
+    group.add(emitter);
+  }
   // A small antenna on the top, with a red bead.
   put(T(new THREE.CylinderGeometry(0.012, 0.012, 0.3, 6)), steel, [0, R + 0.1, 0.05]);
   put(T(new THREE.SphereGeometry(0.04, 8, 6)), lights.red, [0, R + 0.27, 0.05]);
@@ -309,7 +333,28 @@ export function buildShuttle(kit: Kit, keep: Kit["keep"] = kit.keep): ShuttleMod
   group.traverse((o) => {
     o.raycast = () => {};
   });
-  return { group, robot, nozzles, head, strobe, phase: 0.3 };
+  return { group, robot, nozzles, emitters, head, strobe, phase: 0.3 };
+}
+
+/**
+ * The projector cone as a flat triangle in screen pixels: the apex is the emitter (ex, ey) and the
+ * wide end is the banner's near edge, a vertical line at x = bx from by - halfH to by + halfH.
+ * Writes into `out`; allocates nothing.
+ */
+export function projectorCone(
+  ex: number,
+  ey: number,
+  bx: number,
+  by: number,
+  halfH: number,
+  out: { ax: number; ay: number; x1: number; y1: number; x2: number; y2: number },
+): void {
+  out.ax = ex;
+  out.ay = ey;
+  out.x1 = bx;
+  out.y1 = by - halfH;
+  out.x2 = bx;
+  out.y2 = by + halfH;
 }
 
 /** Per frame, with the time in seconds: the head turn and the strobe. Allocates nothing. */

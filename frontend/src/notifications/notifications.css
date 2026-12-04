@@ -141,53 +141,86 @@
   outline-offset: 2px;
 }
 
-/* The tow line: from the banner's leading edge down to the hitch on the rocket's back.
-   Length and angle come from Shuttle.tsx (--tow-length, --tow-angle). */
-.shuttle-banner__tow {
+/* The hologram projector's light cone: a soft cyan fan from the emitter on the shuttle's
+   side to the banner's near edge. Shuttle.tsx sets its shape each frame (--cone-clip, the apex
+   --cone-ax/--cone-ay and --cone-len). It sits behind the text (z-index -1), fades out toward
+   the banner so it never washes over the words, and is dimmer at night than the text. */
+.shuttle-banner__cone {
   position: absolute;
-  top: 50%;
-  width: var(--tow-length, 100px);
-  height: 2px;
-  margin-top: -1px;
-  border-radius: 1px;
-  background: linear-gradient(90deg, rgba(201, 243, 255, 0.95), rgba(57, 198, 255, 0.8));
-  box-shadow:
-    0 0 4px rgba(57, 198, 255, 0.9),
-    0 0 10px rgba(57, 198, 255, 0.45);
+  z-index: -1;
+  left: -600px;
+  top: -600px;
+  width: calc(100% + 1200px);
+  height: calc(100% + 1200px);
+  pointer-events: none;
+  opacity: var(--cone-level);
+  clip-path: var(--cone-clip, polygon(0 0, 0 0, 0 0));
+  background: radial-gradient(
+    circle at var(--cone-ax, 0) var(--cone-ay, 0),
+    rgba(127, 232, 255, 1) 0,
+    rgba(127, 232, 255, 0.45) calc(var(--cone-len, 100px) * 0.6),
+    rgba(127, 232, 255, 0.12) var(--cone-len, 100px)
+  );
 }
 
-.shuttle-banner[data-dir="right"] .shuttle-banner__tow {
-  left: 100%;
-  transform-origin: left center;
-  transform: rotate(var(--tow-angle, 16deg));
+.shuttle-banner {
+  --cone-level: var(--cone-opacity, 0.26);
 }
 
-.shuttle-banner[data-dir="left"] .shuttle-banner__tow {
-  right: 100%;
-  transform-origin: right center;
-  transform: rotate(var(--tow-angle, -16deg));
+.shuttle-banner[data-night="true"] {
+  --cone-level: calc(var(--cone-opacity, 0.26) * var(--cone-night-share, 0.55));
 }
 
-/* A small clasp where the line meets the banner, and a ring where it meets the hitch. */
-.shuttle-banner__tow::before,
-.shuttle-banner__tow::after {
-  content: "";
-  position: absolute;
-  top: 50%;
-  width: 7px;
-  height: 7px;
-  margin-top: -3.5px;
-  border-radius: 50%;
-  border: 1.5px solid #c9f3ff;
-  box-shadow: 0 0 6px rgba(57, 198, 255, 0.9);
+/* The flicker-in: the banner and its cone stutter on like a projection starting, once. */
+.shuttle-banner[data-flicker="on"] .shuttle-banner__text {
+  animation: holo-flicker var(--flicker-seconds, 0.45s) steps(1, end) 1 backwards;
 }
 
-.shuttle-banner[data-dir="right"] .shuttle-banner__tow::before,
-.shuttle-banner[data-dir="left"] .shuttle-banner__tow::after {
-  left: -3px;
+.shuttle-banner[data-flicker="on"] .shuttle-banner__cone {
+  animation: holo-flicker-cone var(--flicker-seconds, 0.45s) steps(1, end) 1 backwards;
 }
 
-.shuttle-banner[data-dir="right"] .shuttle-banner__tow::after,
-.shuttle-banner[data-dir="left"] .shuttle-banner__tow::before {
-  right: -3px;
+@keyframes holo-flicker {
+  0% {
+    opacity: 0;
+  }
+  15% {
+    opacity: 0.85;
+  }
+  28% {
+    opacity: 0.15;
+  }
+  42% {
+    opacity: 1;
+  }
+  58% {
+    opacity: 0.4;
+  }
+  74%,
+  100% {
+    opacity: 1;
+  }
+}
+
+/* The cone follows the same stutter, scaled to its own (dimmer) level. */
+@keyframes holo-flicker-cone {
+  0% {
+    opacity: 0;
+  }
+  15% {
+    opacity: calc(var(--cone-level) * 0.85);
+  }
+  28% {
+    opacity: calc(var(--cone-level) * 0.15);
+  }
+  42% {
+    opacity: var(--cone-level);
+  }
+  58% {
+    opacity: calc(var(--cone-level) * 0.4);
+  }
+  74%,
+  100% {
+    opacity: var(--cone-level);
+  }
 }
