@@ -57,6 +57,7 @@ import {
   type TrafficPath,
 } from "./trafficPaths";
 import { trafficPreviewOn } from "./trafficPreview";
+import { publishLaunches } from "./launchedFrom";
 import { createSchedule, DATA_MESHES, type Destination, type Flight } from "./trafficSchedule";
 import { useBeltEvents } from "./useBeltEvents";
 
@@ -712,6 +713,8 @@ export function Traffic({
       for (let i = 0; i < res.launched.length; i++) {
         show(res.launched[i]!);
       }
+      // The Post Office robot may wave a hangar rocket off (it only reads this).
+      if (res.launched.length) publishLaunches(res.launched);
     }
     for (const a of world.actives) {
       if (!a.on) continue;

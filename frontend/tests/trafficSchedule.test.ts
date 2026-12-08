@@ -20,6 +20,8 @@ import {
   type PathFactories,
   type Schedule,
 } from "../src/belt/traffic/trafficSchedule.ts";
+import { hangarLaunches, publishLaunches, takeLaunches } from "../src/belt/traffic/launchedFrom.ts";
+import { RobotJobSchedule } from "../src/belt/robotJobSchedule.ts";
 
 const T = LOOK.traffic;
 const ids = ASTEROIDS.map((a) => a.id as AsteroidId);
@@ -783,4 +785,45 @@ test("the view's data meshes cover a launch in the same tick as an out-flight's 
     }
   }
   assert.ok(best <= DATA_MESHES, `${best} data meshes wanted, ${DATA_MESHES} built`);
+});
+
+test("robot jobs never change the traffic schedule: identical launches with or without them", () => {
+  const record = (withRobots: boolean) => {
+    const { sched } = make("high", 7);
+    const robots = new RobotJobSchedule(3, ["mail"], { pathLength: () => 6, stopsAt: () => [0.5] });
+    const from: string[] = [];
+    const log: string[] = [];
+    let waves = 0;
+    for (let t = 0; t < 4 * 3600; t += 0.1) {
+      const res = sched.tick(t, false, seen);
+      for (const f of res.launched)
+        log.push(`${f.id}@${t.toFixed(1)}:${f.spot ?? "-"}:${f.stays ?? "-"}`);
+      if (!withRobots) continue;
+      publishLaunches(res.launched);
+      const runs = robots.tick(t, {
+        visiting: null,
+        hold: false,
+        levelUp: null,
+        reducedMotion: false,
+        skip: false,
+        flying: false,
+        launchedFrom: takeLaunches(from),
+      });
+      if (runs.some((r) => r.waveUntil !== undefined)) waves++;
+    }
+    return { log, waves };
+  };
+  const plain = record(false);
+  const robots = record(true);
+  assert.ok(plain.log.length > 20);
+  assert.deepEqual(robots.log, plain.log);
+  assert.ok(robots.waves > 0, "the robots did wave at some launches");
+});
+
+test("hangar launches name the Post Office hangar a rocket left (arrivals and other flights don't count)", () => {
+  const f = (spot: number | undefined, stays: boolean) => ({ spot, stays }) as unknown as Flight;
+  assert.deepEqual(
+    hangarLaunches([f(0, false), f(1, false), f(1, true), f(2, false), f(undefined, false)], []),
+    ["mail:0", "mail:1"],
+  );
 });

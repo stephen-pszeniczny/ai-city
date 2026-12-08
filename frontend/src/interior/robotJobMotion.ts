@@ -15,7 +15,14 @@ import * as THREE from "three";
 
 import { LOOK } from "../belt/look.ts";
 import { JOBS, type Gesture, type JobPath } from "../belt/robotJobs.ts";
-import { jobClock, newJobClock, plainClock, type JobRun } from "../belt/robotJobSchedule.ts";
+import {
+  jobClock,
+  newJobClock,
+  plainClock,
+  WAVE_SEC,
+  type JobRun,
+} from "../belt/robotJobSchedule.ts";
+import { featureLayout } from "../belt/surfaceLayout.ts";
 import { CHAIR_BACK } from "./chairLean.ts";
 import { BODY_R } from "./deskSize.ts";
 import type { RobotAway } from "./Robot.tsx";
@@ -39,6 +46,8 @@ const CLEAR_D = (-(CHAIR_BACK.restZ - CHAIR_BACK.thickness / 2 - BODY_R) + 0.05)
 const DESCENT_END = CLEAR_D + 2;
 /** Path distance over which it turns from facing the desk to facing where it glides. */
 const YAW_BLEND = 0.8;
+/** The shortest job path whose rise and turn (blended in from each end) both finish before its middle. */
+export const MIN_PATH_LENGTH = 2 * Math.max(DESCENT_END, YAW_BLEND);
 /**
  * Path distance over which the path goes from as-is (at the chair) to scaled with the asteroid.
  * Slowly, across the deck (which never grows), so the stretch never speeds the robot up much.
@@ -271,8 +280,37 @@ const hover = (out: RobotAway) => {
   out.hands![1].copy(HOVER_HANDS[1]);
 };
 
-/** The pose on the run's own timeline (no rush). */
+/** Seconds the wave takes to ease in and out (the turn to the hangar, the hands). */
+const WAVE_EASE = 0.8;
+const hangarPt = new THREE.Vector3();
+
+/** The pose on the run's own timeline (no rush), with a wave over it if a rocket left a hangar. */
 function plainPose(run: JobRun, t: number, tr: Track, out: RobotAway, scale: number): void {
+  timelinePose(run, t, tr, out, scale);
+  const until = run.waveUntil;
+  if (until === undefined || run.waveToward === undefined || !out.active) return;
+  const from = until - WAVE_SEC;
+  if (t <= from || t >= until) return;
+  const w = Math.min(smooth((t - from) / WAVE_EASE), smooth((until - t) / WAVE_EASE));
+  gestureHands("wave", t - from, gest);
+  out.hands![0].lerp(gest[0], w);
+  out.hands![1].lerp(gest[1], w);
+  // At a stop it turns to the hangar the rocket left (easing in and out with the stop too, so
+  // arriving or leaving mid-wave never snaps); gliding, it keeps facing its way.
+  if (clock.seg !== "stay") return;
+  const k =
+    w *
+    Math.min(smooth(clock.stayT / WAVE_EASE), smooth((clock.stayLen - clock.stayT) / WAVE_EASE));
+  const h = featureLayout(run.id).features[run.waveToward]!;
+  const a = THREE.MathUtils.degToRad(h.angleDeg);
+  hangarPt.set(Math.cos(a), 0, Math.sin(a)).multiplyScalar(h.radialOffset * scale);
+  const toward = Math.atan2(hangarPt.x - deckPt.x, hangarPt.z - deckPt.z);
+  const turn = Math.atan2(Math.sin(toward - out.yaw), Math.cos(toward - out.yaw));
+  out.yaw += turn * k;
+}
+
+/** The pose on the run's own timeline alone. */
+function timelinePose(run: JobRun, t: number, tr: Track, out: RobotAway, scale: number): void {
   const c = plainClock(run, t, tr.len, tr.stopAt, clock);
   hover(out);
   out.handWeight = 1;

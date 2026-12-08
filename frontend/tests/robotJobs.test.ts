@@ -78,8 +78,21 @@ test("the Opportunity Office has its two jobs, at the dish and the dome", () => 
   const { features } = featureLayout("jobs");
   const kinds = JOBS.jobs!.map((job) => job.map((s) => features[s.feature]!.kind));
   assert.deepEqual(kinds, [["scanDish"], ["observatoryDome"]]);
-  assert.throws(() => jobPath("mail", 0, groundOf("mail")));
+  assert.throws(() => jobPath("mail", 2, groundOf("mail")));
   assert.throws(() => jobPath("jobs", 2, groundOf("jobs")));
+});
+
+test("every asteroid has two jobs", () => {
+  const ids: AsteroidId[] = [
+    "jobs",
+    "mail",
+    "gym",
+    "projects",
+    "relationships",
+    "career",
+    "library",
+  ];
+  for (const id of ids) assert.equal(JOBS[id]?.length, 2, id);
 });
 
 test("job paths start and end at the chair", () => {

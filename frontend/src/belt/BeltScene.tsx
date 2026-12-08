@@ -51,6 +51,7 @@ import { HATCH, insideStation, MODULE_X } from "../interior/stationLayout";
 import { Traffic } from "./traffic/Traffic";
 import { robotJobRuns } from "./robotJobRuns";
 import { RobotJobSchedule, type JobCtx } from "./robotJobSchedule";
+import { takeLaunches } from "./traffic/launchedFrom";
 
 /** Pointer movement (px) below which a press counts as a click, not a drag. */
 const CLICK_SLOP = 5;
@@ -310,7 +311,15 @@ export function BeltScene({
   // with the desks through robotJobRuns. What's going on is kept current for each tick.
   const jobs = useMemo(() => new RobotJobSchedule(20261207), []);
   const jobCtx = useMemo<JobCtx>(
-    () => ({ visiting: null, hold: false, levelUp: null, reducedMotion: false, skip: false, flying: false }),
+    () => ({
+      visiting: null,
+      hold: false,
+      levelUp: null,
+      reducedMotion: false,
+      skip: false,
+      flying: false,
+      launchedFrom: [],
+    }),
     [],
   );
   useLayoutEffect(() => {
@@ -323,6 +332,7 @@ export function BeltScene({
       c.levelUp = levelUp.running()?.id ?? null;
       c.skip = flightState.skipRequested();
       c.flying = flightState.flying();
+      takeLaunches(c.launchedFrom as string[]);
     });
     return () => robotJobRuns.detach(jobs);
   }, [jobs, jobCtx]);
