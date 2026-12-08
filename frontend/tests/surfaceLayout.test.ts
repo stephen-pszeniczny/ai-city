@@ -24,8 +24,8 @@ import {
 } from "../src/belt/traffic/deskView.ts";
 import { BAY_SIZE, hangarSeat, padFootprint, padGeometry } from "../src/belt/traffic/launchPads.ts";
 import { ROCKET_STYLES } from "../src/belt/traffic/rocketStyles.ts";
-import { solidOf } from "./collide.ts";
-import { make, shown, stubKit } from "./growthStub.ts";
+import { gap, trianglesOf, type Tri } from "./pieceTriangles.ts";
+import { make, stubKit } from "./growthStub.ts";
 
 type Id = (typeof ASTEROIDS)[number]["id"];
 const IDS = ASTEROIDS.map((a) => a.id);
@@ -150,43 +150,6 @@ test("no feature is in the robot's desk view cone (the launch pads are the excep
  */
 const WORKSITE_AT = new THREE.Vector2(-1.3, -2.4).setLength(DECK_R - 0.27);
 const WORKSITE = { x: WORKSITE_AT.x, z: WORKSITE_AT.y, r: 1.25 };
-
-/** The landmark's horizontal footprint: triangles of its parts that reach down near the ground. */
-type Tri = { t: THREE.Triangle; lo: number; hi: number };
-const flat = new THREE.Triangle();
-const probe = new THREE.Vector3();
-const nearest = new THREE.Vector3();
-/** Horizontal distance from (x, z) to a triangle (flattened), when its height range touches [y0, y1]. */
-function gap(tri: Tri, x: number, z: number, y0: number, y1: number): number {
-  if (tri.hi < y0 || tri.lo > y1) return Infinity;
-  flat.a.set(tri.t.a.x, 0, tri.t.a.z);
-  flat.b.set(tri.t.b.x, 0, tri.t.b.z);
-  flat.c.set(tri.t.c.x, 0, tri.t.c.z);
-  probe.set(x, 0, z);
-  flat.closestPointToPoint(probe, nearest);
-  return nearest.distanceTo(probe);
-}
-
-/** Solid triangles of what is shown under `roots`, in deck coordinates (undoing the growth scale). */
-function trianglesOf(roots: THREE.Object3D[], scale: number): Tri[] {
-  const out: Tri[] = [];
-  for (const root of roots) {
-    root.traverse((o) => {
-      const mesh = o as THREE.Mesh;
-      if (!mesh.isMesh || !shown(mesh)) return;
-      if ((mesh.material as THREE.Material).blending === THREE.AdditiveBlending) return; // light
-      for (const { t } of solidOf(mesh).triangles) {
-        const q = new THREE.Triangle(
-          t.a.clone().divideScalar(scale),
-          t.b.clone().divideScalar(scale),
-          t.c.clone().divideScalar(scale),
-        );
-        out.push({ t: q, lo: Math.min(q.a.y, q.b.y, q.c.y), hi: Math.max(q.a.y, q.b.y, q.c.y) });
-      }
-    });
-  }
-  return out;
-}
 
 /** The landmark's parts at every tier (it changes stage), and every growth piece at the top tier. */
 function growthOf(id: Id) {

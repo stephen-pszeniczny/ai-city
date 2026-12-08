@@ -10,6 +10,10 @@ export const WORK_AT = new THREE.Vector3(0.3, 0, -0.2);
 /** Workspace scale on the deck. */
 export const WORK_SCALE = 0.6825;
 
+/** The "under construction" sign beside the desk (unbuilt asteroids), deck coordinates, and its scale. */
+export const SIGN_AT = new THREE.Vector3(-1.45, 0, 1.55);
+export const SIGN_SCALE = 0.42;
+
 /** The monitor: centre and turn (yawed toward the camera, tilted back), workspace coordinates. */
 export const MONITOR_AT = new THREE.Vector3(0, 1.36, 0.95);
 export const MONITOR_TURN = new THREE.Euler(0.2, -0.25, 0, "YXZ");

@@ -23,12 +23,9 @@ import { Gadget } from "./Gadget";
 import { Monitor } from "./Monitor";
 import { Robot, useRegisteredBrain } from "./Robot";
 import { SideMonitor } from "./SideMonitor";
-import { deckToWork, MONITOR_AT, MONITOR_TURN, WORK_AT, WORK_SCALE } from "./workspace";
+import { deckToWork, MONITOR_AT, MONITOR_TURN, SIGN_AT, WORK_AT, WORK_SCALE } from "./workspace";
 
 export { DESK_SPOT } from "./workspace";
-
-/** The sign stands beside the desk, a little behind it, deck coordinates. */
-const SIGN_AT = new THREE.Vector3(-1.45, 0, 1.55);
 
 export function AsteroidDesk({
   id,
