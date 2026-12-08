@@ -2,7 +2,7 @@
 
 /** The surface fragment shader (the city-light switch-on repeats lightWave.ts). */
 export const EARTH_SURFACE_FRAGMENT = `uniform sampler2D dayMap; uniform sampler2D nightMap; uniform sampler2D specMap; uniform vec3 sunDir; uniform float cityLights;
-      uniform float waveSpread; uniform float megacityLead; uniform float waveEdge; uniform float waveFloor; uniform float lightMapSize;
+      uniform float waveSpread; uniform float megacityLead; uniform float waveEdge; uniform float waveFloor; uniform vec2 lightMapSize; uniform float waveCell;
       varying vec2 vUv; varying vec3 vN; varying vec3 vW;
       void main(){ vec3 n = normalize(vN); vec3 v = normalize(cameraPosition - vW);
         // Relief: tilt the normal by the slope of the land height (mountains catch the light).
@@ -16,10 +16,12 @@ export const EARTH_SURFACE_FRAGMENT = `uniform sampler2D dayMap; uniform sampler
         vec3 day = texture2D(dayMap, vUv).rgb; vec3 lights = texture2D(nightMap, vUv).rgb; float ocean = texture2D(specMap, vUv).r;
         vec3 h = normalize(sunDir + v); float spec = pow(max(dot(n, h), 0.0), 70.0) * ocean * 2.2;
         vec3 col = day * max(ndl, 0.0) * 1.6 + spec * vec3(1.0, 0.88, 0.7) * step(0.0, ndl);
-        // Each light (one light-map texel) switches on at its own point in the dusk; same rule as lightOnAt.
-        vec2 texel = floor(vUv * vec2(lightMapSize, lightMapSize * 0.5));
-        float jitter = fract(sin(dot(texel, vec2(12.9898, 78.233))) * 43758.5453);
-        float bright = dot(lights, vec3(0.299, 0.587, 0.114));
+        // Lights switch in cells of waveCell texels (the glow is blurred over several texels).
+        // Jitter and brightness are per cell, so a whole light switches together.
+        vec2 cell = floor(floor(vUv * lightMapSize) / waveCell);
+        vec2 cellCentre = (cell + 0.5) * waveCell / lightMapSize;
+        float jitter = fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453);
+        float bright = dot(texture2D(nightMap, cellCentre).rgb, vec3(0.299, 0.587, 0.114));
         float onAt = clamp(waveFloor + jitter * waveSpread - bright * megacityLead, waveFloor, 1.0 - waveEdge);
         col += lights * smoothstep(onAt, onAt + waveEdge, 1.0 - dayAmt) * 3.0 * cityLights;
         // A warm band where day meets night.

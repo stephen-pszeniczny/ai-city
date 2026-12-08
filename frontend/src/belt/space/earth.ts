@@ -187,8 +187,14 @@ export function createEarth(): Earth {
       megacityLead: { value: LOOK.earth.lightWave.megacityLead },
       waveEdge: { value: LOOK.earth.lightWave.edge },
       waveFloor: { value: LOOK.earth.lightWave.floor },
-      // One light-map texel = one light, so every pixel of a light switches together.
-      lightMapSize: { value: (tx.night.image as { width: number }).width },
+      waveCell: { value: LOOK.earth.lightWave.cellTexels },
+      // Size of the light map, so the shader can group its texels into switch cells.
+      lightMapSize: {
+        value: new THREE.Vector2(
+          (tx.night.image as { width: number }).width,
+          (tx.night.image as { height: number }).height,
+        ),
+      },
     },
     vertexShader: `varying vec2 vUv; varying vec3 vN; varying vec3 vW;
       void main(){ vUv = uv; vN = normalize(mat3(modelMatrix) * normal); vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,

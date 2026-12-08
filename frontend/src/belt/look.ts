@@ -180,6 +180,8 @@ export const LOOK = {
       edge: 0.06,
       /** Earliest night amount any light comes on at, so none is lit in full day. */
       floor: 0.05,
+      /** Light-map texels per switch cell: the glow is blurred, so a city switches as one block. */
+      cellTexels: 4,
     },
   },
 

@@ -22,6 +22,10 @@ test("never below zero (no light on in full day)", () => {
   assert.ok(lightOnAt(0, 1, wave) > 0);
 });
 test("the shader uses the same rule", () => {
-  for (const u of ["waveSpread", "megacityLead", "waveEdge", "waveFloor", "lightMapSize"])
+  for (const u of ["waveSpread", "megacityLead", "waveEdge", "waveFloor", "waveCell"])
     assert.match(EARTH_SURFACE_FRAGMENT, new RegExp(`uniform float ${u}`));
+  assert.match(EARTH_SURFACE_FRAGMENT, /uniform vec2 lightMapSize/);
+  assert.ok(EARTH_SURFACE_FRAGMENT.includes("waveFloor + jitter * waveSpread - bright * megacityLead"));
+  assert.ok(EARTH_SURFACE_FRAGMENT.includes("waveFloor, 1.0 - waveEdge"));
+  assert.ok(EARTH_SURFACE_FRAGMENT.includes("smoothstep(onAt, onAt + waveEdge, 1.0 - dayAmt)"));
 });
