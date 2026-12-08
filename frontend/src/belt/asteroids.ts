@@ -22,7 +22,7 @@ import { createLandmark } from "./landmarks";
 import { createSurfaceFeatures } from "./surfaceFeatures";
 import { detailFor } from "./lod";
 import { LOOK, motionScale } from "./look";
-import { PROJECTOR_LENS, workToDeck } from "../interior/workspace";
+import { PROJECTOR_LENS, SIGN_SCALE, workToDeck } from "../interior/workspace";
 import type { Kit } from "./materials";
 import { ASTEROIDS, orbitPosition, rockGeometry } from "./space";
 import { isWarmTint, rockPalette } from "./space/asteroidSurface";
@@ -192,7 +192,7 @@ export function createAsteroids(
       signFace = banner.face;
     }
     group.traverse((o) => (o.userData.buildingId = def.id));
-    const deskSign = BUILT.has(def.id) ? null : createConstructionSign(kit, 0.42).group;
+    const deskSign = BUILT.has(def.id) ? null : createConstructionSign(kit, SIGN_SCALE).group;
     if (deskSign) {
       deskSign.children[0]?.rotation.set(0, Math.PI, 0); // face the camera behind the robot
       deskSign.traverse((o) => (o.userData.buildingId = def.id));

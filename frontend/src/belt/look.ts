@@ -687,6 +687,38 @@ export const LOOK = {
       viewHalfAngle: 60,
     },
   },
+
+  /** Asteroid robots now and then leave the desk for a small job at one of their surface features. */
+  robotJobs: {
+    /** Glide height above the ground (deck, deck ring or rock), deck units. */
+    hover: 0.35,
+    /** How far short of a feature's edge the robot stops. */
+    standOff: 0.25,
+    /** The robot's body as a sphere of this radius, for clearances. */
+    bodyRadius: 0.25,
+    /** Glide speed out and back, and the fast way home when its asteroid is clicked (units a second). */
+    glideSpeed: 0.9,
+    rushSpeed: 4.5,
+    /** Seconds between jobs across the belt (random in this range). */
+    everySec: [120, 300],
+    /** Robots out at once, at most, and how often a second one may join. */
+    maxOut: 1,
+    twoOutShare: 0.1,
+    /** Seconds after the camera leaves an asteroid before its robot may go out. */
+    cooldownSec: 60,
+    /** Seconds: hands lift off the keys, the rise off the chair, the sit back down, hands back on the keys. */
+    leadSec: 0.6,
+    riseSec: 1.0,
+    sitSec: 1.0,
+    settleSec: 0.6,
+    /** Seconds to speed up from a stop to glide speed (and to slow down again). */
+    rampSec: 0.6,
+    /** At a stop: seconds for the hands to move into a gesture and back, and to turn round before leaving. */
+    gestureEaseSec: 0.6,
+    turnSec: 1.2,
+    /** A rush home: the quick sit at the chair (seconds). */
+    rushSitSec: 0.6,
+  },
 } as const;
 
 /** How fast small motions run: calmer when the person asked for reduced motion. */

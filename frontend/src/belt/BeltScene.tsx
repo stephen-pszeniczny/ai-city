@@ -9,6 +9,7 @@ import { useHold } from "./HoldContext";
 import {
   Fragment,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -48,6 +49,8 @@ import { browserStorage, type DayNight } from "./useDayNight";
 import { useXp } from "./useXp";
 import { HATCH, insideStation, MODULE_X } from "../interior/stationLayout";
 import { Traffic } from "./traffic/Traffic";
+import { robotJobRuns } from "./robotJobRuns";
+import { RobotJobSchedule, type JobCtx } from "./robotJobSchedule";
 
 /** Pointer movement (px) below which a press counts as a click, not a drag. */
 const CLICK_SLOP = 5;
@@ -303,6 +306,26 @@ export function BeltScene({
   }, [api, world]);
 
   const hold = useHold();
+  // The robots' small jobs: one belt-wide schedule (every path is built here, up front), shared
+  // with the desks through robotJobRuns. What's going on is kept current for each tick.
+  const jobs = useMemo(() => new RobotJobSchedule(20261207), []);
+  const jobCtx = useMemo<JobCtx>(
+    () => ({ visiting: null, hold: false, levelUp: null, reducedMotion: false, skip: false, flying: false }),
+    [],
+  );
+  useLayoutEffect(() => {
+    jobCtx.visiting = insideId;
+    jobCtx.hold = hold;
+    jobCtx.reducedMotion = reducedMotion;
+  });
+  useEffect(() => {
+    robotJobRuns.attach(jobs, jobCtx, (c) => {
+      c.levelUp = levelUp.running()?.id ?? null;
+      c.skip = flightState.skipRequested();
+      c.flying = flightState.flying();
+    });
+    return () => robotJobRuns.detach(jobs);
+  }, [jobs, jobCtx]);
   const levelUpScene = useLevelUpScene({
     world,
     view,
@@ -388,6 +411,7 @@ export function BeltScene({
       for (const a of world.asteroids) a.update(t, space.orbitSpeed, state.camera, hold);
       world.kit.setStationLights(space.nightAmount());
     }
+    robotJobRuns.at(t); // ticks the job schedule, if no desk has this frame
     timing.hold = hold;
     for (const id of STATION_MODULES) {
       const outside = world.modules[id];
@@ -477,6 +501,7 @@ export function BeltScene({
                 inside={insideId === a.id}
                 atScreen={atScreen && insideId === a.id}
                 sign={a.deskSign}
+                growth={a.scale}
                 reducedMotion={reducedMotion}
                 onDesk={() => onOpen(a.id)}
               />

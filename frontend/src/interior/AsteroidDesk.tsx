@@ -14,6 +14,10 @@ import { deskLights } from "../belt/deskLights";
 import { detailFor, type Detail } from "../belt/lod";
 import { levelUp } from "../belt/levelUpRun";
 import { LOOK } from "../belt/look";
+import { JOBS } from "../belt/robotJobs";
+import { robotJobRuns } from "../belt/robotJobRuns";
+import { jobPathFor } from "../belt/robotJobSchedule";
+import type { AsteroidId } from "../belt/surfaceLayout";
 import { CurvedDesk, DeskPad } from "./CurvedDesk";
 import { deskItemMaterials, disposeDeskItemMaterials } from "./deskItemModels";
 import { deskMaterials, disposeDeskMaterials } from "./deskParts";
@@ -22,13 +26,11 @@ import { DeskProps } from "./DeskProps";
 import { Gadget } from "./Gadget";
 import { Monitor } from "./Monitor";
 import { Robot, useRegisteredBrain } from "./Robot";
+import { deskPose, newJobAway, prepareJobPath } from "./robotJobMotion";
 import { SideMonitor } from "./SideMonitor";
-import { deckToWork, MONITOR_AT, MONITOR_TURN, WORK_AT, WORK_SCALE } from "./workspace";
+import { deckToWork, MONITOR_AT, MONITOR_TURN, SIGN_AT, WORK_AT, WORK_SCALE } from "./workspace";
 
 export { DESK_SPOT } from "./workspace";
-
-/** The sign stands beside the desk, a little behind it, deck coordinates. */
-const SIGN_AT = new THREE.Vector3(-1.45, 0, 1.55);
 
 export function AsteroidDesk({
   id,
@@ -38,6 +40,7 @@ export function AsteroidDesk({
   inside,
   atScreen,
   sign,
+  growth,
   reducedMotion,
   onDesk,
 }: {
@@ -52,6 +55,8 @@ export function AsteroidDesk({
   atScreen: boolean;
   /** The asteroid's solid "under construction" sign, or null once built. */
   sign: THREE.Group | null;
+  /** How much the asteroid has grown (its upgrade scale), so job paths reach the features. */
+  growth: () => number;
   reducedMotion: boolean;
   /** Clicking the desk or screen (and the robot, from outside the building). */
   onDesk: () => void;
@@ -72,6 +77,32 @@ export function AsteroidDesk({
     return () => deskLights.unregister(id);
   }, [id]);
   useEffect(() => deskLights.setNear(id, detail === "near"), [id, detail]);
+
+  // Now and then the robot leaves the desk for a small job (belt/robotJobSchedule.ts). Its job
+  // paths are built here, ahead of time; each frame the pose is written into one reused object.
+  // In its own desk view it never sets off: only the way home (a rush, or a sit already under
+  // way, both over before arrival) shows there.
+  const jobPaths = useMemo(
+    () =>
+      (JOBS[id as AsteroidId] ?? []).map((_, job) => {
+        const path = jobPathFor(id as AsteroidId, job);
+        prepareJobPath(path);
+        return path;
+      }),
+    [id],
+  );
+  const away = useMemo(() => newJobAway(), []);
+  const wasAway = useRef(false);
+  useFrame((state) => {
+    if (jobPaths.length === 0) return;
+    const t = state.clock.elapsedTime;
+    const run = robotJobRuns.runOf(id, t);
+    deskPose(inside, run, t, run ? jobPaths[run.job] : undefined, away, growth());
+    // Sitting back down: it carries on typing (its own turns and reaches pick up from there).
+    // (Not during this asteroid's level-up: that has its own forced cheer waiting.)
+    if (wasAway.current && !away.active && levelUp.running()?.id !== id) brain.force("type");
+    wasAway.current = away.active;
+  });
 
   // Pick near or far detail twice a second from the camera's distance.
   useFrame((state) => {
@@ -107,7 +138,7 @@ export function AsteroidDesk({
     <group>
       <group ref={root} position={WORK_AT} scale={WORK_SCALE}>
         <group onClick={click(true)} visible={!atScreen}>
-          <Robot tint={tint} brain={brain} detail={detail} />
+          <Robot tint={tint} brain={brain} detail={detail} away={away} />
         </group>
         <group onClick={click(false)}>
           <DeskPad id={id} mats={deskMats} />

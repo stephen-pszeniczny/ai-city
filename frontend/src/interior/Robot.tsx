@@ -18,6 +18,7 @@ import { LOOK, motionScale } from "../belt/look";
 import { robotBrains, RobotBrain } from "./robotBrain";
 import type { BuildingId } from "../api";
 import { ROBOT_HOVER } from "./stationLayout";
+import { actionYaw, awayInSwivel, newSwivel, swivelYaw } from "./swivelYaw";
 import { BODY_R } from "./deskSize";
 import { Chair } from "./Chair";
 import { BODY_BOB, BODY_HOP, chairBackTilt } from "./chairLean";
@@ -218,7 +219,8 @@ export function Robot({
 
   const hold = useHold();
   const inView = useInView(swivel);
-  useFrame((state) => {
+  const swivelTurn = useMemo(() => newSwivel(), []);
+  useFrame((state, delta) => {
     if (!shouldAnimate({ hold, inView: inView.current, keepMoving: false })) return;
     const speed = motionScale(reducedMotion);
     const t = state.clock.elapsedTime;
@@ -228,10 +230,7 @@ export function Robot({
 
     // Swivel: spinning, turning to wave at the camera (behind, to the right),
     // and turning a little toward the gadget.
-    let yaw = 0;
-    if (s.action === "spin") yaw = ease(p) * Math.PI * 2;
-    else if (s.action === "wave") yaw = window01(p, 0, 1, 0.22) * 2.3;
-    else if (s.action === "gadget") yaw = window01(p, 0, 1, 0.25) * 0.55;
+    let yaw = actionYaw(s.action, p);
     // Cheering: round to face whoever is watching, so the visor shows.
     const cheer = s.action === "cheer" ? window01(p, 0, 1, 0.14) : 0;
     if (cheer > 0 && swivel.current?.parent) {
@@ -240,14 +239,20 @@ export function Robot({
     }
     // Three hops off the seat.
     const hop = cheer > 0 && p < 0.86 ? Math.abs(Math.sin((p / 0.86) * Math.PI * 3)) * BODY_HOP : 0;
-    // Off the chair: hover at the given spot, legs tucked away (the chair stays still).
+    // Off the chair: hover at the given spot, legs tucked away. While it gets ready to rise, is
+    // away or puts its hands back, the chair turns back to the desk the short way (swivelYaw.ts).
     const off = away?.active === true;
-    if (off) yaw = 0;
+    yaw = swivelYaw(swivelTurn, yaw, off, off ? 0 : (away?.handWeight ?? 0), delta * speed);
     if (swivel.current) swivel.current.rotation.y = yaw;
     if (awayRoot.current) {
       if (off && away) {
-        awayRoot.current.position.copy(away.position).setY(away.position.y + ROBOT_HOVER);
-        awayRoot.current.rotation.y = away.yaw - yaw;
+        awayRoot.current.rotation.y = awayInSwivel(
+          away.position,
+          away.yaw,
+          yaw,
+          ROBOT_HOVER,
+          awayRoot.current.position,
+        );
       } else {
         awayRoot.current.position.set(0, hop, 0);
         awayRoot.current.rotation.y = 0;
