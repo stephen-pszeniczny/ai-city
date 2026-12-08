@@ -7,7 +7,7 @@
 // a little short of each one facing it, and comes back the same way.
 import * as THREE from "three";
 
-import { DECK_R } from "./growth/deck.ts";
+import { DECK_R, WORKSITE_DIR, WORKSITE_IN, WORKSITE_R } from "./growth/deck.ts";
 import type { Ground } from "./growth/ground.ts";
 import { RING2_OUTER } from "./growth/jobsPieces.ts";
 import { LOOK } from "./look.ts";
@@ -21,6 +21,18 @@ export type JobStop = {
   gesture: Gesture;
   /** How long the robot stays (random in this range). */
   seconds: [number, number];
+  /**
+   * Where round the feature it stands, in degrees from the deck side (0, the default), swung
+   * toward rising bearings for positive values. It keeps standing off the feature's edge.
+   */
+  swingDeg?: number;
+  /**
+   * It glides in over the feature from the deck side to a stand on the far side (a runway, hoops),
+   * and faces onward there, away from the feature.
+   */
+  over?: boolean;
+  /** The bearing it crosses the deck's rim at, in degrees (default: the run-in's own bearing). */
+  gateDeg?: number;
 };
 
 /** Each asteroid's jobs: each job is one or two stops. */
@@ -28,6 +40,38 @@ export const JOBS: Partial<Record<AsteroidId, JobStop[][]>> = {
   jobs: [
     [{ feature: 1 /* scanDish */, gesture: "reach", seconds: [8, 14] }],
     [{ feature: 0 /* observatoryDome */, gesture: "peer", seconds: [8, 14] }],
+  ],
+  mail: [
+    // Checks both launch hangars from the top, at the edge of each one's footprint.
+    [
+      { feature: 4 /* pad (hangar) */, gesture: "peer", seconds: [5, 8] },
+      // Swung off the deck side, clear of the gantry.
+      { feature: 5 /* pad (hangar) */, gesture: "peer", seconds: [5, 8], swingDeg: 25 },
+    ],
+    [{ feature: 1 /* gantry */, gesture: "tap", seconds: [8, 12] }],
+  ],
+  gym: [
+    [{ feature: 0 /* hoopTrack */, gesture: "lap", seconds: [5, 8], over: true, swingDeg: 165 }],
+    // Over the rim on the far side of an unbuilt asteroid's worksite (the near side runs by the desk).
+    [{ feature: 1 /* pennantRover */, gesture: "wipe", seconds: [8, 14], gateDeg: 285 }],
+  ],
+  projects: [
+    [{ feature: 0 /* drillPit */, gesture: "peer", seconds: [8, 14] }],
+    [{ feature: 1 /* crane */, gesture: "tap", seconds: [8, 12] }],
+  ],
+  relationships: [
+    [{ feature: 3 /* gardenBubble */, gesture: "reach", seconds: [8, 14] }],
+    // Swung off the deck side, clear of an unbuilt asteroid's worksite.
+    [{ feature: 0 /* cabin */, gesture: "tap", seconds: [6, 10], swingDeg: 35 }],
+  ],
+  career: [
+    [{ feature: 0 /* runway */, gesture: "peer", seconds: [6, 10], over: true, swingDeg: 180 }],
+    [{ feature: 1 /* windsock */, gesture: "tap", seconds: [6, 10] }],
+  ],
+  library: [
+    // Swung away from the visitor bay.
+    [{ feature: 0 /* crystalSpires */, gesture: "wipe", seconds: [8, 14], swingDeg: -45 }],
+    [{ feature: 1 /* dish */, gesture: "reach", seconds: [8, 14] }],
   ],
 };
 
@@ -48,6 +92,8 @@ const GATE_OUT = 0.3;
 const RUN_IN = 0.6;
 /** Extra room kept round a feature the path passes on the way. */
 const DETOUR_MARGIN = 0.3;
+/** The same, round an unbuilt asteroid's worksite. */
+const SITE_MARGIN = 0.1;
 
 // The floor the robot glides over. The deck plate and its rings keep their size while the rock
 // grows, so this covers them at every growth stage: flat out to the widest deck ring, then
@@ -69,6 +115,8 @@ export function walkTop(ground: Ground, x: number, z: number): number {
 }
 
 type Circle = { x: number; z: number; r: number };
+
+const ORIGIN = new THREE.Vector2();
 
 const polar = (s: FeatureSpot, r: number) => {
   const a = THREE.MathUtils.degToRad(s.angleDeg);
@@ -146,19 +194,41 @@ export function jobPath(id: AsteroidId, job: number, ground: Ground): JobPath {
       const c = polar(s, s.radialOffset);
       return { x: c.x, z: c.y, r: s.size + bodyRadius + DETOUR_MARGIN };
     });
-  const stand = (s: FeatureSpot) => polar(s, s.radialOffset - s.size - standOff);
-  const runIn = (s: FeatureSpot) => polar(s, s.radialOffset - s.size - standOff - RUN_IN);
-  const gate = (s: FeatureSpot) => polar(s, DECK_R + GATE_OUT);
+  // An unbuilt asteroid's worksite (the same paths serve it before and after it's built). It sits
+  // near the desk, so it gets a slimmer margin: a wide berth would push the path into the desk.
+  const site = new THREE.Vector2(...WORKSITE_DIR).setLength(DECK_R - WORKSITE_IN);
+  blockers.push({ x: site.x, z: site.y, r: WORKSITE_R + bodyRadius + SITE_MARGIN });
+  const stopOf = (s: FeatureSpot) => stopsOf[targets.indexOf(s)]!;
+  // From the feature's centre toward where the robot stands: the deck side, swung by swingDeg.
+  const toStand = (s: FeatureSpot) =>
+    polar(s, -1).rotateAround(ORIGIN, -THREE.MathUtils.degToRad(stopOf(s).swingDeg ?? 0));
+  const stand = (s: FeatureSpot) =>
+    polar(s, s.radialOffset).addScaledVector(toStand(s), s.size + standOff);
+  // The straight run in: from the deck side when it glides over the feature, else from the stand's side.
+  const runIn = (s: FeatureSpot) =>
+    stopOf(s).over
+      ? polar(s, s.radialOffset - s.size - standOff - RUN_IN)
+      : polar(s, s.radialOffset).addScaledVector(toStand(s), s.size + standOff + RUN_IN);
+  // The rim gate, on the run-in's bearing (a swung stop takes its gate round with it).
+  const gate = (s: FeatureSpot) => {
+    const deg = stopOf(s).gateDeg;
+    if (deg === undefined) return runIn(s).setLength(DECK_R + GATE_OUT);
+    const a = THREE.MathUtils.degToRad(deg);
+    return new THREE.Vector2(Math.cos(a), Math.sin(a)).multiplyScalar(DECK_R + GATE_OUT);
+  };
 
   // Legs: out to the first stop, on between stops, and home from the last.
   const first = targets[0]!;
   const last = targets[targets.length - 1]!;
-  const legs: THREE.Vector2[][] = [[chair, back, gate(first), runIn(first), stand(first)]];
+  // A stop near the deck has its run-in at the rim already: no gate then, or the path would hook back.
+  const viaGate = (s: FeatureSpot) =>
+    runIn(s).length() > DECK_R + GATE_OUT + 0.2 ? [gate(s)] : [];
+  const legs: THREE.Vector2[][] = [[chair, back, ...viaGate(first), runIn(first), stand(first)]];
   for (let k = 1; k < targets.length; k++) {
     const [from, to] = [targets[k - 1]!, targets[k]!];
     legs.push([stand(from), runIn(from), runIn(to), stand(to)]);
   }
-  legs.push([stand(last), runIn(last), gate(last), back, chair]);
+  legs.push([stand(last), runIn(last), ...viaGate(last), back, chair]);
 
   const points: THREE.Vector3[] = [];
   const ends: number[] = [];
@@ -177,7 +247,11 @@ export function jobPath(id: AsteroidId, job: number, ground: Ground): JobPath {
   const stops = targets.map((s, k) => {
     const at = points[ends[k]!]!;
     const c = polar(s, s.radialOffset);
-    return { at: run[ends[k]!]! / total, facing: Math.atan2(c.x - at.x, c.y - at.z) };
+    // Toward the feature, or onward past it after gliding over it.
+    const facing = stopsOf[k]!.over
+      ? Math.atan2(at.x - c.x, at.z - c.y)
+      : Math.atan2(c.x - at.x, c.y - at.z);
+    return { at: run[ends[k]!]! / total, facing };
   });
   return { points, stops };
 }

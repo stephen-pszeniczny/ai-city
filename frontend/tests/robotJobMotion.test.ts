@@ -26,6 +26,7 @@ import {
   deskPose,
   gestureHands,
   jobPoseAt,
+  MIN_PATH_LENGTH,
   newJobAway,
   prepareJobPath,
   showsRun,
@@ -139,6 +140,18 @@ function rushMoments(run: JobRun): number[] {
   return out;
 }
 
+test("every job path is long enough for the rise and turn at each end to finish", () => {
+  // The lift and the turn blend in from either end; a shorter path would switch mid-blend.
+  for (const id of Object.keys(JOBS) as AsteroidId[]) {
+    JOBS[id]!.forEach((_, job) => {
+      const pts = jobPathFor(id, job).points;
+      let len = 0;
+      for (let i = 1; i < pts.length; i++) len += pts[i]!.distanceTo(pts[i - 1]!);
+      assert.ok(len > MIN_PATH_LENGTH, `${id} job ${job}: ${len.toFixed(2)}`);
+    });
+  }
+});
+
 test("no jumps at any step: a full job, and a rush from anywhere on it", () => {
   for (const { id, job } of every()) {
     for (const scale of [1, LOOK.growth.maxAsteroidScale]) {
@@ -248,15 +261,24 @@ test("follows its path out at the stops, facing the feature", () => {
   for (const { id, job } of every()) {
     const run = runFor(id, job);
     const path = jobPathFor(id, job);
+    const len = lengthOf(path.points);
+    const stops = path.stops.map((s) => s.at);
     const out = newJobAway();
-    // Just after arriving at the stop.
-    const arrive = run.homeAt - run.stopSeconds[0]! + 0.2;
-    jobPoseAt(run, arrive, path, out);
-    const stop = path.stops[0]!;
-    assert.ok(
-      Math.abs(wrap(out.yaw - stop.facing)) < 0.2,
-      `${id} ${job}: yaw ${out.yaw} vs ${stop.facing}`,
-    );
+    const c = newJobClock();
+    path.stops.forEach((stop, i) => {
+      // Just after arriving at this stop (a job may have two).
+      let arrive = run.start;
+      while (arrive < run.endAt) {
+        jobClock(run, arrive, len, stops, c);
+        if (c.seg === "stay" && c.stop === i) break;
+        arrive += 0.01;
+      }
+      jobPoseAt(run, arrive + 0.2, path, out);
+      assert.ok(
+        Math.abs(wrap(out.yaw - stop.facing)) < 0.2,
+        `${id} ${job} stop ${i}: yaw ${out.yaw} vs ${stop.facing}`,
+      );
+    });
   }
 });
 

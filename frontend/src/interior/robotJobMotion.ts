@@ -39,6 +39,8 @@ const CLEAR_D = (-(CHAIR_BACK.restZ - CHAIR_BACK.thickness / 2 - BODY_R) + 0.05)
 const DESCENT_END = CLEAR_D + 2;
 /** Path distance over which it turns from facing the desk to facing where it glides. */
 const YAW_BLEND = 0.8;
+/** The shortest job path whose rise and turn (blended in from each end) both finish before its middle. */
+export const MIN_PATH_LENGTH = 2 * Math.max(DESCENT_END, YAW_BLEND);
 /**
  * Path distance over which the path goes from as-is (at the chair) to scaled with the asteroid.
  * Slowly, across the deck (which never grows), so the stretch never speeds the robot up much.

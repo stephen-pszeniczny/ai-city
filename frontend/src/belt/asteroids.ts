@@ -11,6 +11,8 @@ import { createGrowth, type GrowthHandle } from "./growth/applyGrowth";
 import {
   DECK_CENTRE_Y,
   DECK_R,
+  WORKSITE_DIR,
+  WORKSITE_IN,
   DECK_Y,
   ROCK_SCALE,
   rockSeed,
@@ -178,7 +180,7 @@ export function createAsteroids(
       site.group.scale.setScalar(0.7);
       // Out of the building view, seen from the belt, and the same distance in from the deck's edge
       // as it was on the old deck (its centre was 0.27 inside it).
-      const at = new THREE.Vector2(-1.3, -2.4).setLength(DECK_R - 0.27);
+      const at = new THREE.Vector2(...WORKSITE_DIR).setLength(DECK_R - WORKSITE_IN);
       site.group.position.set(at.x, 0, at.y);
       holder.add(site.group);
       updates.push(site.update);

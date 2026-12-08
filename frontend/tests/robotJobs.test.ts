@@ -78,8 +78,21 @@ test("the Opportunity Office has its two jobs, at the dish and the dome", () => 
   const { features } = featureLayout("jobs");
   const kinds = JOBS.jobs!.map((job) => job.map((s) => features[s.feature]!.kind));
   assert.deepEqual(kinds, [["scanDish"], ["observatoryDome"]]);
-  assert.throws(() => jobPath("mail", 0, groundOf("mail")));
+  assert.throws(() => jobPath("mail", 2, groundOf("mail")));
   assert.throws(() => jobPath("jobs", 2, groundOf("jobs")));
+});
+
+test("every asteroid has two jobs", () => {
+  const ids: AsteroidId[] = [
+    "jobs",
+    "mail",
+    "gym",
+    "projects",
+    "relationships",
+    "career",
+    "library",
+  ];
+  for (const id of ids) assert.equal(JOBS[id]?.length, 2, id);
 });
 
 test("job paths start and end at the chair", () => {
@@ -126,7 +139,13 @@ function deskGap(q: THREE.Vector3): number {
 test("job paths never enter a feature, the pad, the visitor bay or the desk", () => {
   for (const r of RUNS) {
     const layout = featureLayout(r.id);
-    const spots = [...layout.features, layout.pad].map((s) => ({ s, c: centreOf(s) }));
+    // A stop that glides over its feature (a runway, the hoops) may cross that feature only.
+    const over = new Set(
+      JOBS[r.id]![r.job]!.filter((st) => st.over).map((st) => layout.features[st.feature]),
+    );
+    const spots = [...layout.features, layout.pad]
+      .filter((s) => !over.has(s))
+      .map((s) => ({ s, c: centreOf(s) }));
     // The bay (if it has one; the Post Office doesn't) at its real seat on the flank, as the traffic builds it.
     const bay = layout.bay;
     const seat = new THREE.Vector3();
@@ -275,12 +294,13 @@ function pointAt(points: THREE.Vector3[], at: number): THREE.Vector3 {
   return points[i - 1]!.clone().lerp(points[i]!, f);
 }
 
-test("every stop faces its feature, standing off its edge", () => {
+test("every stop faces its feature (or on past one it glided over), standing off its edge", () => {
   const { standOff } = LOOK.robotJobs;
   for (const r of RUNS) {
     const { features } = featureLayout(r.id);
     r.path.stops.forEach((stop, i) => {
       const s = features[JOBS[r.id]![r.job]![i]!.feature]!;
+      const onward = JOBS[r.id]![r.job]![i]!.over; // faces on past a feature it glided over
       const c = centreOf(s);
       const p = pointAt(r.path.points, stop.at);
       const d = Math.hypot(c.x - p.x, c.z - p.z);
@@ -288,7 +308,7 @@ test("every stop faces its feature, standing off its edge", () => {
         Math.abs(d - (s.size + standOff)) < 0.01,
         `${name(r)} stands ${d.toFixed(3)} from ${s.kind}`,
       );
-      const bearing = Math.atan2(c.x - p.x, c.z - p.z); // a +z-front model turned by yaw
+      const bearing = onward ? Math.atan2(p.x - c.x, p.z - c.z) : Math.atan2(c.x - p.x, c.z - p.z); // a +z-front model turned by yaw
       const off = Math.atan2(Math.sin(stop.facing - bearing), Math.cos(stop.facing - bearing));
       assert.ok(Math.abs(off) <= 0.2, `${name(r)} faces ${off.toFixed(2)} off ${s.kind}`);
     });
