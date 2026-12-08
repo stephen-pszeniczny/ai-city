@@ -26,11 +26,6 @@ export type JobStop = {
    * toward rising bearings for positive values. It keeps standing off the feature's edge.
    */
   swingDeg?: number;
-  /**
-   * It glides in over the feature from the deck side to a stand on the far side (a runway, hoops),
-   * and faces onward there, away from the feature.
-   */
-  over?: boolean;
   /** The bearing it crosses the deck's rim at, in degrees (default: the run-in's own bearing). */
   gateDeg?: number;
 };
@@ -48,8 +43,9 @@ export const JOBS: Partial<Record<AsteroidId, JobStop[][]>> = {
     [{ feature: 1 /* gantry */, gesture: "tap", seconds: [8, 12] }],
   ],
   gym: [
-    [{ feature: 0 /* hoopTrack */, gesture: "lap", seconds: [5, 8], over: true, swingDeg: 165 }],
-    // Over the rim on the far side of an unbuilt asteroid's worksite (the near side runs by the desk).
+    // Beside the middle of the hoop line (the track runs out from the deck), arms swinging.
+    [{ feature: 0 /* hoopTrack */, gesture: "lap", seconds: [5, 8], swingDeg: 90 }],
+    // From its side, past the desk side of an unbuilt asteroid's worksite.
     [{ feature: 1 /* pennantRover */, gesture: "wipe", seconds: [8, 14], swingDeg: -30 }],
   ],
   projects: [
@@ -62,7 +58,8 @@ export const JOBS: Partial<Record<AsteroidId, JobStop[][]>> = {
     [{ feature: 0 /* cabin */, gesture: "tap", seconds: [6, 10], swingDeg: 35 }],
   ],
   career: [
-    [{ feature: 0 /* runway */, gesture: "peer", seconds: [6, 10], over: true, swingDeg: 180 }],
+    // Beside the middle of the runway (it runs out from the deck), looking along it.
+    [{ feature: 0 /* runway */, gesture: "peer", seconds: [6, 10], swingDeg: 90 }],
     [{ feature: 1 /* windsock */, gesture: "tap", seconds: [6, 10] }],
   ],
   library: [
@@ -198,13 +195,17 @@ export function jobPath(id: AsteroidId, job: number, ground: Ground): JobPath {
         ),
       );
   const targets = stopsOf.map((s) => layout.features[s.feature]!);
-  // What the path must go round: every feature it isn't visiting, the pad and the visitor bay.
-  const blockers: Circle[] = [...layout.features, layout.pad, ...(layout.bay ? [layout.bay] : [])]
-    .filter((s) => !targets.includes(s))
-    .map((s) => {
-      const c = polar(s, s.radialOffset);
-      return { x: c.x, z: c.y, r: s.size + bodyRadius + DETOUR_MARGIN };
-    });
+  // What the path must go round: every feature (a stop swung round to a feature's far side goes
+  // round that one too; the last straight run in to a stand starts inside its circle, so it's let
+  // through), the pad and the visitor bay.
+  const blockers: Circle[] = [
+    ...layout.features,
+    layout.pad,
+    ...(layout.bay ? [layout.bay] : []),
+  ].map((s) => {
+    const c = polar(s, s.radialOffset);
+    return { x: c.x, z: c.y, r: s.size + bodyRadius + DETOUR_MARGIN };
+  });
   // An unbuilt asteroid's worksite (the same paths serve it before and after it's built).
   const site = new THREE.Vector2(...WORKSITE_DIR).setLength(DECK_R - WORKSITE_IN);
   blockers.push({ x: site.x, z: site.y, r: WORKSITE_R + bodyRadius + SITE_MARGIN });
@@ -214,11 +215,9 @@ export function jobPath(id: AsteroidId, job: number, ground: Ground): JobPath {
     polar(s, -1).rotateAround(ORIGIN, -THREE.MathUtils.degToRad(stopOf(s).swingDeg ?? 0));
   const stand = (s: FeatureSpot) =>
     polar(s, s.radialOffset).addScaledVector(toStand(s), s.size + standOff);
-  // The straight run in: from the deck side when it glides over the feature, else from the stand's side.
+  // The straight run in to the stand, from its own side.
   const runIn = (s: FeatureSpot) =>
-    stopOf(s).over
-      ? polar(s, s.radialOffset - s.size - standOff - RUN_IN)
-      : polar(s, s.radialOffset).addScaledVector(toStand(s), s.size + standOff + RUN_IN);
+    polar(s, s.radialOffset).addScaledVector(toStand(s), s.size + standOff + RUN_IN);
   // The rim gate, on the run-in's bearing (a swung stop takes its gate round with it).
   const gate = (s: FeatureSpot) => {
     const deg = stopOf(s).gateDeg;
@@ -261,11 +260,7 @@ export function jobPath(id: AsteroidId, job: number, ground: Ground): JobPath {
   const stops = targets.map((s, k) => {
     const at = points[ends[k]!]!;
     const c = polar(s, s.radialOffset);
-    // Toward the feature, or onward past it after gliding over it.
-    const facing = stopsOf[k]!.over
-      ? Math.atan2(at.x - c.x, at.z - c.y)
-      : Math.atan2(c.x - at.x, c.y - at.z);
-    return { at: run[ends[k]!]! / total, facing };
+    return { at: run[ends[k]!]! / total, facing: Math.atan2(c.x - at.x, c.y - at.z) };
   });
   return { points, stops };
 }

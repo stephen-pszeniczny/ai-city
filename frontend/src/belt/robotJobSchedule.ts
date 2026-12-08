@@ -374,6 +374,8 @@ export class RobotJobSchedule {
         if (run.id !== "mail" || run.phase === "rush" || (run.waveUntil ?? -1) > t) continue;
         const seg = this.clockOf(run, t).seg;
         if (seg !== "glide" && seg !== "stay") continue;
+        // Too late on the way home: the wave would run into the sit-down.
+        if (t + WAVE_SEC > run.endAt - J.sitSec - J.settleSec) continue;
         run.waveUntil = t + WAVE_SEC;
         run.waveToward = HANGAR_FEATURE[from];
       }

@@ -360,3 +360,18 @@ test("a launch while the robot is still seated (or another asteroid's robot is o
     if (run && m.clockOf(run, t).seg === "glide") break;
   }
 });
+
+test("a launch too late on the way home starts no wave: it would run into the sit", () => {
+  const s = make(5, ["mail"]);
+  let checked = false;
+  for (let t = 0; t < 3600 && !checked; t += 0.1) {
+    const run = s.tick(t, calm).find((r) => r.id === "mail");
+    if (!run || run.phase !== "home" || s.clockOf(run, t).seg !== "glide") continue;
+    const sitAt = run.endAt - R.sitSec - R.settleSec;
+    if (t + 2.5 <= sitAt) continue;
+    s.tick(t + 0.05, { ...calm, launchedFrom: ["mail:0"] });
+    assert.equal(run.waveUntil, undefined);
+    checked = true;
+  }
+  assert.ok(checked);
+});
