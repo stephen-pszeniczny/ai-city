@@ -2,6 +2,8 @@
 // (a spin, a wave to the camera, a turn toward the gadget); while it is about to get up, is off
 // the chair or is putting its hands back on the keys, the chair turns back to face the desk, the
 // short way round, at a steady rate, so nothing ever snaps. Plain maths so tests can check it.
+import * as THREE from "three";
+
 import type { RobotAction } from "./robotBrain.ts";
 
 const TAU = Math.PI * 2;
@@ -51,4 +53,24 @@ export function swivelYaw(
   s.yaw += Math.min(step, Math.max(-step, target - s.yaw));
   if (!hold && Math.abs(target - s.yaw) < 1e-3) s.easing = false;
   return s.yaw;
+}
+
+const UP = new THREE.Vector3(0, 1, 0);
+
+/**
+ * Off the chair, the robot hangs from the chair's swivel, so its spot and turn are written in the
+ * swivel's frame: `away` (the chair's frame, as RobotAway gives it) turned back by the chair's own
+ * turn, lifted by `hover`. Then the robot stays on its path however the chair is turned.
+ * Writes the position into `out` and returns the turn.
+ */
+export function awayInSwivel(
+  position: THREE.Vector3,
+  yaw: number,
+  chairYaw: number,
+  hover: number,
+  out: THREE.Vector3,
+): number {
+  out.copy(position).applyAxisAngle(UP, -chairYaw);
+  out.y += hover;
+  return yaw - chairYaw;
 }

@@ -4,9 +4,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import * as THREE from "three";
+
 import { LOOK } from "../src/belt/look.ts";
 import { DURATIONS, type RobotAction } from "../src/interior/robotBrain.ts";
-import { actionYaw, newSwivel, swivelYaw } from "../src/interior/swivelYaw.ts";
+import { actionYaw, awayInSwivel, newSwivel, swivelYaw } from "../src/interior/swivelYaw.ts";
 
 const DT = 1 / 60;
 const J = LOOK.robotJobs;
@@ -81,4 +83,32 @@ test("follows its actions directly when nothing is going on, and catches up smoo
   }
   assert.ok(Math.abs(wrap(s.yaw - 2.3)) < 1e-6);
   assert.equal(s.easing, false);
+});
+
+test("away, the robot stays on its path however the chair is turned", () => {
+  const swivel = new THREE.Object3D();
+  const root = new THREE.Object3D();
+  swivel.add(root);
+  const spot = new THREE.Vector3();
+  const world = new THREE.Vector3();
+  const facing = new THREE.Vector3();
+  const s = newSwivel();
+  // A chair frozen mid-spin (off screen) easing back while the robot glides along.
+  s.yaw = 2.7;
+  for (let i = 0; i < 90; i++) {
+    const t = i * DT;
+    spot.set(Math.sin(t) * 1.5, 0.3 + 0.1 * t, -1 - t);
+    const yaw = 0.4 + t;
+    const chair = swivelYaw(s, 0, true, 0, DT);
+    swivel.rotation.y = chair;
+    root.rotation.y = awayInSwivel(spot, yaw, chair, 0.14, root.position);
+    swivel.updateMatrixWorld(true);
+    root.getWorldPosition(world);
+    assert.ok(
+      world.distanceTo(spot.clone().setY(spot.y + 0.14)) < 1e-9,
+      `at ${t}: ${world.toArray()}`,
+    );
+    facing.set(0, 0, 1).transformDirection(root.matrixWorld);
+    assert.ok(Math.abs(wrap(Math.atan2(facing.x, facing.z) - yaw)) < 1e-9);
+  }
 });

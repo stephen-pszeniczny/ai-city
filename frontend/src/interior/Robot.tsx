@@ -18,7 +18,7 @@ import { LOOK, motionScale } from "../belt/look";
 import { robotBrains, RobotBrain } from "./robotBrain";
 import type { BuildingId } from "../api";
 import { ROBOT_HOVER } from "./stationLayout";
-import { actionYaw, newSwivel, swivelYaw } from "./swivelYaw";
+import { actionYaw, awayInSwivel, newSwivel, swivelYaw } from "./swivelYaw";
 import { BODY_R } from "./deskSize";
 import { Chair } from "./Chair";
 import { BODY_BOB, BODY_HOP, chairBackTilt } from "./chairLean";
@@ -242,12 +242,17 @@ export function Robot({
     // Off the chair: hover at the given spot, legs tucked away. While it gets ready to rise, is
     // away or puts its hands back, the chair turns back to the desk the short way (swivelYaw.ts).
     const off = away?.active === true;
-    yaw = swivelYaw(swivelTurn, yaw, off, off ? 0 : (away?.handWeight ?? 0), delta);
+    yaw = swivelYaw(swivelTurn, yaw, off, off ? 0 : (away?.handWeight ?? 0), delta * speed);
     if (swivel.current) swivel.current.rotation.y = yaw;
     if (awayRoot.current) {
       if (off && away) {
-        awayRoot.current.position.copy(away.position).setY(away.position.y + ROBOT_HOVER);
-        awayRoot.current.rotation.y = away.yaw - yaw;
+        awayRoot.current.rotation.y = awayInSwivel(
+          away.position,
+          away.yaw,
+          yaw,
+          ROBOT_HOVER,
+          awayRoot.current.position,
+        );
       } else {
         awayRoot.current.position.set(0, hop, 0);
         awayRoot.current.rotation.y = 0;
