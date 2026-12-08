@@ -706,6 +706,18 @@ export const LOOK = {
     twoOutShare: 0.1,
     /** Seconds after the camera leaves an asteroid before its robot may go out. */
     cooldownSec: 60,
+    /** Seconds: hands lift off the keys, the rise off the chair, the sit back down, hands back on the keys. */
+    leadSec: 0.6,
+    riseSec: 1.0,
+    sitSec: 1.0,
+    settleSec: 0.6,
+    /** Seconds to speed up from a stop to glide speed (and to slow down again). */
+    rampSec: 0.6,
+    /** At a stop: seconds for the hands to move into a gesture and back, and to turn round before leaving. */
+    gestureEaseSec: 0.6,
+    turnSec: 1.2,
+    /** A rush home: the quick sit at the chair (seconds). */
+    rushSitSec: 0.6,
   },
 } as const;
 
