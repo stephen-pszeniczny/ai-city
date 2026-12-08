@@ -25,6 +25,7 @@ const calm: JobCtx = {
   levelUp: null,
   reducedMotion: false,
   skip: false,
+  flying: false,
 };
 // A path's stops sit evenly along it (one stop: half way, the far end of a there-and-back path).
 const stub = {
@@ -77,7 +78,7 @@ test("a visited asteroid's robot is never picked", () => {
 });
 
 test("only asteroids with jobs are picked", () => {
-  const { starts } = simulate(make(4, ["jobs", "mail", "shipyard"]), 3);
+  const { starts } = simulate(make(4, ["jobs", "mail", "projects"]), 3);
   assert.ok(starts.length > 0);
   assert.ok(starts.every((s) => s.id === "jobs"));
 });
@@ -109,9 +110,9 @@ test("clicking an asteroid turns its run into a rush home", () => {
   const s = new RobotJobSchedule(5, ["jobs"]); // real paths
   const t0 = untilOut(s);
   const t1 = t0 + 3;
-  const runs = s.tick(t1, { ...calm, visiting: "jobs" });
+  const runs = s.tick(t1, { ...calm, visiting: "jobs", flying: true });
   assert.equal(runs[0]!.phase, "rush");
-  assert.equal(s.tick(t1 + 2.5, { ...calm, visiting: "jobs" }).length, 0);
+  assert.equal(s.tick(t1 + 2.5, { ...calm, visiting: "jobs", flying: true }).length, 0);
 });
 
 test("the app's real rock gives every job a path short enough to rush in 2.5 s", () => {
@@ -222,13 +223,16 @@ test("going straight from one visited asteroid to another starts the first one's
 test("over a long run a second robot does sometimes join the first", () => {
   // Only one asteroid has jobs so far; lend a second one a job for this test.
   const jobs = JOBS as Record<string, unknown>;
+  const had = Object.prototype.hasOwnProperty.call(jobs, "library");
+  const before = jobs.library;
   jobs.library = [[{ feature: 0, gesture: "wipe", seconds: [8, 14] }]];
   try {
     const { max, twoShare } = simulate(make(19, ["jobs", "library"]), 24);
     assert.equal(max, 2);
     assert.ok(twoShare > 0 && twoShare <= R.twoOutShare + 0.05, `two out ${twoShare}`);
   } finally {
-    delete jobs.library;
+    if (had) jobs.library = before;
+    else delete jobs.library;
   }
 });
 
@@ -288,4 +292,20 @@ test("the shared store ticks the schedule once a frame, on the first read", () =
   assert.equal(ticks, 2);
   store.detach(s);
   assert.equal(store.at(2).length, 0);
+});
+
+test("an asteroid visited while no flight is running leaves no run, in any phase", () => {
+  // The flight in (about 1.2 s) can be shorter than a rush, so the run must go once it ends.
+  for (const phase of ["out", "stay", "home", "rush"] as const) {
+    const s = new RobotJobSchedule(5, ["jobs"]); // real paths
+    const t0 = untilOut(s);
+    const run = s.tick(t0, calm)[0]!;
+    let t = t0 + 1;
+    if (phase === "home") t = run.homeAt + 0.5;
+    if (phase === "stay") t = run.start + R.leadSec + R.riseSec + 4;
+    const live = { ...calm, visiting: "jobs" as const };
+    if (phase === "rush") s.tick(t, { ...live, flying: true });
+    else s.tick(t, calm);
+    assert.equal(s.tick(t + 0.1, { ...live, flying: false }).length, 0, phase);
+  }
 });

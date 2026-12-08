@@ -99,7 +99,8 @@ export function AsteroidDesk({
     const run = robotJobRuns.runOf(id, t);
     deskPose(inside, run, t, run ? jobPaths[run.job] : undefined, away, growth());
     // Sitting back down: it carries on typing (its own turns and reaches pick up from there).
-    if (wasAway.current && !away.active) brain.force("type");
+    // (Not during this asteroid's level-up: that has its own forced cheer waiting.)
+    if (wasAway.current && !away.active && levelUp.running()?.id !== id) brain.force("type");
     wasAway.current = away.active;
   });
 

@@ -240,6 +240,8 @@ export type JobCtx = {
   reducedMotion: boolean;
   /** The flight in was skipped by a click or Escape. */
   skip: boolean;
+  /** A camera flight is running (the flight in; a rush may be longer than it). */
+  flying: boolean;
 };
 
 export type ScheduleOpts = {
@@ -342,7 +344,8 @@ export class RobotJobSchedule {
     // robot is simply back at its desk.
     let kept = 0;
     for (const run of this.out) {
-      if (ctx.visiting === run.id && ctx.skip) continue;
+      // Seated by the time the flight in ends (it may be shorter than a rush), or when it is skipped.
+      if (ctx.visiting === run.id && (ctx.skip || !ctx.flying)) continue;
       if (run.phase !== "rush" && (ctx.visiting === run.id || ctx.levelUp === run.id)) {
         if (ctx.reducedMotion) continue;
         beginRush(run, t, this.lengthOf(run), this.stopsOf(run));

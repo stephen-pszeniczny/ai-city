@@ -310,7 +310,7 @@ export function BeltScene({
   // with the desks through robotJobRuns. What's going on is kept current for each tick.
   const jobs = useMemo(() => new RobotJobSchedule(20261207), []);
   const jobCtx = useMemo<JobCtx>(
-    () => ({ visiting: null, hold: false, levelUp: null, reducedMotion: false, skip: false }),
+    () => ({ visiting: null, hold: false, levelUp: null, reducedMotion: false, skip: false, flying: false }),
     [],
   );
   useLayoutEffect(() => {
@@ -322,6 +322,7 @@ export function BeltScene({
     robotJobRuns.attach(jobs, jobCtx, (c) => {
       c.levelUp = levelUp.running()?.id ?? null;
       c.skip = flightState.skipRequested();
+      c.flying = flightState.flying();
     });
     return () => robotJobRuns.detach(jobs);
   }, [jobs, jobCtx]);
