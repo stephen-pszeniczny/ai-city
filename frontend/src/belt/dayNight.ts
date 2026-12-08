@@ -45,6 +45,41 @@ export function saveChoice(storage: Pick<Storage, "setItem"> | null, c: SkyChoic
   }
 }
 
+const SHOWN_KEY = "aicity.skyShown";
+
+/** The mode the page last showed (true = night); null if never saved or unreadable. */
+export function loadShown(storage: Pick<Storage, "getItem"> | null): boolean | null {
+  try {
+    const saved = storage?.getItem(SHOWN_KEY);
+    return saved === "night" ? true : saved === "day" ? false : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveShown(storage: Pick<Storage, "setItem"> | null, night: boolean): void {
+  try {
+    storage?.setItem(SHOWN_KEY, night ? "night" : "day");
+  } catch {
+    // Not remembered this time; the next opening just shows the current mode.
+  }
+}
+
+/**
+ * What to show on opening. With a remembered mode that differs from now on Auto, start
+ * at the remembered mode and play the change; otherwise show now with no change.
+ * A pinned Day or Night and reduced motion never play.
+ */
+export function openingSky(o: {
+  stored: boolean | null;
+  night: boolean;
+  choice: SkyChoice;
+  reducedMotion: boolean;
+}): { startNight: boolean; play: boolean } {
+  const play = o.choice === "auto" && o.stored !== null && o.stored !== o.night && !o.reducedMotion;
+  return { startNight: play ? (o.stored as boolean) : o.night, play };
+}
+
 /**
  * How long to wait before asking the backend again. A change already past (the
  * Mac slept through it) or an unreadable time asks again in a minute; a far one

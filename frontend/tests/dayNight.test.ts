@@ -8,8 +8,11 @@ import {
   isNight,
   isPastChange,
   loadChoice,
+  loadShown,
   msUntilRefresh,
+  openingSky,
   saveChoice,
+  saveShown,
   SKY_CHOICES,
 } from "../src/belt/dayNight.ts";
 import { LOOK } from "../src/belt/look.ts";
@@ -124,4 +127,30 @@ test("a past next change means it's time to ask again (Mac woke from sleep)", ()
 test("how dark night gets lives in the look settings", () => {
   assert.equal(typeof LOOK.dayNight.nightSunStrength, "number");
   assert.equal(typeof LOOK.dayNight.nightFillStrength, "number");
+});
+
+test("opening with no stored mode shows now", () => {
+  assert.deepEqual(openingSky({ stored: null, night: true, choice: "auto", reducedMotion: false }), { startNight: true, play: false });
+});
+test("opening after sunset on Auto starts at day and plays", () => {
+  assert.deepEqual(openingSky({ stored: false, night: true, choice: "auto", reducedMotion: false }), { startNight: false, play: true });
+});
+test("same mode as last time plays nothing", () => {
+  assert.deepEqual(openingSky({ stored: true, night: true, choice: "auto", reducedMotion: false }), { startNight: true, play: false });
+});
+test("a pinned Day or Night never plays", () => {
+  for (const choice of ["day", "night"] as const)
+    assert.equal(openingSky({ stored: !(choice === "night"), night: choice === "night", choice, reducedMotion: false }).play, false);
+});
+test("reduced motion never plays", () => {
+  assert.equal(openingSky({ stored: false, night: true, choice: "auto", reducedMotion: true }).play, false);
+});
+test("shown mode round-trips and survives broken storage", () => {
+  const m = new Map<string, string>();
+  const s = { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v) };
+  saveShown(s, true); assert.equal(loadShown(s), true);
+  saveShown(s, false); assert.equal(loadShown(s), false);
+  m.set("aicity.skyShown", "noon"); assert.equal(loadShown(s), null);
+  const bad = { getItem: () => { throw new Error("x"); }, setItem: () => { throw new Error("x"); } };
+  assert.equal(loadShown(bad), null); assert.doesNotThrow(() => saveShown(bad, true));
 });
