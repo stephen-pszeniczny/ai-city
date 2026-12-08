@@ -26,7 +26,7 @@ import { DeskProps } from "./DeskProps";
 import { Gadget } from "./Gadget";
 import { Monitor } from "./Monitor";
 import { Robot, useRegisteredBrain } from "./Robot";
-import { jobPoseAt, newJobAway, prepareJobPath, seatAway, showsRun } from "./robotJobMotion";
+import { deskPose, newJobAway, prepareJobPath } from "./robotJobMotion";
 import { SideMonitor } from "./SideMonitor";
 import { deckToWork, MONITOR_AT, MONITOR_TURN, SIGN_AT, WORK_AT, WORK_SCALE } from "./workspace";
 
@@ -80,7 +80,8 @@ export function AsteroidDesk({
 
   // Now and then the robot leaves the desk for a small job (belt/robotJobSchedule.ts). Its job
   // paths are built here, ahead of time; each frame the pose is written into one reused object.
-  // In its own desk view it never leaves: only a rush home (ending before arrival) shows there.
+  // In its own desk view it never sets off: only the way home (a rush, or a sit already under
+  // way, both over before arrival) shows there.
   const jobPaths = useMemo(
     () =>
       (JOBS[id as AsteroidId] ?? []).map((_, job) => {
@@ -96,9 +97,7 @@ export function AsteroidDesk({
     if (jobPaths.length === 0) return;
     const t = state.clock.elapsedTime;
     const run = robotJobRuns.runOf(id, t);
-    const path = run ? jobPaths[run.job] : undefined;
-    if (run && path && showsRun(inside, run)) jobPoseAt(run, t, path, away, growth());
-    else seatAway(away);
+    deskPose(inside, run, t, run ? jobPaths[run.job] : undefined, away, growth());
     // Sitting back down: it carries on typing (its own turns and reaches pick up from there).
     if (wasAway.current && !away.active) brain.force("type");
     wasAway.current = away.active;

@@ -23,6 +23,7 @@ import { CHAIR_BACK } from "../src/interior/chairLean.ts";
 import { BODY_R } from "../src/interior/deskSize.ts";
 import { BODY_AXIS, HOVER_HANDS } from "../src/interior/robotPoses.ts";
 import {
+  deskPose,
   gestureHands,
   jobPoseAt,
   newJobAway,
@@ -259,12 +260,42 @@ test("follows its path out at the stops, facing the feature", () => {
   }
 });
 
-test("the desk view never shows the robot away: only a rush is shown inside", () => {
+test("the desk view never shows the robot setting off: only the way home shows inside", () => {
   const run = runFor("jobs", 0);
   assert.equal(showsRun(false, run), true);
   assert.equal(showsRun(true, run), false);
   assert.equal(showsRun(true, rushed(run, run.start + 5)!), true);
+  assert.equal(showsRun(true, { ...run, phase: "home" }), true);
   assert.equal(showsRun(false, null), false);
+});
+
+test("clicked while it sits down: the desk lets the sit finish, no jumps", () => {
+  for (const { id, job } of every()) {
+    const run = runFor(id, job);
+    const path = jobPathFor(id, job);
+    const sitFrom = run.endAt - R.sitSec - R.settleSec;
+    for (const click of [sitFrom + 0.05, sitFrom + R.sitSec / 2, run.endAt - R.settleSec / 2]) {
+      // The schedule can't rush a sit, so the run carries on as "home" while visited.
+      assert.equal(rushed(run, click), null);
+      const home: JobRun = { ...run, phase: "home" };
+      const out = newJobAway();
+      const list: Sample[] = [];
+      for (let t = click - 0.2; t <= run.endAt + 0.1; t += DT) {
+        const r = t <= run.endAt ? home : null; // the schedule drops it at endAt
+        deskPose(t >= click, r, t, path, out);
+        list.push({
+          t,
+          pos: out.position.clone().multiplyScalar(WORK_SCALE),
+          yaw: out.yaw,
+          hands: out.hands!.map((h) => h.clone()),
+          w: out.handWeight ?? 0,
+          active: out.active,
+        });
+      }
+      assertSmooth(list, `${id} ${job} click at ${(click - run.start).toFixed(2)}`);
+      assert.equal(list[list.length - 1]!.active, false);
+    }
+  }
 });
 
 test("no allocation per call", (t) => {

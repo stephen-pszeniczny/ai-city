@@ -161,9 +161,26 @@ export function seatAway(out: RobotAway): void {
   }
 }
 
-/** Whether a desk shows its robot's run: never in its own desk view, except the rush home. */
+/**
+ * Whether a desk shows its robot's run. In its own desk view the robot never sets off: a visit
+ * turns a run into a rush home, or finds it already sitting down ("home"), and both play out; a
+ * run still "out" there (it can't be, the schedule rushes it) would be hidden.
+ */
 export function showsRun(inside: boolean, run: JobRun | null): boolean {
-  return run !== null && (!inside || run.phase === "rush");
+  return run !== null && (!inside || run.phase !== "out");
+}
+
+/** What the desk does each frame: pose the robot from its run, or seat it. */
+export function deskPose(
+  inside: boolean,
+  run: JobRun | null,
+  t: number,
+  path: JobPath | undefined,
+  out: RobotAway,
+  scale = 1,
+): void {
+  if (run && path && showsRun(inside, run)) jobPoseAt(run, t, path, out, scale);
+  else seatAway(out);
 }
 
 /** The hands doing `gesture`, `s` seconds into it (body frame, full strength). */
