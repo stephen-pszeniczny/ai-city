@@ -140,8 +140,7 @@ test("same mode as last time plays nothing", () => {
   assert.deepEqual(openingSky({ stored: true, night: true, choice: "auto", reducedMotion: false }), { startNight: true, play: false });
 });
 test("a pinned Day or Night never plays", () => {
-  for (const choice of ["day", "night"] as const)
-  {
+  for (const choice of ["day", "night"] as const) {
     const r = openingSky({ stored: !(choice === "night"), night: choice === "night", choice, reducedMotion: false });
     assert.equal(r.play, false);
     assert.equal(r.startNight, choice === "night");

@@ -170,6 +170,17 @@ export const LOOK = {
     textureScale: 1,
     /** How dramatic the atmosphere glow is at night (1 = as before). Day is unchanged. */
     nightGlow: 1.4,
+    /** City lights switch on one by one as night arrives (and off again at dawn). */
+    lightWave: {
+      /** How much of the night each light's switch-on is spread over (0..1). */
+      spread: 0.6,
+      /** How much earlier the brightest cities come on than the dimmest. */
+      megacityLead: 0.25,
+      /** Soft width of each light's switch. */
+      edge: 0.06,
+      /** Earliest night amount any light comes on at, so none is lit in full day. */
+      floor: 0.05,
+    },
   },
 
   space: {
