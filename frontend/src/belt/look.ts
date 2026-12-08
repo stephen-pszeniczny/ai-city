@@ -698,7 +698,7 @@ export const LOOK = {
     bodyRadius: 0.25,
     /** Glide speed out and back, and the fast way home when its asteroid is clicked (units a second). */
     glideSpeed: 0.9,
-    rushSpeed: 4.5,
+    rushSpeed: 5.5,
     /** Seconds between jobs across the belt (random in this range). */
     everySec: [120, 300],
     /** Robots out at once, at most, and how often a second one may join. */

@@ -73,14 +73,22 @@ test("gaps between starts follow everySec", () => {
 });
 
 test("a visited asteroid's robot is never picked", () => {
+  assert.equal(simulate(make(3, ["jobs"]), 3, { ...calm, visiting: "jobs" }).starts.length, 0);
   const { starts } = simulate(make(3), 3, { ...calm, visiting: "jobs" });
-  assert.equal(starts.length, 0);
+  assert.ok(starts.length > 0);
+  assert.ok(starts.every((s) => s.id !== "jobs"));
 });
 
 test("only asteroids with jobs are picked", () => {
-  const { starts } = simulate(make(4, ["jobs", "mail", "projects"]), 3);
-  assert.ok(starts.length > 0);
-  assert.ok(starts.every((s) => s.id === "jobs"));
+  const before = JOBS.projects;
+  delete JOBS.projects;
+  try {
+    const { starts } = simulate(make(4, ["jobs", "mail", "projects"]), 3);
+    assert.ok(starts.length > 0);
+    assert.ok(starts.every((s) => s.id !== "projects"));
+  } finally {
+    JOBS.projects = before;
+  }
 });
 
 test("same seed, same schedule", () => {
