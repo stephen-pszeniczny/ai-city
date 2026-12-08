@@ -36,7 +36,7 @@ import type { SceneApi } from "./CameraRig";
 import type { View } from "./levels";
 import { tintOf } from "./tints";
 import type { LabelElements } from "./Labels";
-import { fadeSecondsFor } from "./dayNight";
+import { loadShown, openingSky, saveShown, skyStep } from "./dayNight";
 import { DESK_LIGHT_COUNT, deskLights } from "./deskLights";
 import { detailFor } from "./lod";
 import { LOOK, motionScale } from "./look";
@@ -44,7 +44,7 @@ import { createKit } from "./materials";
 import { createFrameMeter } from "./perf";
 import { createSpace, type Space } from "./space";
 import { createStation, type StationModule } from "./station";
-import type { DayNight } from "./useDayNight";
+import { browserStorage, type DayNight } from "./useDayNight";
 import { useXp } from "./useXp";
 import { HATCH, insideStation, MODULE_X } from "../interior/stationLayout";
 import { Traffic } from "./traffic/Traffic";
@@ -147,18 +147,34 @@ export function BeltScene({
     return () => s.dispose();
   }, [scene, gl, reducedMotion]);
 
-  // Day or night: the first known answer for each new space is shown at once;
-  // later changes fade (quicker after the sky switch), or jump with reduced motion.
+  // Day or night: the first known answer for each new space starts at the mode last
+  // shown, then plays the change if the sky moved on since; later changes fade (quicker
+  // after the sky switch), or jump with reduced motion.
   const shownFor = useRef<Space | null>(null);
   const lastChoice = useRef(sky.choice);
   useEffect(() => {
     if (!space || !sky.ready) return;
     const first = shownFor.current !== space;
     shownFor.current = space;
-    space.setNight(sky.night, {
-      instant: first || reducedMotion,
-      seconds: fadeSecondsFor(lastChoice.current, sky.choice, LOOK.dayNight),
-    });
+    const storage = browserStorage();
+    const opening = first
+      ? openingSky({
+          stored: loadShown(storage),
+          night: sky.night,
+          choice: sky.choice,
+          reducedMotion,
+        })
+      : null;
+    for (const step of skyStep({
+      first,
+      opening,
+      night: sky.night,
+      lastChoice: lastChoice.current,
+      choice: sky.choice,
+      reducedMotion,
+    }))
+      space.setNight(step.night, { instant: step.instant, seconds: step.seconds });
+    saveShown(storage, sky.night);
     lastChoice.current = sky.choice;
   }, [space, sky.ready, sky.night, sky.choice, reducedMotion]);
   useEffect(() => {

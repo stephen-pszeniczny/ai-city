@@ -14,6 +14,7 @@ import {
   saveChoice,
   saveShown,
   SKY_CHOICES,
+  skyStep,
 } from "../src/belt/dayNight.ts";
 import { LOOK } from "../src/belt/look.ts";
 
@@ -140,7 +141,11 @@ test("same mode as last time plays nothing", () => {
 });
 test("a pinned Day or Night never plays", () => {
   for (const choice of ["day", "night"] as const)
-    assert.equal(openingSky({ stored: !(choice === "night"), night: choice === "night", choice, reducedMotion: false }).play, false);
+  {
+    const r = openingSky({ stored: !(choice === "night"), night: choice === "night", choice, reducedMotion: false });
+    assert.equal(r.play, false);
+    assert.equal(r.startNight, choice === "night");
+  }
 });
 test("reduced motion never plays", () => {
   assert.equal(openingSky({ stored: false, night: true, choice: "auto", reducedMotion: true }).play, false);
@@ -153,4 +158,36 @@ test("shown mode round-trips and survives broken storage", () => {
   m.set("aicity.skyShown", "noon"); assert.equal(loadShown(s), null);
   const bad = { getItem: () => { throw new Error("x"); }, setItem: () => { throw new Error("x"); } };
   assert.equal(loadShown(bad), null); assert.doesNotThrow(() => saveShown(bad, true));
+});
+
+test("first frame with a pending change: instant old mode, then the slow change", () => {
+  assert.deepEqual(
+    skyStep({ first: true, opening: { startNight: false, play: true }, night: true, lastChoice: "auto", choice: "auto", reducedMotion: false }),
+    [{ night: false, instant: true }, { night: true, instant: false, seconds: LOOK.dayNight.fadeSeconds }],
+  );
+});
+test("first frame without a change: one instant call", () => {
+  assert.deepEqual(
+    skyStep({ first: true, opening: { startNight: true, play: false }, night: true, lastChoice: "auto", choice: "auto", reducedMotion: false }),
+    [{ night: true, instant: true }],
+  );
+});
+test("a choice change mid-cinematic uses the button fade", () => {
+  assert.deepEqual(
+    skyStep({ first: false, opening: null, night: false, lastChoice: "auto", choice: "day", reducedMotion: false }),
+    [{ night: false, instant: false, seconds: LOOK.dayNight.buttonFadeSeconds }],
+  );
+});
+test("sunset while open uses the slow change", () => {
+  assert.deepEqual(
+    skyStep({ first: false, opening: null, night: true, lastChoice: "auto", choice: "auto", reducedMotion: false }),
+    [{ night: true, instant: false, seconds: LOOK.dayNight.fadeSeconds }],
+  );
+});
+test("reduced motion is always instant, first frame or not", () => {
+  for (const first of [true, false])
+    assert.deepEqual(
+      skyStep({ first, opening: null, night: true, lastChoice: "auto", choice: "auto", reducedMotion: true }),
+      [{ night: true, instant: true }],
+    );
 });

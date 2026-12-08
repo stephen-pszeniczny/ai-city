@@ -5,6 +5,7 @@
 // can be blocked or hold anything, so every read and write is guarded and falls
 // back to Auto.
 import type { Daylight } from "../api";
+import { LOOK } from "./look.ts";
 
 export type SkyChoice = "auto" | "day" | "night";
 
@@ -18,6 +19,7 @@ export const CHOICE_LABELS: Record<SkyChoice, string> = {
 export const SKY_CHOICES: readonly SkyChoice[] = ["day", "night", "auto"];
 
 const STORAGE_KEY = "aicity.sky";
+const SHOWN_KEY = "aicity.skyShown";
 const MIN_REFRESH_MS = 60_000; // one minute
 const MAX_REFRESH_MS = 6 * 3_600_000; // six hours
 
@@ -44,8 +46,6 @@ export function saveChoice(storage: Pick<Storage, "setItem"> | null, c: SkyChoic
     // Not remembered this time; the choice still applies until the page reloads.
   }
 }
-
-const SHOWN_KEY = "aicity.skyShown";
 
 /** The mode the page last showed (true = night); null if never saved or unreadable. */
 export function loadShown(storage: Pick<Storage, "getItem"> | null): boolean | null {
@@ -78,6 +78,26 @@ export function openingSky(o: {
 }): { startNight: boolean; play: boolean } {
   const play = o.choice === "auto" && o.stored !== null && o.stored !== o.night && !o.reducedMotion;
   return { startNight: play ? (o.stored as boolean) : o.night, play };
+}
+
+/**
+ * The setNight calls to make for the sky, in order. The first frame jumps to the
+ * remembered mode, then plays the change if there is one; later changes fade (quicker
+ * after the sky switch). Reduced motion always jumps.
+ */
+export function skyStep(o: {
+  first: boolean;
+  opening: { startNight: boolean; play: boolean } | null;
+  night: boolean;
+  lastChoice: SkyChoice;
+  choice: SkyChoice;
+  reducedMotion: boolean;
+}): Array<{ night: boolean; instant: boolean; seconds?: number }> {
+  if (o.reducedMotion) return [{ night: o.night, instant: true }];
+  const slow = { night: o.night, instant: false, seconds: fadeSecondsFor(o.lastChoice, o.choice, LOOK.dayNight) };
+  if (!o.first) return [slow];
+  if (o.opening?.play) return [{ night: o.opening.startNight, instant: true }, slow];
+  return [{ night: o.night, instant: true }];
 }
 
 /**

@@ -20,7 +20,7 @@ import {
 
 const CLOCK_CHECK_MS = 60_000;
 
-function browserStorage(): Storage | null {
+export function browserStorage(): Storage | null {
   try {
     return window.localStorage;
   } catch {
