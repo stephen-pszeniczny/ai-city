@@ -2,19 +2,20 @@
 import * as THREE from "three";
 
 import { createGrowth } from "../src/belt/growth/applyGrowth.ts";
-import { DECK_Y, ROCK_SCALE } from "../src/belt/growth/deck.ts";
+import { DECK_Y, ROCK_SCALE, rockSeed } from "../src/belt/growth/deck.ts";
 import { rockGround } from "../src/belt/growth/ground.ts";
 import { createLandmark } from "../src/belt/landmarks.ts";
 import type { Kit } from "../src/belt/materials.ts";
+import { ASTEROIDS as RING } from "../src/belt/space/orbit.ts";
 import { rockGeometry } from "../src/belt/space/rock.ts";
+import type { AsteroidId } from "../src/belt/surfaceLayout.ts";
 
 export type Asteroid = "jobs" | "career";
 export const ASTEROIDS: Asteroid[] = ["jobs", "career"];
-/** Each one's tint and rock, as in space/orbit.ts and asteroids.ts. */
-export const LOOKS = {
-  jobs: { tint: "#41c9d6", seed: 1.3 },
-  career: { tint: "#9b7bff", seed: 5 * 3.7 + 1.3 },
-} as const;
+/** Each asteroid's tint and rock seed, as in space/orbit.ts and asteroids.ts (by ring order). */
+export const LOOKS = Object.fromEntries(
+  RING.map((a, i) => [a.id, { tint: a.tint, seed: rockSeed(i) }]),
+) as Record<AsteroidId, { tint: string; seed: number }>;
 
 /** The design kit without a browser: plain materials, and a note of what it must free. */
 export function stubKit() {
@@ -51,8 +52,8 @@ export function stubKit() {
   return { kit, kept };
 }
 
-const grounds = new Map<Asteroid, ReturnType<typeof rockGround>>();
-export function groundOf(id: Asteroid) {
+const grounds = new Map<AsteroidId, ReturnType<typeof rockGround>>();
+export function groundOf(id: AsteroidId) {
   let g = grounds.get(id);
   if (!g) {
     g = rockGround(rockGeometry(LOOKS[id].seed, LOOKS[id].tint), ROCK_SCALE, DECK_Y);
@@ -62,7 +63,7 @@ export function groundOf(id: Asteroid) {
 }
 
 /** An asteroid's growth on its own: the same groups asteroids.ts hands over. */
-export function make(id: Asteroid, built = true) {
+export function make(id: AsteroidId, built = true) {
   const { kit, kept } = stubKit();
   const world = new THREE.Group(); // where the asteroid is
   const body = new THREE.Group(); // what grows (rock and holder; the deck keeps its size)

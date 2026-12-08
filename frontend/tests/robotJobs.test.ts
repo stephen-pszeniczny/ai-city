@@ -9,6 +9,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as THREE from "three";
 
+import { BUILT } from "../src/belt/built.ts";
 import { DECK_R } from "../src/belt/growth/deck.ts";
 import { createLandmark } from "../src/belt/landmarks.ts";
 import { LOOK } from "../src/belt/look.ts";
@@ -44,28 +45,40 @@ const RUNS: Run[] = (Object.keys(JOBS) as AsteroidId[]).flatMap((id) =>
   JOBS[id]!.map((_, job) => ({
     id,
     job,
-    path: jobPath(id, job, groundOf(id as "jobs")),
+    path: jobPath(id, job, groundOf(id)),
   })),
 );
 const name = (r: Run) => `${r.id} job ${r.job}`;
 
-/** The growth scales an asteroid's deck sees: built, at every tier, and unbuilt (rest size). */
+/**
+ * A built asteroid's own level-up pieces and landmark at every tier, and the growth scales its
+ * deck sees: those, and rest size. An unbuilt one has none (its hologram, worksite and sign are
+ * checked below) and stays at rest size.
+ */
 const TIERS = Array.from({ length: 11 }, (_, t) => t);
-const built = TIERS.map((tier) => {
-  const a = make("jobs");
-  a.growth.setTier(tier);
-  a.growth.update(0);
-  a.world.updateMatrixWorld(true);
-  const k = a.body.scale.x;
-  return { tier, k, tris: trianglesOf([...a.growth.pieces.children, a.growth.landmark()], k) };
-});
-const SCALES = [1, ...built.map((b) => b.k)];
+const grown = new Map<AsteroidId, { tier: number; k: number; tris: Tri[] }[]>();
+function builtOf(id: AsteroidId) {
+  let tiers = grown.get(id);
+  if (!tiers) {
+    tiers = (BUILT.has(id) ? TIERS : []).map((tier) => {
+      const a = make(id);
+      a.growth.setTier(tier);
+      a.growth.update(0);
+      a.world.updateMatrixWorld(true);
+      const k = a.body.scale.x;
+      return { tier, k, tris: trianglesOf([...a.growth.pieces.children, a.growth.landmark()], k) };
+    });
+    grown.set(id, tiers);
+  }
+  return tiers;
+}
+const scalesOf = (id: AsteroidId) => [1, ...builtOf(id).map((b) => b.k)];
 
 test("the Opportunity Office has its two jobs, at the dish and the dome", () => {
   const { features } = featureLayout("jobs");
   const kinds = JOBS.jobs!.map((job) => job.map((s) => features[s.feature]!.kind));
   assert.deepEqual(kinds, [["scanDish"], ["observatoryDome"]]);
-  assert.throws(() => jobPath("mail", 0, groundOf("jobs")));
+  assert.throws(() => jobPath("mail", 0, groundOf("mail")));
   assert.throws(() => jobPath("jobs", 2, groundOf("jobs")));
 });
 
@@ -114,19 +127,22 @@ test("job paths never enter a feature, the pad, the visitor bay or the desk", ()
   for (const r of RUNS) {
     const layout = featureLayout(r.id);
     const spots = [...layout.features, layout.pad].map((s) => ({ s, c: centreOf(s) }));
-    // The bay at its real seat on the flank, as the traffic builds it.
-    const bay = layout.bay!;
+    // The bay (if it has one; the Post Office doesn't) at its real seat on the flank, as the traffic builds it.
+    const bay = layout.bay;
     const seat = new THREE.Vector3();
-    hangarSeat(groundOf("jobs"), radians(bay.angleDeg), seat, new THREE.Quaternion(), BAY_SIZE);
+    if (bay)
+      hangarSeat(groundOf(r.id), radians(bay.angleDeg), seat, new THREE.Quaternion(), BAY_SIZE);
     const at = new THREE.Vector3();
     for (const p of r.path.points) {
       for (const { s, c } of spots) {
         const d = Math.hypot(p.x - c.x, p.z - c.z);
         assert.ok(d >= s.size + R - EPS, `${name(r)} ${s.kind} ${d.toFixed(2)}`);
       }
-      const d = Math.hypot(p.x - seat.x, p.z - seat.z);
-      assert.ok(d >= bay.size + R, `${name(r)} bay ${d.toFixed(2)}`);
-      for (const k of SCALES) {
+      if (bay) {
+        const d = Math.hypot(p.x - seat.x, p.z - seat.z);
+        assert.ok(d >= bay.size + R, `${name(r)} bay ${d.toFixed(2)}`);
+      }
+      for (const k of scalesOf(r.id)) {
         const g = deskGap(deckToWork(at.copy(p).multiplyScalar(k)));
         assert.ok(
           g * WORK_SCALE >= R,
@@ -140,7 +156,7 @@ test("job paths never enter a feature, the pad, the visitor bay or the desk", ()
 test("job paths stay above the rock and below hover + 0.3", () => {
   const { hover } = LOOK.robotJobs;
   for (const r of RUNS) {
-    const ground = groundOf("jobs");
+    const ground = groundOf(r.id);
     for (const p of r.path.points) {
       const top = ground.top(p.x, p.z);
       assert.ok(p.y - R >= top, `${name(r)} into the rock at ${p.x.toFixed(2)}, ${p.z.toFixed(2)}`);
@@ -164,7 +180,7 @@ function toSegment(p: THREE.Vector3, a: THREE.Vector3, b: THREE.Vector3): number
 test("job paths stay out of the desk-view camera line", () => {
   const at = new THREE.Vector3();
   for (const r of RUNS) {
-    for (const k of SCALES) {
+    for (const k of scalesOf(r.id)) {
       for (const p of r.path.points) {
         const d = toSegment(at.copy(p).multiplyScalar(k), DESK_SPOT.camera, DESK_SPOT.screen) - R;
         assert.ok(d >= 0.4, `${name(r)} at scale ${k}: ${d.toFixed(2)}`);
@@ -188,8 +204,8 @@ function clears(tris: Tri[], p: THREE.Vector3): string | null {
 }
 
 test("job paths clear level-up pieces at every tier", () => {
-  for (const { tier, tris } of built) {
-    for (const r of RUNS) {
+  for (const r of RUNS) {
+    for (const { tier, tris } of builtOf(r.id)) {
       for (const p of r.path.points) {
         const hit = clears(tris, p);
         assert.equal(hit, null, `${name(r)} tier ${tier}: ${hit}`);
@@ -199,11 +215,6 @@ test("job paths clear level-up pieces at every tier", () => {
 });
 
 test("job paths clear an unbuilt asteroid's hologram, beam, worksite and sign", () => {
-  const { kit } = stubKit();
-  const hologram = createLandmark("jobs", "#ffffff", kit).group;
-  hologram.position.y = LOOK.hologramHeight;
-  hologram.updateMatrixWorld(true);
-  const tris = trianglesOf([hologram], 1);
   // The worksite (rig and scaffold) as surfaceLayout.test models it: a 1.25 circle where
   // asteroids.ts places it (construction.ts needs a canvas, so it isn't built here).
   const spot = new THREE.Vector2(-1.3, -2.4).setLength(DECK_R - 0.27);
@@ -214,7 +225,13 @@ test("job paths clear an unbuilt asteroid's hologram, beam, worksite and sign", 
   // The sign: its board (2.6 wide, construction.ts) turns to face the camera, so its reach is a circle.
   const signReach = 1.3 * SIGN_SCALE;
   const near = new THREE.Vector3();
+  const { kit } = stubKit();
   for (const r of RUNS) {
+    // The asteroid's own landmark, projected LOOK.hologramHeight above the deck.
+    const hologram = createLandmark(r.id, "#ffffff", kit).group;
+    hologram.position.y = LOOK.hologramHeight;
+    hologram.updateMatrixWorld(true);
+    const tris = trianglesOf([hologram], 1);
     for (const p of r.path.points) {
       assert.equal(clears(tris, p), null, `${name(r)} hologram`);
       assert.ok(Math.hypot(p.x - spot.x, p.z - spot.y) >= 1.25 + R, `${name(r)} worksite`);
