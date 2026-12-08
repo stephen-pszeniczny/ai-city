@@ -15,6 +15,7 @@ import { LOOK } from "../src/belt/look.ts";
 import { detour, JOBS, jobPath, walkTop, type JobPath } from "../src/belt/robotJobs.ts";
 import { featureLayout, type AsteroidId, type FeatureSpot } from "../src/belt/surfaceLayout.ts";
 import { BAY_SIZE, hangarSeat } from "../src/belt/traffic/launchPads.ts";
+import { padRock } from "../src/belt/traffic/padPoints.ts";
 import { CURVED_DESK } from "../src/interior/deskLayout.ts";
 import {
   DESK_SPOT,
@@ -225,6 +226,24 @@ test("job paths clear an unbuilt asteroid's hologram, beam, worksite and sign", 
   }
 });
 
+/** The widest rocket's radius, and how far a lift-off or landing runs straight along the pad's axis (generous). */
+const ROCKET_R = Math.max(...Object.values(LOOK.traffic.paths.rocketRadius));
+const LANE = 12;
+
+test("job paths clear every pad's and bay's parked rocket and its take-off and landing lane", () => {
+  // Rockets stand on the seat the traffic uses and lift off (and settle) along its axis, so the
+  // lane is a cylinder from the rest point up that axis, as wide as the widest rocket.
+  for (const r of RUNS) {
+    for (const [which, pad] of padRock(r.id).pads.entries()) {
+      const lane = new THREE.Line3(pad.pos, pad.pos.clone().addScaledVector(pad.normal, LANE));
+      for (const p of r.path.points) {
+        const d = toSegment(p, lane.start, lane.end);
+        assert.ok(d >= ROCKET_R + R, `${name(r)} pad ${which}: ${d.toFixed(2)}`);
+      }
+    }
+  }
+});
+
 /** The point a fraction of the way along the path, by length. */
 function pointAt(points: THREE.Vector3[], at: number): THREE.Vector3 {
   const run = [0];
@@ -285,4 +304,7 @@ test("detour routes a line round a circle in its way, at the circle's tangent", 
   assert.ok(out.slice(1, -1).every((p) => p.y > 0));
   // A line already clear is left as it is.
   assert.deepEqual(detour(line, [{ x: 0, z: 5, r: 1 }]), line);
+  // A line that ends inside a circle can't go round it, so it is left as it is too.
+  const into = [new THREE.Vector2(-3, 0), new THREE.Vector2(0, 0.2)];
+  assert.deepEqual(detour(into, [{ x: 0, z: 0, r: 1 }]), into);
 });

@@ -92,6 +92,8 @@ export function detour(line: THREE.Vector2[], blockers: Circle[]): THREE.Vector2
         const t = THREE.MathUtils.clamp(centre.clone().sub(a).dot(ab) / ab.lengthSq(), 0, 1);
         closest.copy(a).addScaledVector(ab, t);
         if (closest.distanceTo(centre) >= c.r) continue;
+        // A segment that starts or ends inside can't go round it (the layout tests rule that out).
+        if (a.distanceTo(centre) < c.r || b.distanceTo(centre) < c.r) continue;
         const away = closest.clone().sub(centre);
         if (away.lengthSq() < 1e-9) away.set(-ab.y, ab.x);
         out.splice(i + 1, 0, centre.addScaledVector(away.normalize(), c.r + 0.1));
