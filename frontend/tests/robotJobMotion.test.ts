@@ -10,6 +10,7 @@ import * as THREE from "three";
 
 import { LOOK } from "../src/belt/look.ts";
 import { JOBS, type Gesture } from "../src/belt/robotJobs.ts";
+import { featureLayout } from "../src/belt/surfaceLayout.ts";
 import {
   beginRush,
   jobClock,
@@ -17,6 +18,7 @@ import {
   newJobClock,
   planRun,
   type JobRun,
+  WAVE_SEC,
 } from "../src/belt/robotJobSchedule.ts";
 import type { AsteroidId } from "../src/belt/surfaceLayout.ts";
 import { CHAIR_BACK } from "../src/interior/chairLean.ts";
@@ -32,7 +34,7 @@ import {
   showsRun,
 } from "../src/interior/robotJobMotion.ts";
 import { ROBOT_HOVER } from "../src/interior/stationLayout.ts";
-import { WORK_SCALE } from "../src/interior/workspace.ts";
+import { WORK_SCALE, workToDeck } from "../src/interior/workspace.ts";
 
 const R = LOOK.robotJobs;
 const DT = 1 / 60;
@@ -339,4 +341,54 @@ test("no allocation per call", (t) => {
   g();
   const grew = process.memoryUsage().heapUsed - before;
   assert.ok(grew < 200_000, `heap grew ${grew} bytes`);
+});
+
+/** The first moment `run` is staying at stop `i`, or gliding (by the clock). */
+function firstSeg(run: JobRun, seg: "stay" | "glide", after = run.start): number {
+  const path = jobPathFor(run.id, run.job);
+  const len = lengthOf(path.points);
+  const stops = path.stops.map((s) => s.at);
+  const c = newJobClock();
+  for (let t = after; t < run.endAt; t += 0.01) {
+    jobClock(run, t, len, stops, c);
+    if (c.seg === seg) return t;
+  }
+  throw new Error(`no ${seg}`);
+}
+
+test("waving a rocket off: it turns to the hangar and waves, smoothly, at a stop or gliding", () => {
+  const hangars = featureLayout("mail").features;
+  for (const job of [0, 1]) {
+    for (const seg of ["stay", "glide"] as const) {
+      const plain = runFor("mail", job);
+      const t0 = firstSeg(plain, seg, seg === "glide" ? plain.start + 4 : plain.start) + 0.3;
+      for (const toward of [4, 5]) {
+        const run: JobRun = { ...plain, waveUntil: t0 + WAVE_SEC, waveToward: toward };
+        const label = `mail ${job} ${seg} toward ${toward}`;
+        assertSmooth(samples(run, t0 - 0.2, t0 + WAVE_SEC + 0.3), label, 1);
+        // Mid-wave the hands wave (unlike the plain pose)...
+        const mid = t0 + WAVE_SEC / 2;
+        const [a, b] = [samples(run, mid, mid)[0]!, samples(plain, mid, mid)[0]!];
+        assert.ok(
+          a.hands[0]!.distanceTo(b.hands[0]!) + a.hands[1]!.distanceTo(b.hands[1]!) > 0.05,
+          label,
+        );
+        // ...and at a stop it faces the hangar the rocket left.
+        if (seg === "stay") {
+          const h = hangars[toward]!;
+          const r = (h.angleDeg * Math.PI) / 180;
+          const at = workToDeck(a.pos.clone().divideScalar(WORK_SCALE)); // samples hold pos * WORK_SCALE
+          const bearing = Math.atan2(
+            h.radialOffset * Math.cos(r) - at.x,
+            h.radialOffset * Math.sin(r) - at.z,
+          );
+          assert.ok(Math.abs(wrap(a.yaw - bearing)) < 0.2, `${label}: yaw ${a.yaw} vs ${bearing}`);
+        }
+        // After the wave it is back on its own timeline.
+        const after = t0 + WAVE_SEC + 0.05;
+        const [c, d] = [samples(run, after, after)[0]!, samples(plain, after, after)[0]!];
+        assert.ok(Math.abs(wrap(c.yaw - d.yaw)) < 1e-9 && c.pos.distanceTo(d.pos) < 1e-9, label);
+      }
+    }
+  }
 });

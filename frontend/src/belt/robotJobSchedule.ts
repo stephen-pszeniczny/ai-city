@@ -42,6 +42,10 @@ export type JobRun = {
   /** When it leaves the last stop, and when its hands are back on the keys (a rush moves `endAt` up). */
   homeAt: number;
   endAt: number;
+  /** The Post Office robot waves off a rocket leaving a hangar until then... */
+  waveUntil?: number | undefined;
+  /** ...turned toward that hangar (its index into featureLayout("mail").features). */
+  waveToward?: number | undefined;
 };
 
 /**
@@ -242,7 +246,14 @@ export type JobCtx = {
   skip: boolean;
   /** A camera flight is running (the flight in; a rush may be longer than it). */
   flying: boolean;
+  /** Post Office hangars a rocket left since the last tick ("mail:0", "mail:1"); read only. */
+  launchedFrom: readonly string[];
 };
+
+/** How long the Post Office robot waves a rocket off. */
+export const WAVE_SEC = 2.5;
+/** A Post Office ambient spot's hangar: its index into featureLayout("mail").features. */
+const HANGAR_FEATURE: Record<string, number> = { "mail:0": 4, "mail:1": 5 };
 
 export type ScheduleOpts = {
   /** Replaces the real path length (tests). */
@@ -356,6 +367,18 @@ export class RobotJobSchedule {
     }
     this.out.length = kept;
 
+    // A rocket leaving a Post Office hangar while that robot is out (risen, not rushing): it waves.
+    const from = ctx.launchedFrom[0];
+    if (from !== undefined && HANGAR_FEATURE[from] !== undefined) {
+      for (const run of this.out) {
+        if (run.id !== "mail" || run.phase === "rush" || (run.waveUntil ?? -1) > t) continue;
+        const seg = this.clockOf(run, t).seg;
+        if (seg !== "glide" && seg !== "stay") continue;
+        run.waveUntil = t + WAVE_SEC;
+        run.waveToward = HANGAR_FEATURE[from];
+      }
+    }
+
     // A second robot joins the first, if it was lined up and the first is still out.
     if (this.secondAt >= 0 && t >= this.secondAt) {
       this.secondAt = -1;
@@ -403,6 +426,8 @@ export class RobotJobSchedule {
     run.phase = "out";
     run.rushFrom = undefined;
     run.rushAt = undefined;
+    run.waveUntil = undefined;
+    run.waveToward = undefined;
     run.rushTo = undefined;
     run.stopSeconds.length = 0;
     for (const s of stops)

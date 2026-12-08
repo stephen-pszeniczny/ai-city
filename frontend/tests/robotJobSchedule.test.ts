@@ -26,6 +26,7 @@ const calm: JobCtx = {
   reducedMotion: false,
   skip: false,
   flying: false,
+  launchedFrom: [],
 };
 // A path's stops sit evenly along it (one stop: half way, the far end of a there-and-back path).
 const stub = {
@@ -315,5 +316,47 @@ test("an asteroid visited while no flight is running leaves no run, in any phase
     if (phase === "rush") s.tick(t, { ...live, flying: true });
     else s.tick(t, calm);
     assert.equal(s.tick(t + 0.1, { ...live, flying: false }).length, 0, phase);
+  }
+});
+
+/** Ticks a Post Office-only schedule until its robot is out at a stop; returns the time and run. */
+function mailRobotAtStop(s: RobotJobSchedule): { t: number; run: JobRun } {
+  for (let t = 0; t < 3600; t += 0.1) {
+    const run = s.tick(t, calm).find((r) => r.id === "mail");
+    if (run && s.clockOf(run, t).seg === "stay") return { t, run };
+  }
+  throw new Error("the Post Office robot never went out");
+}
+
+test("a launch from a Post Office hangar while its robot is at the hangars starts a wave", () => {
+  const s = make(5, ["mail"]);
+  const { t, run } = mailRobotAtStop(s);
+  const t1 = t + 0.1;
+  s.tick(t1, { ...calm, launchedFrom: ["mail:1"] });
+  assert.equal(run.waveUntil, t1 + 2.5);
+  assert.equal(run.waveToward, 5); // spot 1 is the second hangar, feature 5
+  // A second launch mid-wave doesn't restart it.
+  s.tick(t1 + 1, { ...calm, launchedFrom: ["mail:0"] });
+  assert.equal(run.waveUntil, t1 + 2.5);
+});
+
+test("no launch, no wave", () => {
+  const s = make(5, ["mail"]);
+  const { t, run } = mailRobotAtStop(s);
+  for (let u = t; u < run.endAt; u += 0.1) s.tick(u, calm);
+  assert.equal(run.waveUntil, undefined);
+});
+
+test("a launch while the robot is still seated (or another asteroid's robot is out) starts no wave", () => {
+  const s = make(5, ["jobs"]);
+  for (let t = 0; t < 600; t += 0.1) {
+    for (const r of s.tick(t, { ...calm, launchedFrom: ["mail:0"] }))
+      assert.equal(r.waveUntil, undefined);
+  }
+  const m = make(5, ["mail"]);
+  for (let t = 0; t < 3600; t += 0.1) {
+    const run = m.tick(t, { ...calm, launchedFrom: ["mail:0"] }).find((r) => r.id === "mail");
+    if (run && m.clockOf(run, t).seg === "lead") assert.equal(run.waveUntil, undefined);
+    if (run && m.clockOf(run, t).seg === "glide") break;
   }
 });
