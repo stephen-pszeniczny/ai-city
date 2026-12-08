@@ -80,6 +80,11 @@ export function openingSky(o: {
   return { startNight: play ? (o.stored as boolean) : o.night, play };
 }
 
+/** The remembered mode to open from: ignored while the current mode is only a guess. */
+export function storedIfKnown(stored: boolean | null, known: boolean): boolean | null {
+  return known ? stored : null;
+}
+
 /**
  * The setNight calls to make for the sky, in order. The first frame jumps to the
  * remembered mode, then plays the change if there is one; later changes fade (quicker

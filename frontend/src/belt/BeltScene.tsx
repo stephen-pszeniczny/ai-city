@@ -36,7 +36,7 @@ import type { SceneApi } from "./CameraRig";
 import type { View } from "./levels";
 import { tintOf } from "./tints";
 import type { LabelElements } from "./Labels";
-import { loadShown, openingSky, saveShown, skyStep } from "./dayNight";
+import { loadShown, openingSky, saveShown, skyStep, storedIfKnown } from "./dayNight";
 import { DESK_LIGHT_COUNT, deskLights } from "./deskLights";
 import { detailFor } from "./lod";
 import { LOOK, motionScale } from "./look";
@@ -79,7 +79,7 @@ export function BeltScene({
   /** Filled in for the camera rig: where each building is, this frame. */
   api: RefObject<SceneApi | null>;
   /** Day or night, and tonight's moon (from useDayNight). */
-  sky: Pick<DayNight, "night" | "moonPhase" | "ready" | "choice">;
+  sky: Pick<DayNight, "night" | "moonPhase" | "ready" | "known" | "choice">;
   /** A notification shuttle to fly now (belt level only), with the banner it carries. */
   shuttle: { key: string; banner: RefObject<HTMLDivElement | null>; onDone: () => void } | null;
   /** The rocket hover label's element (TrafficHoverLabel). */
@@ -159,7 +159,7 @@ export function BeltScene({
     const storage = browserStorage();
     const opening = first
       ? openingSky({
-          stored: loadShown(storage),
+          stored: storedIfKnown(loadShown(storage), sky.known),
           night: sky.night,
           choice: sky.choice,
           reducedMotion,
@@ -174,9 +174,9 @@ export function BeltScene({
       reducedMotion,
     }))
       space.setNight(step.night, { instant: step.instant, seconds: step.seconds });
-    saveShown(storage, sky.night);
+    if (sky.known) saveShown(storage, sky.night);
     lastChoice.current = sky.choice;
-  }, [space, sky.ready, sky.night, sky.choice, reducedMotion]);
+  }, [space, sky.ready, sky.known, sky.night, sky.choice, reducedMotion]);
   useEffect(() => {
     space?.setMoonPhase(sky.moonPhase);
   }, [space, sky.moonPhase]);

@@ -55,7 +55,7 @@ Day/night has one sensible way: a remembered last-shown mode plus a shader-drive
 
 ### The remembered mode
 - The browser stores the last mode actually shown (day or night), next to the existing sky-choice setting (`aicity.sky` in `frontend/src/belt/dayNight.ts`). It is a per-viewer convenience: guarded reads and writes, and if storage is blocked or empty there is no cinematic (just show the current mode).
-- On open, with the sky choice on **Auto**: if the backend's answer differs from the stored mode, show the stored mode instantly, then play the transition once. If it matches, show it and play nothing. Update the stored mode whenever the shown mode settles.
+- On open, with the sky choice on **Auto**: if the backend's answer differs from the stored mode, show the stored mode instantly, then play the transition once. If it matches, show it and play nothing. Update the stored mode when a change starts (a reload mid-change then simply shows the new mode).
 - With the sky choice on **Day** or **Night**, the stored mode is updated but nothing plays (the override wins).
 - Pressing Day, Night or Auto during the transition skips it: the existing quick button fade (3 s) takes over from wherever the scene is.
 

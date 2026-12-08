@@ -34,6 +34,8 @@ export type DayNight = {
   choice: SkyChoice;
   /** False until there's something real to show (backend answered, or failed, or an override is set). */
   ready: boolean;
+  /** True when the mode is real: the backend answered, or the sky is pinned to Day or Night. */
+  known: boolean;
   choose(c: SkyChoice): void;
 };
 
@@ -67,6 +69,7 @@ export function useDayNight(): DayNight {
     night: isNight(choice, daylight.data),
     moonPhase: daylight.data?.moon_phase ?? 0.5,
     choice,
+    known: choice !== "auto" || daylight.data !== undefined,
     ready: choice !== "auto" || daylight.status !== "pending",
     choose,
   };

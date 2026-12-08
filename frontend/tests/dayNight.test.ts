@@ -15,6 +15,7 @@ import {
   saveShown,
   SKY_CHOICES,
   skyStep,
+  storedIfKnown,
 } from "../src/belt/dayNight.ts";
 import { LOOK } from "../src/belt/look.ts";
 
@@ -189,4 +190,13 @@ test("reduced motion is always instant, first frame or not", () => {
       skyStep({ first, opening: null, night: true, lastChoice: "auto", choice: "auto", reducedMotion: true }),
       [{ night: true, instant: true }],
     );
+});
+
+test("storedIfKnown drops the remembered mode while the current mode is a guess", () => {
+  assert.equal(storedIfKnown(true, false), null);
+  assert.equal(storedIfKnown(true, true), true);
+  assert.equal(storedIfKnown(null, true), null);
+  // A failed request (guessing day) with a stored night must not play night-to-day.
+  const o = openingSky({ stored: storedIfKnown(true, false), night: false, choice: "auto", reducedMotion: false });
+  assert.equal(o.play, false);
 });

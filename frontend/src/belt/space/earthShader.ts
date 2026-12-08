@@ -21,7 +21,7 @@ export const EARTH_SURFACE_FRAGMENT = `uniform sampler2D dayMap; uniform sampler
         vec2 cell = floor(floor(vUv * lightMapSize) / waveCell);
         vec2 cellCentre = (cell + 0.5) * waveCell / lightMapSize;
         float jitter = fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453);
-        float bright = dot(texture2D(nightMap, cellCentre).rgb, vec3(0.299, 0.587, 0.114));
+        float bright = dot(texture2DLodEXT(nightMap, cellCentre, 0.0).rgb, vec3(0.299, 0.587, 0.114));
         float onAt = clamp(waveFloor + jitter * waveSpread - bright * megacityLead, waveFloor, 1.0 - waveEdge);
         col += lights * smoothstep(onAt, onAt + waveEdge, 1.0 - dayAmt) * 3.0 * cityLights;
         // A warm band where day meets night.

@@ -8,7 +8,7 @@
 // asteroids themselves are drawn by the belt components (they're buildings).
 import * as THREE from "three";
 
-import { blend } from "../dayNight";
+import { createSkyFade } from "./skyFade";
 import { LOOK } from "../look";
 import { createBelt } from "./belt";
 import { createEarth, EARTH_POS, type Earth } from "./earth";
@@ -93,12 +93,9 @@ export function createSpace(
   const moon = createMoon();
   root.add(moon.group);
 
-  // The fade: from `fromAmount` towards `toAmount`, starting at the next frame.
-  let fromAmount = 0;
-  let toAmount = 0;
+  // The fade (see skyFade.ts); a new one starts at the next frame.
+  const fade = createSkyFade(LOOK.dayNight.fadeSeconds);
   let amount = 0;
-  let fadeStart: number | null = null;
-  let fadeSeconds = 0;
   let lastT = 0;
   const sunDir = new THREE.Vector3();
   const apply = (a: number) => {
@@ -141,8 +138,7 @@ export function createSpace(
     orbitSpeed,
     update(t, camera) {
       lastT = t;
-      if (fadeStart === null) fadeStart = t;
-      const next = blend(fromAmount, toAmount, t - fadeStart, fadeSeconds);
+      const next = fade.update(t);
       if (next !== amount) {
         amount = next;
         apply(amount);
@@ -155,14 +151,9 @@ export function createSpace(
       earth?.update(t);
     },
     setNight(night, { instant, seconds }) {
-      const target = night ? 1 : 0;
-      if (target === toAmount && !instant) return;
-      fromAmount = instant ? target : amount;
-      toAmount = target;
-      fadeSeconds = instant ? 0 : (seconds ?? LOOK.dayNight.fadeSeconds);
-      fadeStart = instant ? lastT : null;
+      fade.request(night, { instant, seconds }, lastT);
       if (instant) {
-        amount = target;
+        amount = fade.amount();
         apply(amount);
       }
     },
