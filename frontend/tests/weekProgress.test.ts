@@ -37,3 +37,15 @@ test("no tasks gives zeros, never NaN", () => {
   const w = weekProgress([], tue);
   assert.deepEqual(w, { done: 0, total: 0, value: 0, overdue: 0, open: 0 });
 });
+test("backend times in UTC are read as local days (Monday 03:30Z is still Sunday evening in an eastern time zone)", () => {
+  const prev = process.env.TZ;
+  process.env.TZ = "America/Toronto";
+  try {
+    const now = new Date(2026, 11, 15, 10, 0); // Tuesday Dec 15
+    assert.equal(weekProgress([done("2026-12-14T03:30:00Z")], now).done, 0); // Sunday Dec 13 22:30 local
+    assert.equal(weekProgress([done("2026-12-14T06:00:00Z")], now).done, 1); // Monday 01:00 local
+  } finally {
+    if (prev === undefined) delete process.env.TZ;
+    else process.env.TZ = prev;
+  }
+});
