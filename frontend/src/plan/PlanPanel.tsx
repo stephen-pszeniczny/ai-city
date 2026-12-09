@@ -19,7 +19,7 @@ import {
   type PlanWeek,
 } from "../api";
 import { PlanPageView } from "./PlanPageView";
-import { isPast, shiftWeek, todosFor } from "./week";
+import { dayLabel, isPast, shiftWeek, todosFor } from "./week";
 import "./plan.css";
 
 /** Read the week; if it isn't saved yet, ask the server to open (create) it. */
@@ -150,6 +150,7 @@ export function PlanPanel() {
       <div className="plan-page">
         {bar}
         {banner}
+        <h2 className="plan-page__title">Week of {dayLabel(w.week_start)}</h2>
         <p className="plan__note">
           {w.days.length === 0 && w.week_start < today ? "No plan saved" : "Not planned yet"}
         </p>
@@ -158,6 +159,7 @@ export function PlanPanel() {
 
   return (
     <PlanPageView
+      key={w.week_start}
       w={w}
       day={day}
       onDay={setChosenDay}

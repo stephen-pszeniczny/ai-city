@@ -135,9 +135,11 @@ export function PlanPageView({
                       left: `calc(10px + (100% - 20px) * ${p.lane / p.lanes})`,
                       width: `calc((100% - 20px) / ${p.lanes} - 4px)`,
                     }}
-                    onClick={() => setPicked(picked === b.id ? null : b.id)}
+                    onClick={() =>
+                      setPicked(b.kind === "gym" ? null : picked === b.id ? null : b.id)
+                    }
                     aria-label={`${b.title}, ${b.start} to ${b.end}${overlaps.has(b.id) ? ", overlaps another block" : ""}`}
-                    aria-pressed={picked === b.id}
+                    aria-pressed={b.kind === "gym" ? undefined : picked === b.id}
                   >
                     <b>{b.title}</b>
                     <span className="num">

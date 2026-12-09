@@ -32,3 +32,5 @@
 .plan-page__blocks .plan__block { flex-wrap: wrap; gap: 6px 10px; }
 .plan-page__side .routine__head, .plan-page__side .routine { flex-wrap: wrap; }
 .plan-page__side .plan__actions { flex-wrap: wrap; margin-left: 0; }
+.tl__block { min-height: 24px; }
+.plan-page__title { margin: 0; font-size: 18px; }
