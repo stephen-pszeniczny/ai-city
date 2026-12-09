@@ -8,14 +8,12 @@
 - `frontend/src/ui/fonts.css` points at `/fonts/*.woff2`. If a file is missing, text
   falls back to `system-ui, sans-serif` and stays readable.
 
-## Provisional font
+## The font set (stage 8)
 
-The provisional font is Satoshi, a Fontshare family under the ITF Free Font License.
-The licence forbids modifying (including subsetting) and redistributing the files, so
-`frontend/public/fonts/Satoshi-Variable.woff2` and its licence text
-`Satoshi-LICENSE.txt` live in the gitignored folder and are never committed. A fresh
-clone shows the system font until the owner copies the files in.
+- Headings: Tanker (Fontshare, ITF Free Font License). File: `frontend/public/fonts/Tanker-Regular.woff2`.
+- Body: Satoshi (Fontshare, ITF Free Font License). File: `frontend/public/fonts/Satoshi-Variable.woff2`.
+- Numbers: SF Pro, through the system stack (`--font-num`, tabular digits). No file needed.
 
-## Later
-
-The 10-font dashboard mockups come in stage 8 and may replace Satoshi.
+The ITF licence forbids modifying (including subsetting) and redistributing the files, so
+Tanker and Satoshi and their licence texts live in the gitignored folder and are never
+committed. A fresh clone shows the system font until the owner copies the files in.

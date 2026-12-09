@@ -8,8 +8,22 @@
   font-display: swap;
 }
 
-/* A future display face needs its own family name, not a second "Satoshi" rule. */
+@font-face {
+  font-family: "Tanker";
+  src: url("/fonts/Tanker-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* Headings use Tanker, body Satoshi, numbers the Mac's own font (tabular digits). */
 :root {
   --font-ui: "Satoshi", system-ui, sans-serif;
-  --font-display: "Satoshi", system-ui, sans-serif;
+  --font-display: "Tanker", system-ui, sans-serif;
+  --font-num: -apple-system, system-ui, sans-serif;
+}
+
+.num {
+  font-family: var(--font-num);
+  font-variant-numeric: tabular-nums;
 }

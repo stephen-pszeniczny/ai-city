@@ -258,6 +258,36 @@ export const LOOK = {
     maxSeparateShuttles: 3,
   },
 
+  /** The full-screen computer pages (stage 8). */
+  screens: {
+    /** Seconds from the click. The camera lean itself stays FLIGHT_SECONDS. */
+    opening: {
+      /** The blue glow starts, peaks and ends here. */
+      glowStart: 0.75,
+      glowPeak: 1.0,
+      glowEnd: 1.6,
+      /** The page fades in between these two. */
+      pageStart: 0.95,
+      pageEnd: 1.3,
+      /** Seconds for the page to fade out on Back. */
+      closeFade: 0.3,
+      /** With reduced motion: a plain fade of this length, both ways. */
+      reducedFade: 0.2,
+    },
+    /** Share of the way from the screen camera to the screen that the dive reaches. */
+    diveDepth: 0.85,
+    /** The push rail's widths (px) and slide time (s). */
+    rail: { collapsed: 64, open: 248, seconds: 0.38 },
+    /** Seconds numbers take to count through to a new value. */
+    countSeconds: 0.8,
+    /** Seconds an icon crossfade takes. */
+    crossfadeSeconds: 0.6,
+    /** The most (px) a rubber-banded edge can stretch. */
+    rubberBandMax: 22,
+    /** Headroom (px) above the top panels, kept for the snow theme's tree. */
+    pageTop: 104,
+  },
+
   /** The large asteroids' surface: glowing mineral veins and the night-side rim light. */
   asteroids: {
     /** Brightness of the vein glow (0 = off, 1 = as designed). */
