@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { appsFor } from "../src/desktop/apps.ts";
+import { ICON_NAMES } from "../src/ui/iconNames.ts";
 
 const ALL = [
   "planner",
@@ -68,7 +69,7 @@ test("every other building shows one under-construction app, not ready", () => {
   for (const id of ALL.filter((b) => !["planner", "finance", "jobs", "career"].includes(b))) {
     assert.deepEqual(
       appsFor(id),
-      [{ id: "construction", name: "Under construction", ready: false }],
+      [{ id: "construction", name: "Under construction", ready: false, icon: "construction" }],
       id,
     );
   }
@@ -76,4 +77,10 @@ test("every other building shows one under-construction app, not ready", () => {
 
 test("every building offers at least one app", () => {
   for (const id of ALL) assert.ok(appsFor(id).length >= 1, id);
+});
+
+test("every app on every building has an icon from the set", () => {
+  for (const id of ["planner", "finance", "jobs", "career", "mail"] as const) {
+    for (const app of appsFor(id)) assert.ok(ICON_NAMES.includes(app.icon), `${id}/${app.id} icon ${app.icon}`);
+  }
 });
