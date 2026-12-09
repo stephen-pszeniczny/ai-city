@@ -175,6 +175,7 @@ export function CheckRow({
   onToggle,
   onOpen,
   busy = false,
+  noCheck = false,
   openRef,
 }: {
   icon: IconName;
@@ -187,6 +188,8 @@ export function CheckRow({
   /** When given, the name is a button that opens the item. */
   onOpen?: () => void;
   busy?: boolean;
+  /** No tick circle (an archived item can only be opened). */
+  noCheck?: boolean;
   openRef?: Ref<HTMLButtonElement>;
 }) {
   const [pulse, setPulse] = useState(0);
@@ -213,20 +216,24 @@ export function CheckRow({
         </span>
       )}
       <span className={`kit-check__kind${late ? " is-late" : ""}`}>{kind}</span>
-      <button
-        type="button"
-        role="checkbox"
-        aria-checked={done}
-        disabled={busy}
-        aria-label={`${done ? "Untick" : "Tick"} ${name}`}
-        className="kit-check__box"
-        onClick={() => {
-          if (!done) setPulse((n) => n + 1);
-          onToggle();
-        }}
-      >
-        {pulse > 0 && <i key={pulse} className="kit-check__ring" aria-hidden="true" />}
-      </button>
+      {noCheck ? (
+        <span className="kit-check__box kit-check__box--none" aria-hidden="true" />
+      ) : (
+        <button
+          type="button"
+          role="checkbox"
+          aria-checked={done}
+          disabled={busy}
+          aria-label={`${done ? "Untick" : "Tick"} ${name}`}
+          className="kit-check__box"
+          onClick={() => {
+            if (!done) setPulse((n) => n + 1);
+            onToggle();
+          }}
+        >
+          {pulse > 0 && <i key={pulse} className="kit-check__ring" aria-hidden="true" />}
+        </button>
+      )}
     </div>
   );
 }

@@ -161,7 +161,8 @@ function TaskRow({ page, task, busy, onToggle, onOpen, autoFocus }: RowProps) {
           kind={categoryLabel(task.category)}
           late={first?.tone === "bad"}
           done={done}
-          busy={busy || task.status === "archived"}
+          busy={busy}
+          noCheck={task.status === "archived"}
           onToggle={onToggle}
           onOpen={onOpen}
           openRef={openRef}

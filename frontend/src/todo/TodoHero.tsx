@@ -10,25 +10,35 @@ function useWeek() {
   const open = useQuery({ queryKey: ["tasks", "open"], queryFn: () => listTasks("open") });
   const done = useQuery({ queryKey: ["tasks", "done"], queryFn: () => listTasks("done") });
   const tasks = [...(open.data ?? []), ...(done.data ?? [])];
-  return { week: weekProgress(tasks, new Date()), ready: open.data !== undefined };
+  const ready = open.data !== undefined && done.data !== undefined;
+  return { week: weekProgress(tasks, new Date()), ready, failed: open.isError || done.isError };
 }
 
 export function TodoHero() {
-  const { week, ready } = useWeek();
+  const { week, ready, failed } = useWeek();
   const now = new Date();
-  const summary = ready ? `${week.open} open · ${week.overdue} overdue` : undefined;
+  const summary = failed
+    ? "Couldn't load the counts"
+    : ready
+      ? `${week.open} open · ${week.overdue} overdue`
+      : undefined;
   return (
     <Hero
       title={now.toLocaleDateString("en-US", { weekday: "long" })}
       date={now.toLocaleDateString("en-US", { month: "short", day: "numeric" })}
       summary={summary}
-      progress={{ value: week.value, label: `This week · ${week.done} of ${week.total} done` }}
+      progress={
+        ready
+          ? { value: week.value, label: `This week · ${week.done} of ${week.total} done` }
+          : undefined
+      }
     />
   );
 }
 
 export function TodoStats() {
-  const { week } = useWeek();
+  const { week, ready } = useWeek();
+  if (!ready) return null;
   return (
     <>
       <GlassPanel className="todo-stat">
