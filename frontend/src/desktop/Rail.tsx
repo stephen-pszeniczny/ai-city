@@ -1,6 +1,7 @@
 // The computer page's slim push rail: icons collapsed, names on hover or focus.
 import { Icon } from "../ui/icons.tsx";
 import { LOOK } from "../belt/look.ts";
+import type { SnowMode } from "./snowSeason.ts";
 import type { App } from "./apps.ts";
 import { railGroups, railWidth, shortcutLabel } from "./railKeys.ts";
 import "./rail.css";
@@ -19,6 +20,10 @@ type Props = {
   dateLabel: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** Whether snow is showing (the rail then carries snow too), and the toggle's state. */
+  snow: boolean;
+  snowMode: SnowMode;
+  onSnowMode: () => void;
 };
 
 export function Rail({
@@ -33,12 +38,17 @@ export function Rail({
   dateLabel,
   open,
   onOpenChange,
+  snow,
+  snowMode,
+  onSnowMode,
 }: Props) {
   const { now, later } = railGroups(apps);
   return (
     <nav
       className={`rail${open ? " rail--open" : ""}`}
       aria-label="Apps"
+      data-snow={snow ? LOOK.snow.maxHeights.rail : undefined}
+      data-snow-mound={snow ? "1" : undefined}
       style={{ width: railWidth(open), transitionDuration: `${LOOK.screens.rail.seconds}s` }}
       onPointerEnter={() => onOpenChange(true)}
       onPointerLeave={() => onOpenChange(false)}
@@ -99,6 +109,19 @@ export function Rail({
       ))}
       <div className="rail__spacer" />
       <div className="rail__foot">
+        <button
+          type="button"
+          className="rail__row"
+          onClick={onSnowMode}
+          aria-label={`Snow: ${snowMode}`}
+        >
+          <span className="rail__ico">
+            <Icon name="snow" />
+          </span>
+          <span className="rail__lbl rail__fade">
+            Snow: {snowMode === "auto" ? "Auto" : snowMode === "on" ? "On" : "Off"}
+          </span>
+        </button>
         <button type="button" className="rail__row" onClick={onBack}>
           <span className="rail__ico">
             <Icon name="back" />

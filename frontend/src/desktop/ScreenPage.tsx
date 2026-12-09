@@ -15,6 +15,9 @@ import type { FrameSource } from "./useScreenPresence";
 import { appExists, mayLeaveApp } from "./openApp";
 import { pageTheme } from "./pageTheme";
 import { Rail } from "./Rail";
+import { Flakes } from "./snow/Flakes";
+import { SnowLayer } from "./snow/SnowLayer";
+import { nextSnowMode, parseSnowMode, snowActive, type SnowMode } from "./snowSeason";
 import { appForKey } from "./railKeys";
 import "./desktop.css";
 import "./appsOnKit.css";
@@ -55,6 +58,25 @@ export function ScreenPage({
   const [openApp, setOpenApp] = useState<string>(firstReady ?? "construction");
   const [note, setNote] = useState<string | null>(null);
   const [railOpen, setRailOpen] = useState(false);
+  const [snowMode, setSnowMode] = useState<SnowMode>(() => {
+    try {
+      return parseSnowMode(localStorage.getItem("aicity.snow"));
+    } catch {
+      return "auto";
+    }
+  });
+  const snow = snowActive(snowMode, new Date());
+  const cycleSnow = () => {
+    const next = nextSnowMode(snowMode);
+    setSnowMode(next);
+    try {
+      localStorage.setItem("aicity.snow", next);
+    } catch {
+      // Not saved; it still works for this visit.
+    }
+  };
+  const reduceFlakes = useReducedMotion();
+  const fullBleed = isFullBleed(id, openApp);
   const sample = useSampleReminder();
   const mode = useQuery({ queryKey: ["mode"], queryFn: getMode, retry: false }).data;
   const reduceMotion = useReducedMotion();
@@ -138,6 +160,9 @@ export function ScreenPage({
         dateLabel={dateLabel()}
         open={railOpen}
         onOpenChange={setRailOpen}
+        snow={snow}
+        snowMode={snowMode}
+        onSnowMode={cycleSnow}
       />
       <OpenAppContext.Provider value={openById}>
         {/* Rebuilt on a mode change too: nothing typed, uploaded or kept on screen in one
@@ -147,6 +172,8 @@ export function ScreenPage({
           className={`window__pane page__main window__pane--${reduceMotion ? "instant" : "slide"}${
             isFullBleed(id, openApp) ? " window__pane--full" : ""
           }`}
+          data-snow={snow && !fullBleed ? LOOK.snow.maxHeights.main : undefined}
+          data-tree={snow && !fullBleed ? "1" : undefined}
           role="region"
           aria-label={title}
           ref={paneRef}
@@ -155,6 +182,8 @@ export function ScreenPage({
           <AppView id={id} name={name} openApp={openApp} />
         </div>
       </OpenAppContext.Provider>
+      {snow && <SnowLayer rootRef={sectionRef} followKey={`${railOpen}-${openApp}`} />}
+      {snow && !reduceFlakes && <Flakes />}
       {note && (
         <p className="desktop__note" role="status">
           {note}
