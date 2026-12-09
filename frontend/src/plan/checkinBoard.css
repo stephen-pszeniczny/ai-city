@@ -31,3 +31,7 @@
 .ci__cta { padding: 12px 26px; border: 0; border-radius: 14px; background: oklch(0.55 0.2 264); color: #fff; font: inherit; font-weight: 700; cursor: pointer; box-shadow: 0 0 18px oklch(0.55 0.2 264 / 0.5); }
 .ci__cta:disabled { opacity: 0.6; cursor: default; }
 @media (max-width: 1250px) { .ci__row { grid-template-columns: 220px minmax(0, 1fr); } .ci__right { grid-column: 1 / -1; grid-template-columns: 1fr; } .ci__board { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.ci__dayitem { min-width: 0; }
+.ci__tasks { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: 12px; }
+.ci__tasks li { padding: 4px 8px; border-radius: 8px; background: rgba(255, 255, 255, 0.06); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ci__tasks li.is-late { background: oklch(0.45 0.12 20 / 0.35); }

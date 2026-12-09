@@ -114,20 +114,27 @@ export function CheckinBoard({
                       {label} · {dayLabel(chip.day!)}
                     </button>
                   );
-                const isArmed = armed?.title === chip.title && armed.start === chip.start;
+                // Only chips without their own day (and not Study, which needs its form) wait
+                // for a day: tap one then a day, or drag it. The rest add or open at once.
+                const waits = chip.day === null && key !== "study";
+                const isArmed =
+                  armed?.title === chip.title &&
+                  armed.start === chip.start &&
+                  armed.day === chip.day;
                 return (
                   <button
                     key={key}
                     type="button"
-                    draggable
+                    draggable={waits}
                     className={`ci__chip${isArmed ? " is-armed" : ""}`}
                     style={
                       key === "study"
                         ? ({ "--tint": CATEGORY_COLOURS[7] } as CSSProperties)
                         : undefined
                     }
-                    aria-pressed={isArmed}
-                    disabled={add.isPending}
+                    aria-pressed={waits ? isArmed : undefined}
+                    disabled={add.isPending || (waits && openDays.length === 0)}
+                    onDragEnd={() => setArmed(null)}
                     onDragStart={(e: DragEvent) => {
                       e.dataTransfer.setData("text/plain", key);
                       setArmed(chip);
@@ -218,45 +225,47 @@ export function CheckinBoard({
             const mine = events.filter((b) => b.day === d.day);
             const fixed = d.blocks.filter((b) => b.source !== "added");
             return (
-              <GlassPanel key={d.day} className={`ci__day${d.day === w.today ? " is-today" : ""}`}>
-                <div role="listitem">
-                  <h4 className="ci__dayh">
-                    {tile.weekday} {tile.date}
-                    {w.grocery_day === d.day && <span title="Grocery day"> 🛒</span>}
-                  </h4>
-                  {fixed.map((b) => (
-                    <Capsule key={b.id} block={b} />
-                  ))}
-                  {mine.map((b) => (
-                    <Capsule
-                      key={b.id}
-                      block={b}
-                      onRemove={open ? () => onRemove(b.id) : undefined}
-                      removing={removing}
-                    />
-                  ))}
-                  {open && (
-                    <button
-                      type="button"
-                      className={`ci__drop${armed ? " is-ready" : ""}`}
-                      disabled={add.isPending}
-                      aria-label={
-                        armed
-                          ? `Add ${armed.title} on ${dayLabel(d.day)}`
-                          : `Drop an event on ${dayLabel(d.day)}`
-                      }
-                      onClick={() => drop(d.day)}
-                      onDragOver={(e) => e.preventDefault()}
-                      onDrop={(e) => {
-                        e.preventDefault();
-                        drop(d.day);
-                      }}
-                    >
-                      {armed ? `Add ${armed.title}` : "drop here"}
-                    </button>
-                  )}
-                </div>
-              </GlassPanel>
+              <div key={d.day} role="listitem" className="ci__dayitem">
+                <GlassPanel className={`ci__day${d.day === w.today ? " is-today" : ""}`}>
+                  <div>
+                    <h4 className="ci__dayh">
+                      {tile.weekday} {tile.date}
+                      {w.grocery_day === d.day && <span title="Grocery day"> 🛒</span>}
+                    </h4>
+                    {fixed.map((b) => (
+                      <Capsule key={b.id} block={b} />
+                    ))}
+                    {mine.map((b) => (
+                      <Capsule
+                        key={b.id}
+                        block={b}
+                        onRemove={open ? () => onRemove(b.id) : undefined}
+                        removing={removing}
+                      />
+                    ))}
+                    {open && (
+                      <button
+                        type="button"
+                        className={`ci__drop${armed ? " is-ready" : ""}`}
+                        disabled={add.isPending}
+                        aria-label={
+                          armed
+                            ? `Add ${armed.title} on ${dayLabel(d.day)}`
+                            : `Drop an event on ${dayLabel(d.day)}`
+                        }
+                        onClick={() => drop(d.day)}
+                        onDragOver={(e) => e.preventDefault()}
+                        onDrop={(e) => {
+                          e.preventDefault();
+                          drop(d.day);
+                        }}
+                      >
+                        {armed ? `Add ${armed.title}` : "drop here"}
+                      </button>
+                    )}
+                  </div>
+                </GlassPanel>
+              </div>
             );
           })}
         </div>
@@ -284,6 +293,15 @@ export function CheckinBoard({
                 Stale
               </div>
             </div>
+            <ul className="ci__tasks">
+              {[...attention.overdue, ...attention.dueThisWeek, ...attention.stale]
+                .slice(0, 5)
+                .map((t) => (
+                  <li key={t.id} className={attention.overdue.includes(t) ? "is-late" : undefined}>
+                    {t.title}
+                  </li>
+                ))}
+            </ul>
             {total === 0 ? (
               <span className="ci__pill">All clear</span>
             ) : (
