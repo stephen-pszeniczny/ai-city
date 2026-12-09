@@ -15,6 +15,9 @@ import {
 } from "./snowmanPlan";
 import "./snowman.css";
 
+/** True once the scene has played in this visit (until the app is reloaded). */
+let playedThisVisit = false;
+
 const ease = (p: number) => (p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2);
 const BIG = 28; // the big ball's final radius (px)
 const HEAD = 15; // the head's radius (px)
@@ -35,7 +38,6 @@ export function Snowman({
   const seed = useRef(Math.floor(Math.random() * 1e6) + 1);
   const stop = useRef(snowmanStop(seed.current));
   const chunks = useRef(snowmanChunks(seed.current));
-  const shown = useRef(false);
   const [t, setT] = useState<number | null>(null);
   const [mound, setMound] = useState(0);
 
@@ -46,12 +48,12 @@ export function Snowman({
       if (
         !shouldStartSnowman({
           openSeconds: LOOK.snow.snowman.startAfterSeconds,
-          alreadyShown: shown.current,
+          alreadyShown: playedThisVisit,
           reducedMotion: reduce,
         })
       )
         return;
-      shown.current = true;
+      playedThisVisit = true;
       setT(0);
     }, LOOK.snow.snowman.startAfterSeconds * 1000);
     return () => window.clearTimeout(timer);
@@ -104,15 +106,15 @@ export function Snowman({
       hy = 0;
     if (["roll", "lift", "settle", "face", "flyOff", "stand", "wobble", "tip"].includes(phase)) {
       const topX = sx,
-        topY = g - 2 * BIG - HEAD + 5;
+        topY = g - 2 * BIG - 2 * HEAD + 5;
       if (phase === "roll") {
         hr = 3 + (HEAD - 3) * ease(p);
         hx = sx - BIG - 24 + 10 * ease(p);
-        hy = g - hr;
+        hy = g - 2 * hr;
       } else if (phase === "lift") {
         const e = ease(p),
           fromX = sx - BIG - 14,
-          fromY = g - HEAD;
+          fromY = g - 2 * HEAD;
         hr = HEAD;
         hx = fromX + (topX - fromX) * e;
         hy = fromY + (topY - fromY) * e - Math.sin(e * Math.PI) * 40;
@@ -165,7 +167,9 @@ export function Snowman({
       phase,
     );
     const hcy = hy + hr; // the head's centre
-    const face = faceStep(phase === "face" ? p : standing || phase === "tip" ? 1 : 0);
+    const face = faceStep(
+      phase === "face" ? p : ["flyOff", "stand", "wobble", "tip"].includes(phase) ? 1 : 0,
+    );
 
     if (robotOn) {
       el.push(
@@ -261,7 +265,7 @@ export function Snowman({
     }
     if (phase === "spread" || phase === "merge") {
       chunks.current.forEach((c, i) => {
-        const sp = phase === "spread" ? Math.min(1, p / (1 - c.delay + 0.001)) : 1;
+        const sp = phase === "spread" ? Math.min(1, Math.max(0, (p - c.delay * 0.5) / 0.5)) : 1;
         const shrink = phase === "merge" ? 1 - ease(p) : 1;
         const r = c.r * shrink;
         if (r < 0.3) return;
