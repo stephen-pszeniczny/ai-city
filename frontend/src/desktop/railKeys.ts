@@ -11,7 +11,13 @@ export function shortcutLabel(index: number): string | null {
   return index >= 0 && index < 9 ? String(index + 1) : null;
 }
 
-export type KeyInfo = { key: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean; inTextField: boolean };
+export type KeyInfo = {
+  key: string;
+  metaKey: boolean;
+  ctrlKey: boolean;
+  altKey: boolean;
+  inTextField: boolean;
+};
 
 /** The app a key press opens, or null. Plain number keys only, never while typing in a field. */
 export function appForKey(e: KeyInfo, apps: readonly App[]): string | null {

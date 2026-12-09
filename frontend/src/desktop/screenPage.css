@@ -1,0 +1,32 @@
+/* The full-screen computer page. Colours with transparency use commas (the secret scanner's SIN rule). */
+.page {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  gap: 18px;
+  padding: 0 18px 18px 14px; /* top padding is set from LOOK.screens.pageTop */
+  background-color: #050816;
+  color: #eef2ff;
+  overflow: hidden;
+}
+.page__glow {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(60% 60% at 50% 50%, rgba(91, 139, 255, 0.95) 0%, rgba(61, 109, 242, 0.5) 40%, transparent 75%);
+}
+/* The rail is a flex item, so when it widens the page beside it narrows and reflows (push). */
+.page > .rail { position: relative; z-index: 2; }
+.page__main {
+  position: relative;
+  z-index: 1;
+  flex: 1;
+  min-width: 0;
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.065);
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  backdrop-filter: blur(18px) saturate(1.2);
+  -webkit-backdrop-filter: blur(18px) saturate(1.2);
+}
+.page .desktop__note { z-index: 3; position: absolute; }

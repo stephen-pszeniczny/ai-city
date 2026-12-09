@@ -95,6 +95,8 @@ function poseFor(view: View, api: SceneApi, out: Pose): boolean {
     api.deckToWorld(view.id, close ? DESK_SPOT.screenCamera : DESK_SPOT.camera, out.position);
     api.deckToWorld(view.id, DESK_SPOT.screen, out.target);
   }
+  // The page opens with a dive: the camera goes most of the way into the screen.
+  if (close) out.position.lerp(out.target, LOOK.screens.diveDepth);
   return true;
 }
 

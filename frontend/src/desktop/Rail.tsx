@@ -21,7 +21,19 @@ type Props = {
   onOpenChange: (open: boolean) => void;
 };
 
-export function Rail({ name, mark, apps, openApp, onPick, onBack, badges, sample, dateLabel, open, onOpenChange }: Props) {
+export function Rail({
+  name,
+  mark,
+  apps,
+  openApp,
+  onPick,
+  onBack,
+  badges,
+  sample,
+  dateLabel,
+  open,
+  onOpenChange,
+}: Props) {
   const { now, later } = railGroups(apps);
   return (
     <nav
@@ -73,7 +85,12 @@ export function Rail({ name, mark, apps, openApp, onPick, onBack, badges, sample
       })}
       {later.length > 0 && <div className="rail__group rail__fade">Coming later</div>}
       {later.map((app) => (
-        <button key={app.id} type="button" className="rail__row is-later" onClick={() => onPick(app)}>
+        <button
+          key={app.id}
+          type="button"
+          className="rail__row is-later"
+          onClick={() => onPick(app)}
+        >
           <span className="rail__ico">
             <Icon name={app.icon} />
           </span>

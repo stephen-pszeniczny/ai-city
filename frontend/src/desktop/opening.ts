@@ -21,9 +21,10 @@ export function openingFrame(
     return { glow: 0, page, sceneVisible: phase === "closing" || page < 1 };
   }
   if (phase === "opening") {
-    const glow = t < timing.glowPeak
-      ? ramp(t, timing.glowStart, timing.glowPeak)
-      : 1 - ramp(t, timing.glowPeak, timing.glowEnd);
+    const glow =
+      t < timing.glowPeak
+        ? ramp(t, timing.glowStart, timing.glowPeak)
+        : 1 - ramp(t, timing.glowPeak, timing.glowEnd);
     const page = ramp(t, timing.pageStart, timing.pageEnd);
     return { glow, page, sceneVisible: page < 1 };
   }
