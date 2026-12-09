@@ -77,7 +77,10 @@ export function ScreenPage({
       const el = e.target as HTMLElement | null;
       const inTextField =
         !!el && (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName));
-      const target = appForKey({ ...e, inTextField }, apps);
+      const target = appForKey(
+        { key: e.key, metaKey: e.metaKey, ctrlKey: e.ctrlKey, altKey: e.altKey, inTextField },
+        apps,
+      );
       if (target) switchTo(target);
     };
     window.addEventListener("keydown", onKey);
