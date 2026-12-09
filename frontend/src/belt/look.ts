@@ -288,6 +288,21 @@ export const LOOK = {
     pageTop: 104,
   },
 
+  /** The seasonal snow theme on the computer pages (stage 8). */
+  snow: {
+    /** Tallest drift (px) on each kind of top-row panel. */
+    maxHeights: { rail: 9, main: 22, small: 16 },
+    /** Falling flakes on a page. */
+    flakes: 55,
+    /** Length (px) of the short thick roll down a panel's side at each corner. */
+    cornerRollMin: 10,
+    cornerRollMax: 22,
+    /** A panel whose flat top is narrower than this (px) gets one smooth mound. */
+    narrowFlat: 140,
+    /** Where the tree stands along the main panel (0 = left edge, 1 = right edge). */
+    treeAt: 0.8,
+  },
+
   /** The large asteroids' surface: glowing mineral veins and the night-side rim light. */
   asteroids: {
     /** Brightness of the vein glow (0 = off, 1 = as designed). */
