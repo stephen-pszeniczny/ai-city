@@ -35,6 +35,8 @@ function makeRng(seed: number): () => number {
 }
 
 const f2 = (n: number) => n.toFixed(2);
+/** An array read that is always a number (the arrays here are sized before they are read). */
+const at = (a: readonly number[], i: number): number => a[i] ?? 0;
 
 export function snowShape({ width, radius, maxH, seed }: SnowInput): SnowShape {
   const rnd = makeRng(seed);
@@ -77,7 +79,7 @@ export function snowShape({ width, radius, maxH, seed }: SnowInput): SnowShape {
           maxH,
           Math.max(
             floor,
-            maxH * (0.5 + 0.32 * Math.sin(Math.PI * u) + 0.08 * Math.sin(u * 4 + ph[0])),
+            maxH * (0.5 + 0.32 * Math.sin(Math.PI * u) + 0.08 * Math.sin(u * 4 + at(ph, 0))),
           ),
         ),
       );
@@ -85,12 +87,12 @@ export function snowShape({ width, radius, maxH, seed }: SnowInput): SnowShape {
     }
     let v = big
       ? maxH * 0.26 +
-        maxH * 0.06 * Math.sin(u * 31 + ph[1]) +
-        maxH * 0.04 * Math.sin(u * 67 + ph[2])
+        maxH * 0.06 * Math.sin(u * 31 + at(ph, 1)) +
+        maxH * 0.04 * Math.sin(u * 67 + at(ph, 2))
       : maxH * 0.42 +
-        maxH * 0.14 * Math.sin(u * 8 + ph[0]) +
-        maxH * 0.08 * Math.sin(u * 21 + ph[1]) +
-        maxH * 0.05 * Math.sin(u * 44 + ph[2]);
+        maxH * 0.14 * Math.sin(u * 8 + at(ph, 0)) +
+        maxH * 0.08 * Math.sin(u * 21 + at(ph, 1)) +
+        maxH * 0.05 * Math.sin(u * 44 + at(ph, 2));
     for (const [c, w, a] of lumps) v += maxH * (a ?? 0.42) * Math.exp(-Math.pow((u - c) / w, 2));
     const e = Math.min(1, u / 0.08, (1 - u) / 0.08);
     v = v * (0.55 + 0.45 * e);
@@ -98,22 +100,22 @@ export function snowShape({ width, radius, maxH, seed }: SnowInput): SnowShape {
   }
 
   // The drift's top edge, as smooth quadratic segments.
-  let topPath = `M${f2(fx0)} ${f2(top)} L${f2(fx0)} ${f2(top - h[0])}`;
+  let topPath = `M${f2(fx0)} ${f2(top)} L${f2(fx0)} ${f2(top - at(h, 0))}`;
   for (let i = 1; i < N; i++) {
-    const x0 = xs[i - 1],
-      y0 = top - h[i - 1],
-      x1 = xs[i],
-      y1 = top - h[i];
+    const x0 = at(xs, i - 1),
+      y0 = top - at(h, i - 1),
+      x1 = at(xs, i),
+      y1 = top - at(h, i);
     topPath += ` Q${f2(x0)} ${f2(y0)} ${f2((x0 + x1) / 2)} ${f2((y0 + y1) / 2)}`;
   }
-  topPath += ` L${f2(fx1)} ${f2(top - h[N - 1])} L${f2(fx1)} ${f2(top)} Z`;
+  topPath += ` L${f2(fx1)} ${f2(top - at(h, N - 1))} L${f2(fx1)} ${f2(top)} Z`;
 
   // The overhang: smoothed drift height decides how far it spills over the front edge.
   const hAt = (u: number) => {
     const t = Math.max(0, Math.min(1, u)) * (N - 1);
     const i = Math.floor(t),
       f = t - i;
-    return h[i] + (h[Math.min(N - 1, i + 1)] - h[i]) * f;
+    return at(h, i) + (at(h, Math.min(N - 1, i + 1)) - at(h, i)) * f;
   };
   const M = 64;
   const lipPts: [number, number][] = [];
@@ -132,18 +134,19 @@ export function snowShape({ width, radius, maxH, seed }: SnowInput): SnowShape {
     const o =
       1.3 +
       Math.max(0, hv - maxH * 0.38) * 0.62 +
-      0.9 * (Math.sin(u * 11 + ph[0]) * 0.5 + 0.5) * (hv / maxH);
+      0.9 * (Math.sin(u * 11 + at(ph, 0)) * 0.5 + 0.5) * (hv / maxH);
     lipPts.push([x, top + o]);
   }
   for (let i = 0; i < N; i++) {
     // offset at each drift sample, read from the lip curve
-    const idx = Math.round(((fx1 - xs[i]) / (span || 1)) * M);
-    lip[i] = lipPts[Math.max(0, Math.min(M, idx))][1] - top;
+    const idx = Math.round(((fx1 - (xs[i] ?? fx1)) / (span || 1)) * M);
+    lip[i] = (lipPts[Math.max(0, Math.min(M, idx))]?.[1] ?? top) - top;
   }
-  let lipPath = `M${f2(fx1)} ${f2(top)} L${f2(lipPts[0][0])} ${f2(lipPts[0][1])}`;
+  const first = lipPts[0] ?? [fx1, top];
+  let lipPath = `M${f2(fx1)} ${f2(top)} L${f2(first[0])} ${f2(first[1])}`;
   for (let i = 1; i < lipPts.length; i++) {
-    const [pa, pb] = lipPts[i - 1],
-      [a, b] = lipPts[i];
+    const [pa, pb] = lipPts[i - 1] ?? first,
+      [a, b] = lipPts[i] ?? first;
     lipPath += ` Q${f2(pa)} ${f2(pb)} ${f2((pa + a) / 2)} ${f2((pb + b) / 2)}`;
   }
   lipPath += ` L${f2(fx0)} ${f2(top)} Z`;
@@ -154,7 +157,7 @@ export function snowShape({ width, radius, maxH, seed }: SnowInput): SnowShape {
   const corner = (side: -1 | 1): string => {
     const cx = side < 0 ? m + r : m + W - r,
       cy = top + r;
-    const t0 = side < 0 ? h[0] : h[N - 1];
+    const t0 = (side < 0 ? h[0] : h[N - 1]) ?? 0;
     const ts = Math.max(4.5, t0 * 0.85);
     const Ld = cornerRollMin + rnd() * (cornerRollMax - cornerRollMin);
     cornerLen[side < 0 ? 0 : 1] = Ld;
