@@ -1,0 +1,57 @@
+/* The To-do page on the computer: hero and list on the left, counts on the right. */
+.todo-page {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 260px;
+  gap: 18px;
+  align-items: start;
+}
+.todo-page__main {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+.todo-page__side {
+  display: grid;
+  gap: 14px;
+  position: sticky;
+  top: 0;
+}
+.todo-stat {
+  padding: 16px 18px;
+}
+.todo-stat__k {
+  opacity: 0.6;
+  font-size: 13px;
+}
+.todo-stat__v {
+  font-family: var(--font-num);
+  font-weight: 600;
+  font-size: 38px;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+}
+.todo-stat__v.is-late {
+  color: oklch(0.8 0.12 20);
+}
+.task-list--page {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0;
+}
+.task-row--page {
+  list-style: none;
+}
+.window__pane .panel__head:has(#todo-title) {
+  display: none;
+}
+@media (max-width: 1100px) {
+  .todo-page {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .todo-page__side {
+    grid-template-columns: repeat(3, 1fr);
+    position: static;
+  }
+}

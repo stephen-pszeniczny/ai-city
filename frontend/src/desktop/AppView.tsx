@@ -28,7 +28,7 @@ export function AppView({ id, name, openApp }: { id: BuildingId; name: string; o
       {skillsWeb ? (
         <SkillsApp />
       ) : openApp === "todo" ? (
-        <TodoPanel />
+        <TodoPanel page />
       ) : openApp === "plan" ? (
         <PlanPanel />
       ) : openApp === "checkin" ? (

@@ -5,6 +5,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 
 import { completeTask, listTasks, reopenTask, type ListFilter, type Task } from "../api";
+import { CheckRow } from "../ui/Kit";
+import type { IconName } from "../ui/iconNames";
 import { categoryLabel } from "./categories";
 import { statusNotes } from "./dates";
 
@@ -42,12 +44,22 @@ export function Filters({
   );
 }
 
+const CATEGORY_ICON: Record<Task["category"], IconName> = {
+  personal: "check",
+  work: "target",
+  side_work: "dollar",
+  city: "satellite",
+};
+
 export function TaskList({
   filter,
   focusId,
   onFocusHandled,
   onOpen,
+  page = false,
 }: {
+  /** The computer page's look: kit check rows instead of the plain list. */
+  page?: boolean;
   filter: ListFilter;
   /** Put keyboard focus on this task's row (after coming back from its detail view). */
   focusId: number | null;
@@ -104,9 +116,10 @@ export function TaskList({
       {tasks.data.length === 0 ? (
         <p className="quiet">{empty}</p>
       ) : (
-        <ul className="task-list">
+        <ul className={`task-list${page ? " task-list--page" : ""}`}>
           {tasks.data.map((task) => (
             <TaskRow
+              page={page}
               key={task.id}
               task={task}
               busy={busyId === task.id}
@@ -122,6 +135,7 @@ export function TaskList({
 }
 
 type RowProps = {
+  page: boolean;
   task: Task;
   busy: boolean;
   onToggle: () => void;
@@ -129,13 +143,32 @@ type RowProps = {
   autoFocus: boolean;
 };
 
-function TaskRow({ task, busy, onToggle, onOpen, autoFocus }: RowProps) {
+function TaskRow({ page, task, busy, onToggle, onOpen, autoFocus }: RowProps) {
   const done = task.status === "done";
   const notes = statusNotes(task);
   const openRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (autoFocus) openRef.current?.focus();
   }, [autoFocus]);
+  if (page) {
+    const first = notes[0];
+    return (
+      <li className="task-row--page">
+        <CheckRow
+          icon={CATEGORY_ICON[task.category]}
+          name={task.title}
+          sub={notes.map((n) => n.text).join(" · ") || undefined}
+          kind={categoryLabel(task.category)}
+          late={first?.tone === "bad"}
+          done={done}
+          busy={busy || task.status === "archived"}
+          onToggle={onToggle}
+          onOpen={onOpen}
+          openRef={openRef}
+        />
+      </li>
+    );
+  }
   return (
     <li className={`task-row${done ? " task-row--done" : ""}`}>
       {task.status === "archived" ? (
