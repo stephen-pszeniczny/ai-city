@@ -22,6 +22,7 @@ const PATHS = {
   construction: <><path d="M12 3.5l9 16H3l9-16z" /><path d="M12 10v4.5M12 17v.2" /></>,
   back: <path d="M14.5 6l-6 6 6 6" />,
   station: <><circle cx="12" cy="12" r="3.2" /><ellipse cx="12" cy="12" rx="9.5" ry="4" transform="rotate(-25 12 12)" /></>,
+  snow: <path d="M12 3v18M4.2 7.5l15.6 9M4.2 16.5l15.6-9M9.5 4.5L12 6.5l2.5-2M9.5 19.5L12 17.5l2.5 2" />,
   vault: <><rect x="3.5" y="4.5" width="17" height="15" rx="3.5" /><circle cx="12" cy="12" r="3.4" /><path d="M12 8.6v1.6M12 13.8v1.6M8.6 12h1.6M13.8 12h1.6" /></>,
 } satisfies Record<IconName, ReactNode>;
 

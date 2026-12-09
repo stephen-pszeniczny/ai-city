@@ -1,0 +1,12 @@
+/* Snow theme: decoration only. */
+.snow-layer, .snow-flakes { position: absolute; inset: 0; pointer-events: none; z-index: 5; }
+.snow-flakes { z-index: 6; overflow: hidden; }
+.snow-svg { position: absolute; overflow: visible; filter: drop-shadow(0 1.5px 1.5px rgba(10, 20, 60, 0.35)); }
+.snow-flakes b { position: absolute; top: -6px; border-radius: 50%; background: white; animation: snow-fall linear infinite; }
+@keyframes snow-fall { to { transform: translateY(105vh) translateX(26px); } }
+.snow-tree { position: absolute; z-index: 7; pointer-events: none; }
+.snow-light { animation: snow-twinkle 3.2s ease-in-out infinite; }
+@keyframes snow-twinkle { 0%, 100% { opacity: 0.35; } 50% { opacity: 1; } }
+.snow-star { animation: snow-star 4s ease-in-out infinite; transform-origin: center; }
+@keyframes snow-star { 0%, 100% { filter: drop-shadow(0 0 3px #ffd76a); } 50% { filter: drop-shadow(0 0 8px #ffd76a); } }
+@media (prefers-reduced-motion: reduce) { .snow-light, .snow-star { animation: none; } }
