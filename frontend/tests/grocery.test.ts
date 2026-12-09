@@ -23,3 +23,20 @@ test("tickedCount", () => {
   assert.equal(tickedCount(list), 2);
   assert.equal(tickedCount({ items: [], open: 0 }), 0);
 });
+
+test("boughtProgress: ticked of all, never NaN", async () => {
+  const { boughtProgress } = await import("../src/plan/grocery.ts");
+  const item = (id: number, ticked: boolean) => ({ id, name: `x${id}`, ticked });
+  assert.deepEqual(
+    boughtProgress({
+      items: [item(1, true), item(2, false), item(3, true), item(4, false)],
+      open: 2,
+    }),
+    {
+      done: 2,
+      total: 4,
+      value: 0.5,
+    },
+  );
+  assert.deepEqual(boughtProgress({ items: [], open: 0 }), { done: 0, total: 0, value: 0 });
+});

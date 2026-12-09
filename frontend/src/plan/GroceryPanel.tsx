@@ -12,10 +12,12 @@ import {
   tickGrocery,
   type GroceryItem,
 } from "../api";
-import { itemCountLabel, tickedCount } from "./grocery";
+import { CheckRow, Hero } from "../ui/Kit";
+import { boughtProgress, itemCountLabel, tickedCount } from "./grocery";
 import "./plan.css";
+import "./groceryPage.css";
 
-export function GroceryPanel() {
+export function GroceryPanel({ page = false }: { page?: boolean }) {
   const client = useQueryClient();
   const [name, setName] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -57,9 +59,20 @@ export function GroceryPanel() {
       </p>
     );
   const ticked = tickedCount(list.data);
+  const bought = boughtProgress(list.data);
 
   return (
-    <div className="plan grocery">
+    <div className={`plan grocery${page ? " grocery--page" : ""}`}>
+      {page && (
+        <Hero
+          title="Groceries"
+          summary={
+            list.data.open === 0 ? "Nothing to buy" : `${itemCountLabel(list.data.open)} to buy`
+          }
+          progress={{ value: bought.value, label: `Bought · ${bought.done} of ${bought.total}` }}
+          days={[]}
+        />
+      )}
       <form className="plan__form" onSubmit={submit}>
         <input
           ref={input}
@@ -82,31 +95,56 @@ export function GroceryPanel() {
         </p>
       )}
 
-      <ul className="grocery__items" aria-label="Grocery list">
-        {list.data.items.map((item) => (
-          <li key={item.id} className={`grocery__chip${item.ticked ? " is-on" : ""}`}>
-            <button
-              type="button"
-              className="grocery__name"
-              aria-pressed={item.ticked}
-              disabled={tick.isPending}
-              onClick={() => tick.mutate(item)}
-            >
-              {item.ticked ? "✓ " : ""}
-              {item.name}
-            </button>
-            <button
-              type="button"
-              className="grocery__remove"
-              aria-label={`Take ${item.name} off the list`}
-              disabled={remove.isPending}
-              onClick={() => remove.mutate(item.id)}
-            >
-              ×
-            </button>
-          </li>
-        ))}
-      </ul>
+      {page ? (
+        <ul className="grocery__rows" aria-label="Grocery list">
+          {list.data.items.map((item) => (
+            <li key={item.id} className="grocery__row">
+              <CheckRow
+                icon="cart"
+                name={item.name}
+                done={item.ticked}
+                busy={tick.isPending}
+                onToggle={() => tick.mutate(item)}
+              />
+              <button
+                type="button"
+                className="grocery__remove grocery__remove--row"
+                aria-label={`Take ${item.name} off the list`}
+                disabled={remove.isPending}
+                onClick={() => remove.mutate(item.id)}
+              >
+                ×
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <ul className="grocery__items" aria-label="Grocery list">
+          {list.data.items.map((item) => (
+            <li key={item.id} className={`grocery__chip${item.ticked ? " is-on" : ""}`}>
+              <button
+                type="button"
+                className="grocery__name"
+                aria-pressed={item.ticked}
+                disabled={tick.isPending}
+                onClick={() => tick.mutate(item)}
+              >
+                {item.ticked ? "✓ " : ""}
+                {item.name}
+              </button>
+              <button
+                type="button"
+                className="grocery__remove"
+                aria-label={`Take ${item.name} off the list`}
+                disabled={remove.isPending}
+                onClick={() => remove.mutate(item.id)}
+              >
+                ×
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
 
       {ticked > 0 && (
         <button

@@ -181,7 +181,7 @@ export function CheckRow({
   icon: IconName;
   name: string;
   sub?: string;
-  kind: string;
+  kind?: string;
   late?: boolean;
   done: boolean;
   onToggle: () => void;
@@ -215,7 +215,7 @@ export function CheckRow({
           {sub && <small>{sub}</small>}
         </span>
       )}
-      <span className={`kit-check__kind${late ? " is-late" : ""}`}>{kind}</span>
+      {kind && <span className={`kit-check__kind${late ? " is-late" : ""}`}>{kind}</span>}
       {noCheck ? (
         <span className="kit-check__box kit-check__box--none" aria-hidden="true" />
       ) : (
