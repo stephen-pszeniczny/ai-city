@@ -100,3 +100,7 @@
   .kit-swap__item { transition-duration: 0.2s !important; }
   .kit-masked__inner { transition: none; }
 }
+
+.kit-expand { overflow: hidden; }
+.kit-expand__head { display: block; width: 100%; padding: 14px 18px; background: none; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.kit-expand__body { padding: 0 18px 16px; }

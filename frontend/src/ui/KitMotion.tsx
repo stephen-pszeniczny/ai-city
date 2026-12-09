@@ -1,5 +1,6 @@
 // The kit's motion pieces: count-through numbers, still blur crossfades, masked rows with a
 // rubber-band edge, and the Undo toast. All of them respect Reduce Motion.
+import { motion } from "motion/react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { LOOK } from "../belt/look";
@@ -111,4 +112,28 @@ export function useUndoToast(): {
     </div>
   ) : null;
   return { show, node };
+}
+
+/** A card that grows in place (the same element expands, nothing opens on top of it). */
+export function ExpandCard({ summary, detail }: { summary: ReactNode; detail: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const reduce = useReducedMotion();
+  return (
+    <motion.div
+      layout={!reduce}
+      transition={{ duration: 0.35, ease: [0.2, 0.8, 0.2, 1] }}
+      className="kit-glass kit-expand"
+      style={{ borderRadius: 20 }}
+    >
+      <button
+        type="button"
+        className="kit-expand__head"
+        aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}
+      >
+        {summary}
+      </button>
+      {open && <div className="kit-expand__body">{detail}</div>}
+    </motion.div>
+  );
 }
