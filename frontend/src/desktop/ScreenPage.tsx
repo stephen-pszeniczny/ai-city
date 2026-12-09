@@ -182,7 +182,13 @@ export function ScreenPage({
           <AppView id={id} name={name} openApp={openApp} />
         </div>
       </OpenAppContext.Provider>
-      {snow && <SnowLayer rootRef={sectionRef} followKey={`${railOpen}-${openApp}`} />}
+      {snow && (
+        <SnowLayer
+          rootRef={sectionRef}
+          followKey={`${railOpen}-${openApp}`}
+          accent={theme.accent}
+        />
+      )}
       {snow && !reduceFlakes && <Flakes />}
       {note && (
         <p className="desktop__note" role="status">
