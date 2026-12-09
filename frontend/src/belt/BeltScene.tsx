@@ -285,7 +285,9 @@ export function BeltScene({
   // robot's (generic) work.
   const openTasks = useQuery({ queryKey: ["tasks", "open"], queryFn: () => listTasks("open") });
   const hallRows = useMemo(() => hallwayStatus(buildings.data ?? [], BUILT), [buildings.data]);
-  const atScreen = view.level === "screen";
+  // The computer page dives into the real monitor, so the monitor and robot stay put at the
+  // screen level (they used to hide to make room for the old on-screen desktop).
+  const atScreen = false;
 
   useEffect(() => {
     api.current = {
