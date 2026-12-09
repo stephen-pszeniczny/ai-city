@@ -1,7 +1,7 @@
 // The full-screen computer page: aurora glass, a push rail, and the open app. It fades in
 // over the dive (see opening.ts) and nothing of the belt shows through once it is opaque.
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 
 import { getMode, listTasks, type BuildingId } from "../api";
 import { overdueCount } from "../belt/badges";
@@ -11,7 +11,7 @@ import { useReducedMotion } from "../ui/useReducedMotion";
 import { appsFor, type App } from "./apps";
 import { AppView, isFullBleed } from "./AppView";
 import { OpenAppContext } from "./DesktopContext";
-import type { OpeningFrame } from "./opening";
+import type { FrameSource } from "./useScreenPresence";
 import { appExists, mayLeaveApp } from "./openApp";
 import { pageTheme } from "./pageTheme";
 import { Rail } from "./Rail";
@@ -27,14 +27,29 @@ const dateLabel = () =>
 export function ScreenPage({
   id,
   name,
-  frame,
+  source,
+  interactive,
   onBack,
 }: {
   id: BuildingId;
   name: string;
-  frame: OpeningFrame;
+  /** The opening animation's frames, applied straight to the elements (no re-render). */
+  source: FrameSource;
+  /** Clicks and keys count only while the page is fully open. */
+  interactive: boolean;
   onBack: () => void;
 }) {
+  const sectionRef = useRef<HTMLElement>(null);
+  const glowRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const paint = (f: { glow: number; page: number }) => {
+      if (sectionRef.current) sectionRef.current.style.opacity = String(f.page);
+      if (glowRef.current) glowRef.current.style.opacity = String(f.glow);
+    };
+    paint(source.get());
+    return source.subscribe(paint);
+  }, [source]);
+
   const apps = appsFor(id);
   const firstReady = apps.find((a) => a.ready)?.id ?? null;
   const [openApp, setOpenApp] = useState<string>(firstReady ?? "construction");
@@ -54,8 +69,8 @@ export function ScreenPage({
 
   // Keyboard and screen-reader focus moves into the open app.
   useEffect(() => {
-    paneRef.current?.focus({ preventScroll: true });
-  }, [openApp]);
+    if (interactive) paneRef.current?.focus({ preventScroll: true });
+  }, [openApp, interactive]);
 
   /** Every way of switching apps: unsaved changes are asked about first. */
   function switchTo(appId: string) {
@@ -73,7 +88,9 @@ export function ScreenPage({
 
   // Number keys 1 to 9 switch apps, except while typing in a field. Escape stays with App.tsx.
   useEffect(() => {
+    if (!interactive) return;
     const onKey = (e: KeyboardEvent) => {
+      if (e.repeat || e.defaultPrevented) return;
       const el = e.target as HTMLElement | null;
       const inTextField =
         !!el && (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName));
@@ -94,7 +111,9 @@ export function ScreenPage({
 
   return (
     <section
+      ref={sectionRef}
       className="page kit"
+      inert={!interactive}
       aria-label={`${name} computer`}
       style={
         {
@@ -102,12 +121,11 @@ export function ScreenPage({
           "--desk-accent": theme.accent,
           "--page-bar": theme.bar === "gold" ? "var(--bar-gold)" : "var(--bar-blue)",
           backgroundImage: theme.aurora,
-          opacity: frame.page,
           paddingTop: LOOK.screens.pageTop,
         } as CSSProperties
       }
     >
-      <div className="page__glow" aria-hidden="true" style={{ opacity: frame.glow }} />
+      <div className="page__glow" aria-hidden="true" ref={glowRef} />
       <Rail
         name={name}
         mark={id === "finance" ? "vault" : "station"}

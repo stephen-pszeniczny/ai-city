@@ -58,7 +58,7 @@ function BeltHome() {
   const flying = useFlying();
   const notifications = useNotifications(view.level === "belt");
   const [reducedMotion] = useState(() => matchMedia("(prefers-reduced-motion: reduce)").matches);
-  const { presence, frame } = useScreenPresence(view, reducedMotion);
+  const { presence, sceneVisible, source } = useScreenPresence(view, reducedMotion);
   const pageOpen = presence?.phase === "open";
 
   // Opening a task from the ticker: the normal flights, one level at a time, each
@@ -155,7 +155,7 @@ function BeltHome() {
             view={view}
             onOpen={open}
             notifications={notifications}
-            pageCovers={pageOpen || !frame.sceneVisible}
+            pageCovers={pageOpen || !sceneVisible}
           />
         </HoldProvider>
 
@@ -212,7 +212,8 @@ function BeltHome() {
           key={presence.id}
           id={presence.id}
           name={nameOf(presence.id)}
-          frame={frame}
+          source={source}
+          interactive={pageOpen}
           onBack={() => go(back(view))}
         />
       )}

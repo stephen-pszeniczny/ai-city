@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { canvasFrameloop, openingFrame, phaseDone } from "../src/desktop/opening.ts";
+import { canvasFrameloop, openingFrame, pageInteractive, phaseDone } from "../src/desktop/opening.ts";
 import { nextPresence, settlePresence } from "../src/desktop/presence.ts";
 
 const T = { glowStart: 0.75, glowPeak: 1.0, glowEnd: 1.6, pageStart: 0.95, pageEnd: 1.3, closeFade: 0.3, reducedFade: 0.2 };
@@ -54,4 +54,13 @@ test("settling: opening becomes open, closing ends", () => {
   assert.equal(settlePresence({ id: "planner", phase: "opening", startedAt: 0 }, 1.6, false)!.phase, "open");
   assert.equal(settlePresence({ id: "planner", phase: "closing", startedAt: 0 }, 0.6, false), null);
   assert.equal(settlePresence({ id: "planner", phase: "opening", startedAt: 0 }, 1.0, false)!.phase, "opening");
+});
+test("a flight still under way keeps the scene drawing even under the page", () => {
+  assert.equal(canvasFrameloop(false, true, true), "always");
+  assert.equal(canvasFrameloop(true, true, true), "never");
+});
+test("the page takes clicks and keys only when fully open", () => {
+  assert.equal(pageInteractive("open"), true);
+  assert.equal(pageInteractive("opening"), false);
+  assert.equal(pageInteractive("closing"), false);
 });

@@ -44,7 +44,17 @@ export function phaseDone(
   return t >= (phase === "opening" ? timing.glowEnd : timing.closeFade * 2);
 }
 
-/** The 3D scene draws unless the window is hidden or the page fully covers it. */
-export function canvasFrameloop(pageHidden: boolean, pageCovers: boolean): "always" | "never" {
-  return pageHidden || pageCovers ? "never" : "always";
+/** The 3D scene draws unless the window is hidden or the page fully covers it. A camera flight
+ *  still under way keeps it drawing: the flight only ends from a drawn frame. */
+export function canvasFrameloop(
+  pageHidden: boolean,
+  pageCovers: boolean,
+  flying = false,
+): "always" | "never" {
+  return pageHidden || (pageCovers && !flying) ? "never" : "always";
+}
+
+/** The page takes clicks and keys only once it is fully open, never while fading in or out. */
+export function pageInteractive(phase: ScreenPhase): boolean {
+  return phase === "open";
 }
