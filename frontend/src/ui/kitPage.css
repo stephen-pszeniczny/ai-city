@@ -104,3 +104,6 @@
 .kit-expand { overflow: hidden; }
 .kit-expand__head { display: block; width: 100%; padding: 14px 18px; background: none; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .kit-expand__body { padding: 0 18px 16px; }
+
+.kit-check__open { background: none; border: 0; padding: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.kit-check__open:focus-visible { outline: 2px solid var(--kit-accent, #5b8bff); outline-offset: 4px; border-radius: 8px; }

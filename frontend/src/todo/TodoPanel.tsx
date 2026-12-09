@@ -15,9 +15,11 @@ import { QuickAdd } from "./QuickAdd";
 import { TaskDetail } from "./TaskDetail";
 import { Filters, TaskList } from "./TaskList";
 import { UndoToast, type Archived } from "./UndoToast";
+import { TodoHero, TodoStats } from "./TodoHero";
 import "./todo.css";
+import "./todoPage.css";
 
-export function TodoPanel() {
+export function TodoPanel({ page = false }: { page?: boolean }) {
   const [filter, setFilter] = useState<ListFilter>("open");
   // A reminder clicked in the ticker opens straight onto its task.
   const [openId, setOpenId] = useState<number | null>(() => peekOpenTaskRequest());
@@ -74,23 +76,32 @@ export function TodoPanel() {
               ) : health.isError ? (
                 <EngineDown onRetry={() => void health.refetch()} retrying={health.isFetching} />
               ) : (
-                <>
-                  <QuickAdd />
-                  <Filters value={filter} onChange={setFilter} />
-                  <TaskList
-                    filter={filter}
-                    focusId={returnTo}
-                    onFocusHandled={(found) => {
-                      // The task may have left this list (e.g. restored while on Archived).
-                      if (!found) listHeadingRef.current?.focus();
-                      setReturnTo(null);
-                    }}
-                    onOpen={(id) => {
-                      setArchived(null);
-                      setOpenId(id);
-                    }}
-                  />
-                </>
+                <div className={page ? "todo-page" : undefined}>
+                  <div className={page ? "todo-page__main" : undefined}>
+                    {page && <TodoHero />}
+                    <QuickAdd />
+                    <Filters value={filter} onChange={setFilter} />
+                    <TaskList
+                      page={page}
+                      filter={filter}
+                      focusId={returnTo}
+                      onFocusHandled={(found) => {
+                        // The task may have left this list (e.g. restored while on Archived).
+                        if (!found) listHeadingRef.current?.focus();
+                        setReturnTo(null);
+                      }}
+                      onOpen={(id) => {
+                        setArchived(null);
+                        setOpenId(id);
+                      }}
+                    />
+                  </div>
+                  {page && (
+                    <aside className="todo-page__side" aria-label="Counts">
+                      <TodoStats />
+                    </aside>
+                  )}
+                </div>
               )}
             </div>
           </>

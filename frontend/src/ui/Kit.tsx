@@ -1,7 +1,7 @@
 // The design kit: the few building blocks every desk-computer app is made from, so
 // all screens share one look (blue, grey and black glass) and one spacing scale.
 // Styles live in kit.css; wrap a screen in <div className="kit"> to use the tokens.
-import { useState, type ButtonHTMLAttributes, type ReactNode } from "react";
+import { useState, type ButtonHTMLAttributes, type ReactNode, type Ref } from "react";
 
 import { Icon, type IconName } from "./icons";
 import { progressPercent, weekStrip, type WeekDay } from "./kitMath";
@@ -173,6 +173,9 @@ export function CheckRow({
   late = false,
   done,
   onToggle,
+  onOpen,
+  busy = false,
+  openRef,
 }: {
   icon: IconName;
   name: string;
@@ -181,6 +184,10 @@ export function CheckRow({
   late?: boolean;
   done: boolean;
   onToggle: () => void;
+  /** When given, the name is a button that opens the item. */
+  onOpen?: () => void;
+  busy?: boolean;
+  openRef?: Ref<HTMLButtonElement>;
 }) {
   const [pulse, setPulse] = useState(0);
   return (
@@ -188,15 +195,29 @@ export function CheckRow({
       <span className="kit-check__tile">
         <Icon name={icon} size={18} />
       </span>
-      <span className="kit-check__name">
-        {name}
-        {sub && <small>{sub}</small>}
-      </span>
+      {onOpen ? (
+        <button
+          type="button"
+          ref={openRef}
+          className="kit-check__name kit-check__open"
+          onClick={onOpen}
+          aria-label={`Open “${name}”`}
+        >
+          {name}
+          {sub && <small>{sub}</small>}
+        </button>
+      ) : (
+        <span className="kit-check__name">
+          {name}
+          {sub && <small>{sub}</small>}
+        </span>
+      )}
       <span className={`kit-check__kind${late ? " is-late" : ""}`}>{kind}</span>
       <button
         type="button"
         role="checkbox"
         aria-checked={done}
+        disabled={busy}
         aria-label={`${done ? "Untick" : "Tick"} ${name}`}
         className="kit-check__box"
         onClick={() => {
