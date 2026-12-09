@@ -25,7 +25,8 @@ import { back, otherStationRoom, parsePath, toPath, type View } from "./belt/lev
 import { LevelUpCard } from "./belt/LevelUpCard";
 import { levelUp } from "./belt/levelUpRun";
 import { confirmLeave, isDirty, setDirty } from "./leaveGuard";
-import { Desktop } from "./desktop/Desktop";
+import { ScreenPage } from "./desktop/ScreenPage";
+import { useScreenPresence } from "./desktop/useScreenPresence";
 import { stepsToTask } from "./notifications/journey";
 import { Ticker } from "./notifications/Ticker";
 import { useNotifications } from "./notifications/useNotifications";
@@ -57,6 +58,8 @@ function BeltHome() {
   const flying = useFlying();
   const notifications = useNotifications(view.level === "belt");
   const [reducedMotion] = useState(() => matchMedia("(prefers-reduced-motion: reduce)").matches);
+  const { presence, sceneVisible, source } = useScreenPresence(view, reducedMotion);
+  const pageOpen = presence?.phase === "open";
 
   // Opening a task from the ticker: the normal flights, one level at a time, each
   // step waiting for the camera to finish the last one.
@@ -145,57 +148,73 @@ function BeltHome() {
 
   return (
     <>
-      <HoldProvider hold={view.level === "screen"}>
-        <BeltCanvas view={view} onOpen={open} notifications={notifications} />
-      </HoldProvider>
+      {/* The belt behind the computer page: no Tab or screen-reader access while it is open. */}
+      <div style={{ display: "contents" }} inert={pageOpen}>
+        <HoldProvider hold={view.level === "screen"}>
+          <BeltCanvas
+            view={view}
+            onOpen={open}
+            notifications={notifications}
+            pageCovers={pageOpen || !sceneVisible}
+          />
+        </HoldProvider>
 
-      {view.level !== "belt" && (
-        <button type="button" className="belt__back" onClick={() => go(back(view))}>
-          <span aria-hidden="true">‹</span>{" "}
-          {view.level === "screen" ? nameOf(view.id) || "Back" : "Belt"}
-        </button>
-      )}
+        {view.level === "building" && (
+          <button type="button" className="belt__back" onClick={() => go(back(view))}>
+            <span aria-hidden="true">‹</span> Belt
+          </button>
+        )}
 
-      {view.level === "building" && otherStationRoom(view.id) && (
-        <button
-          type="button"
-          className="belt__back belt__next"
-          onClick={() => go({ level: "building", id: otherStationRoom(view.id)! })}
-        >
-          {nameOf(otherStationRoom(view.id)!)} <span aria-hidden="true">›</span>
-        </button>
-      )}
-
-      {view.level === "building" && (
-        <div className="belt__inside">
-          <h1 className="belt__inside-name">{nameOf(view.id)}</h1>
+        {view.level === "building" && otherStationRoom(view.id) && (
           <button
             type="button"
-            className="belt__use"
-            disabled={flying}
-            aria-disabled={flying}
-            onClick={() => go({ level: "screen", id: view.id })}
+            className="belt__back belt__next"
+            onClick={() => go({ level: "building", id: otherStationRoom(view.id)! })}
           >
-            Use the computer
+            {nameOf(otherStationRoom(view.id)!)} <span aria-hidden="true">›</span>
           </button>
-        </div>
-      )}
+        )}
 
-      {view.level === "building" && (
-        <BuildingXpBar key={view.id} id={view.id} name={nameOf(view.id)} />
-      )}
+        {view.level === "building" && (
+          <div className="belt__inside">
+            <h1 className="belt__inside-name">{nameOf(view.id)}</h1>
+            <button
+              type="button"
+              className="belt__use"
+              disabled={flying}
+              aria-disabled={flying}
+              onClick={() => go({ level: "screen", id: view.id })}
+            >
+              Use the computer
+            </button>
+          </div>
+        )}
 
-      {view.level === "building" && <LevelUpCard key={`card-${view.id}`} id={view.id} />}
+        {view.level === "building" && (
+          <BuildingXpBar key={view.id} id={view.id} name={nameOf(view.id)} />
+        )}
 
-      {view.level === "screen" && <Desktop key={view.id} id={view.id} name={nameOf(view.id)} />}
+        {view.level === "building" && <LevelUpCard key={`card-${view.id}`} id={view.id} />}
 
-      {/* Reminders: on the belt and inside buildings, not on the computer screen. */}
-      {view.level !== "screen" && (
-        <Ticker
-          items={notifications.items}
-          reducedMotion={reducedMotion}
-          onOpen={openTask}
-          onDismiss={notifications.dismiss}
+        {/* Reminders: on the belt and inside buildings, not on the computer screen. */}
+        {view.level !== "screen" && (
+          <Ticker
+            items={notifications.items}
+            reducedMotion={reducedMotion}
+            onOpen={openTask}
+            onDismiss={notifications.dismiss}
+          />
+        )}
+      </div>
+
+      {presence && (
+        <ScreenPage
+          key={presence.id}
+          id={presence.id}
+          name={nameOf(presence.id)}
+          source={source}
+          interactive={pageOpen}
+          onBack={() => go(back(view))}
         />
       )}
     </>

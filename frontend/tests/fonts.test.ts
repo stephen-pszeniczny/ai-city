@@ -26,11 +26,17 @@ test("every @font-face uses font-display: swap", () => {
 });
 
 test("font variables end in the system fallback stack", () => {
-  for (const name of ["font-ui", "font-display"]) {
+  for (const name of ["font-ui", "font-display", "font-num"]) {
     const m = fonts.match(new RegExp(`--${name}:\\s*([^;]+);`));
     assert.ok(m, `--${name} is declared`);
     assert.match(m[1].trim(), /system-ui, sans-serif$/);
   }
+});
+
+test("Tanker is the display face and numbers use the Mac's own font", () => {
+  assert.match(fonts, /font-family:\s*"Tanker"/);
+  assert.match(fonts, /--font-display:\s*"Tanker"/);
+  assert.match(fonts, /--font-num:\s*-apple-system,\s*system-ui/);
 });
 
 test("styles.css sets tabular numbers and balanced headings", () => {

@@ -296,7 +296,7 @@ test("the pieces are joined up: watching, announcing, redrawing, abandoning", ()
   const source = (path: string) => readFileSync(new URL(`../src/${path}`, import.meta.url), "utf8");
   assert.match(source("main.tsx"), /^watchMode\(queryClient\);/m);
   // Every desk app is rebuilt: forms, an uploaded statement, a week kept on screen.
-  assert.match(source("desktop/Desktop.tsx"), /key=\{`\$\{openApp\}-\$\{mode\}`\}/);
+  assert.match(source("desktop/ScreenPage.tsx"), /key=\{`\$\{openApp\}-\$\{mode\}`\}/);
   assert.match(source("notifications/useNotifications.ts"), /trip: visibleTrip\(/);
   assert.match(source("belt/ModeSwitch.tsx"), /onSuccess: \(now\) => \{\s+announceMode\(now\);/);
   assert.match(source("career/CareerGate.tsx"), /<Fragment key=\{mode\.data\}>\{children\}</);

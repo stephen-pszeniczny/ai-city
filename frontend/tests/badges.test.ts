@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { plannerBadge } from "../src/belt/badges.ts";
+import { overdueCount, plannerBadge } from "../src/belt/badges.ts";
 import { BUILT } from "../src/belt/built.ts";
 
 type T = Parameters<typeof plannerBadge>[0][number];
@@ -62,4 +62,14 @@ test("check-in due sits between overdue and stale", () => {
   assert.equal(plannerBadge([task({ stale: true })], now, true), "Check-in due");
   assert.equal(plannerBadge([], now, true), "Check-in due");
   assert.equal(plannerBadge([task({ stale: true })], now, false), "1 stale");
+});
+
+test("overdueCount counts only open tasks due before today", () => {
+  const tasks = [
+    task({ goal_date: "2026-11-14" }), // overdue
+    task({ goal_date: "2026-11-15" }), // due today
+    task({ goal_date: "2026-11-10", status: "done" }),
+    task({}), // no date
+  ];
+  assert.equal(overdueCount(tasks, now), 1);
 });

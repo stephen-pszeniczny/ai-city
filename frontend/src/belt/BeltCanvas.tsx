@@ -9,7 +9,9 @@ import { Component, useEffect, useRef, useState, type CSSProperties, type ReactN
 
 import { getBuildings, type BuildingId } from "../api";
 import { useSampleReminder } from "../todo/useMode";
+import { canvasFrameloop } from "../desktop/opening";
 import { BeltScene } from "./BeltScene";
+import { useFlying } from "./useFlying";
 import { BeltXpBubble } from "./BeltXpBubble";
 import { BELT_HOME, CameraRig, type SceneApi } from "./CameraRig";
 import { flightState } from "./flightState";
@@ -39,12 +41,16 @@ export function BeltCanvas({
   view,
   onOpen,
   notifications,
+  pageCovers = false,
 }: {
   view: View;
   onOpen: (id: BuildingId) => void;
   notifications: Notifications;
+  /** The full-screen computer page hides the scene: stop drawing it. */
+  pageCovers?: boolean;
 }) {
   const hidden = usePageHidden();
+  const cameraFlying = useFlying();
   const labels = useRef<LabelElements>(new Map());
   const api = useRef<SceneApi | null>(null);
   const trafficLabel = useRef<HTMLDivElement>(null);
@@ -80,7 +86,7 @@ export function BeltCanvas({
         {sceneReady && (
           <Canvas
             className="belt__canvas"
-            frameloop={hidden ? "never" : "always"}
+            frameloop={canvasFrameloop(hidden, pageCovers, cameraFlying)}
             dpr={[1, qualityPreset(LOOK.quality.level).dprMax]}
             gl={{ antialias: false, powerPreference: "high-performance", stencil: true }}
             camera={{ fov: 38, near: 0.5, far: 20000, position: [...BELT_HOME.position] }}
