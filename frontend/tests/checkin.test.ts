@@ -5,6 +5,7 @@ import { test } from "node:test";
 import type { PlanBlock, PlanWeek, Task, UsualEvent } from "../src/api.ts";
 import {
   addedEvents,
+  blockForDrop,
   chipState,
   needsAttention,
   STUDY_CHIP,
@@ -116,4 +117,28 @@ test("the Study chip shows only while days are open, filled in for the first one
     ...STUDY_CHIP,
     day: "2026-12-03",
   });
+});
+
+test("blockForDrop: a chip dropped on a day becomes that day's new block", () => {
+  const hockey: UsualEvent = {
+    title: "Hockey",
+    kind: "event",
+    day: "2026-12-15",
+    start: "21:00",
+    end: "23:00",
+  };
+  assert.deepEqual(blockForDrop(hockey, "2026-12-17", "2026-12-14"), {
+    week_start: "2026-12-14",
+    day: "2026-12-17",
+    start: "21:00",
+    end: "23:00",
+    title: "Hockey",
+    kind: "event",
+  });
+});
+test("blockForDrop works for the Study chip's fields too", () => {
+  const b = blockForDrop(STUDY_CHIP, "2026-12-16", "2026-12-14");
+  assert.equal(b.title, "Study");
+  assert.equal(b.kind, "other");
+  assert.equal(b.day, "2026-12-16");
 });

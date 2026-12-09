@@ -1,0 +1,33 @@
+/* The Sunday check-in week builder. Colours in oklch. */
+.ci { display: grid; gap: 14px; --k-work: oklch(0.62 0.17 264); --k-commute: oklch(0.62 0.15 295); --k-gym: oklch(0.7 0.14 165); --k-event: oklch(0.65 0.17 10); --k-side_work: oklch(0.7 0.11 215); --k-build: oklch(0.78 0.13 85); --k-other: oklch(0.55 0.03 265); }
+.ci__row { display: grid; grid-template-columns: 230px minmax(0, 1fr) 200px; gap: 14px; align-items: start; }
+.ci__left, .ci__right { display: grid; gap: 14px; min-width: 0; }
+.ci__card { padding: 14px 16px; display: grid; gap: 10px; min-width: 0; }
+.ci__h { margin: 0; font-size: 15px; }
+.ci__chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.ci__chip { padding: 7px 12px; border-radius: 99px; border: 1px solid rgba(255, 255, 255, 0.12); background: rgba(255, 255, 255, 0.08); color: inherit; font: inherit; font-size: 13px; cursor: pointer; }
+.ci__chip[draggable="true"] { cursor: grab; }
+.ci__chip:disabled { opacity: 0.45; cursor: default; }
+.ci__chip.is-on { background: oklch(0.5 0.17 264 / 0.4); border-color: oklch(0.72 0.14 264); cursor: default; }
+.ci__chip.is-armed { outline: 2px solid oklch(0.82 0.1 264); background: oklch(0.5 0.17 264 / 0.35); }
+.ci__chip:focus-visible, .ci__drop:focus-visible, .ci__x:focus-visible { outline: 2px solid oklch(0.82 0.1 264); outline-offset: 2px; }
+.ci__hint, .ci__pill { justify-self: start; font-size: 12px; padding: 3px 10px; border-radius: 99px; background: rgba(255, 255, 255, 0.09); }
+.ci__board { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; }
+.ci__day { padding: 10px 8px; min-width: 0; }
+.ci__day.is-today { outline: 2px solid oklch(0.72 0.14 264); }
+.ci__dayh { margin: 0 0 6px; font-size: 13px; }
+.ci__cap { display: flex; justify-content: space-between; align-items: center; gap: 4px; margin-bottom: 5px; padding: 5px 7px; border-radius: 9px; border-left: 3px solid var(--k); background: color-mix(in oklch, var(--k) 28%, transparent); font-size: 12px; overflow: hidden; }
+.ci__cap small { opacity: 0.6; }
+.ci__cap--work { --k: var(--k-work); } .ci__cap--commute { --k: var(--k-commute); } .ci__cap--gym { --k: var(--k-gym); }
+.ci__cap--event { --k: var(--k-event); } .ci__cap--side_work { --k: var(--k-side_work); } .ci__cap--build { --k: var(--k-build); } .ci__cap--other { --k: var(--k-other); }
+.ci__x { background: none; border: 0; color: inherit; cursor: pointer; opacity: 0.7; font-size: 15px; line-height: 1; padding: 0 2px; }
+.ci__drop { width: 100%; margin-top: 4px; padding: 6px 4px; border: 1.5px dashed rgba(255, 255, 255, 0.28); border-radius: 9px; background: none; color: inherit; font: inherit; font-size: 11.5px; opacity: 0.6; cursor: pointer; }
+.ci__drop.is-ready { opacity: 1; border-color: oklch(0.82 0.1 264); background: oklch(0.5 0.17 264 / 0.2); }
+.ci__counts { display: grid; gap: 8px; }
+.ci__counts div { padding: 10px; border-radius: 12px; background: rgba(255, 255, 255, 0.06); text-align: center; font-size: 12px; }
+.ci__counts b { display: block; font-family: var(--font-num); font-size: 26px; font-weight: 600; }
+.ci__counts .is-late b { color: oklch(0.8 0.12 20); }
+.ci__finish { display: flex; justify-content: flex-end; align-items: center; gap: 12px; }
+.ci__cta { padding: 12px 26px; border: 0; border-radius: 14px; background: oklch(0.55 0.2 264); color: #fff; font: inherit; font-weight: 700; cursor: pointer; box-shadow: 0 0 18px oklch(0.55 0.2 264 / 0.5); }
+.ci__cta:disabled { opacity: 0.6; cursor: default; }
+@media (max-width: 1250px) { .ci__row { grid-template-columns: 220px minmax(0, 1fr); } .ci__right { grid-column: 1 / -1; grid-template-columns: 1fr; } .ci__board { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
