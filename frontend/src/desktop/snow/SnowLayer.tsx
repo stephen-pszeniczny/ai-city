@@ -6,6 +6,7 @@ import { useCallback, useId, useLayoutEffect, useRef, useState, type RefObject }
 import { LOOK } from "../../belt/look";
 import { useReducedMotion } from "../../ui/useReducedMotion";
 import { snowShape, surfaceAt, type SnowShape } from "./snowShape";
+import { Snowman } from "./Snowman";
 import { Tree } from "./Tree";
 import "./snow.css";
 
@@ -21,9 +22,12 @@ type PanelSnow = {
 export function SnowLayer({
   rootRef,
   followKey,
+  accent,
 }: {
   rootRef: RefObject<HTMLElement | null>;
   followKey: unknown;
+  /** The building's colour: the snowman's robot and hat band. */
+  accent: string;
 }) {
   const reduce = useReducedMotion();
   const uid = useId().replace(/:/g, "");
@@ -129,6 +133,17 @@ export function SnowLayer({
       })}
       {panels.map((p) =>
         p.tree ? <Tree key={`t${p.key}`} left={p.tree.left} base={p.tree.base} /> : null,
+      )}
+      {panels.map((p) =>
+        p.tree ? (
+          <Snowman
+            key={`s${p.key}`}
+            left={p.left}
+            width={p.width}
+            groundAt={(f) => p.top - surfaceAt(p.shape, p.shape.margin + p.width * f) + 3}
+            accent={accent}
+          />
+        ) : null,
       )}
     </div>
   );

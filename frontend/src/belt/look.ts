@@ -301,6 +301,28 @@ export const LOOK = {
     narrowFlat: 140,
     /** Where the tree stands along the main panel (0 = left edge, 1 = right edge). */
     treeAt: 0.8,
+    /** The snowman scene: seconds per step, where it may stand, and how many chunks it breaks into. */
+    snowman: {
+      /** It starts once the page has been open this long (at most once per visit). */
+      startAfterSeconds: 20,
+      /** It stands somewhere between these fractions of the panel width (clear of the tree). */
+      stopMin: 0.15,
+      stopMax: 0.55,
+      push: 3.4,
+      pause: 0.35,
+      back: 0.6,
+      roll: 0.9,
+      lift: 1.1,
+      settle: 0.25,
+      face: 2.24,
+      flyOff: 1.6,
+      stand: 4.5,
+      wobble: 0.5,
+      tip: 0.9,
+      spread: 3.0,
+      merge: 4.0,
+      chunks: 7,
+    },
   },
 
   /** The large asteroids' surface: glowing mineral veins and the night-side rim light. */
