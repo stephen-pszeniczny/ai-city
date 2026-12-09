@@ -4,3 +4,4 @@
 .grocery__row { position: relative; }
 .grocery__row .kit-check { padding-right: 48px; }
 .grocery__remove--row { position: absolute; right: 14px; top: 50%; transform: translateY(-50%); }
+.grocery--page .kit-hero__days:empty { display: none; }

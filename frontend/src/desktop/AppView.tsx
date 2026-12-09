@@ -34,7 +34,7 @@ export function AppView({ id, name, openApp }: { id: BuildingId; name: string; o
       ) : openApp === "checkin" ? (
         <CheckinPanel />
       ) : openApp === "grocery" ? (
-        <GroceryPanel page />
+        <GroceryPanel />
       ) : openApp === "sidework" ? (
         <SideWorkPanel />
       ) : openApp === "income" ? (
