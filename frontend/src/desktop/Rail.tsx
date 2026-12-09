@@ -48,6 +48,7 @@ export function Rail({
       className={`rail${open ? " rail--open" : ""}`}
       aria-label="Apps"
       data-snow={snow ? LOOK.snow.maxHeights.rail : undefined}
+      data-snow-mound={snow ? "1" : undefined}
       style={{ width: railWidth(open), transitionDuration: `${LOOK.screens.rail.seconds}s` }}
       onPointerEnter={() => onOpenChange(true)}
       onPointerLeave={() => onOpenChange(false)}

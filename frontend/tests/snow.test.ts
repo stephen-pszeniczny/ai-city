@@ -69,3 +69,6 @@ test("a bad stored snow mode falls back to auto, and the toggle cycles", () => {
   assert.equal(nextSnowMode("on"), "auto");
   assert.equal(nextSnowMode("auto"), "off");
 });
+test("a forced mound keeps the same shape type at any width (the rail while it slides)", () => {
+  for (const width of [64, 184, 248, 900]) assert.equal(snowShape({ width, radius: 22, maxH: 9, seed: 3, mound: true }).tiny, true);
+});

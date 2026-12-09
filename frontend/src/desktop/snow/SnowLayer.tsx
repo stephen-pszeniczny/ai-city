@@ -1,7 +1,7 @@
 // Draws the snow on every panel marked `data-snow` inside `rootRef`, and the tree on the one
 // marked `data-tree`. It measures the panels, so the snow follows them when they resize, and
 // rebuilds every frame while the rail slides (the `followKey` changes when it does).
-import { useCallback, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { useCallback, useId, useLayoutEffect, useRef, useState, type RefObject } from "react";
 
 import { LOOK } from "../../belt/look";
 import { useReducedMotion } from "../../ui/useReducedMotion";
@@ -26,6 +26,7 @@ export function SnowLayer({
   followKey: unknown;
 }) {
   const reduce = useReducedMotion();
+  const uid = useId().replace(/:/g, "");
   const baseSeed = useRef(Math.floor(Math.random() * 1e6) + 1);
   const [panels, setPanels] = useState<PanelSnow[]>([]);
 
@@ -43,6 +44,7 @@ export function SnowLayer({
         radius,
         maxH: Number(el.dataset.snow) || 16,
         seed: baseSeed.current + i * 101,
+        mound: el.dataset.snowMound === "1",
       });
       const left = R.left - A.left,
         top = R.top - A.top;
@@ -51,7 +53,7 @@ export function SnowLayer({
         const x = shape.margin + R.width * LOOK.snow.treeAt;
         tree = {
           left: left + R.width * LOOK.snow.treeAt,
-          base: top - surfaceAt(shape, x + 30) + 3,
+          base: top - surfaceAt(shape, x + 65) + 3,
         };
       }
       next.push({ key: i, left, top, width: R.width, shape, tree });
@@ -95,7 +97,7 @@ export function SnowLayer({
     <div className="snow-layer" aria-hidden="true">
       {panels.map((p) => {
         const { shape } = p;
-        const id = `snow-g-${p.key}`;
+        const id = `${uid}-g${p.key}`;
         return (
           <svg
             key={p.key}

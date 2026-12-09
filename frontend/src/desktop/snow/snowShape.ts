@@ -3,7 +3,14 @@
 // `margin` (the panel's left edge) to `margin + width`; y = `top` is the panel's top edge.
 import { LOOK } from "../../belt/look.ts";
 
-export type SnowInput = { width: number; radius: number; maxH: number; seed: number };
+export type SnowInput = {
+  width: number;
+  radius: number;
+  maxH: number;
+  seed: number;
+  /** Always one smooth mound (the rail: its width changes, so its shape must not jump). */
+  mound?: boolean;
+};
 export type SnowShape = {
   /** Drift height at each sample (px above the panel's top edge). */
   h: number[];
@@ -38,14 +45,14 @@ const f2 = (n: number) => n.toFixed(2);
 /** An array read that is always a number (the arrays here are sized before they are read). */
 const at = (a: readonly number[], i: number): number => a[i] ?? 0;
 
-export function snowShape({ width, radius, maxH, seed }: SnowInput): SnowShape {
+export function snowShape({ width, radius, maxH, seed, mound }: SnowInput): SnowShape {
   const rnd = makeRng(seed);
   const W = Math.max(0, Number.isFinite(width) ? width : 0);
   const r = Math.max(1, Math.min(radius, W / 2 || 1));
   const m = MARGIN;
   const top = maxH + 10;
   const flat = W - 2 * r;
-  const tiny = flat < LOOK.snow.narrowFlat;
+  const tiny = mound === true || flat < LOOK.snow.narrowFlat;
   const N = tiny ? 9 : Math.max(12, Math.round(W / 9));
   const fx0 = m + r;
   const fx1 = Math.max(fx0, m + W - r);
