@@ -18,6 +18,7 @@ import { Rail } from "./Rail";
 import { appForKey } from "./railKeys";
 import "./desktop.css";
 import "./appsOnKit.css";
+import "../ui/kitPage.css";
 import "./screenPage.css";
 
 const dateLabel = () =>

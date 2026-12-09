@@ -1,10 +1,12 @@
 // The design kit: the few building blocks every desk-computer app is made from, so
 // all screens share one look (blue, grey and black glass) and one spacing scale.
 // Styles live in kit.css; wrap a screen in <div className="kit"> to use the tokens.
-import type { ButtonHTMLAttributes, ReactNode } from "react";
+import { useState, type ButtonHTMLAttributes, type ReactNode } from "react";
 
-import { progressPercent } from "./kitMath";
+import { Icon, type IconName } from "./icons";
+import { progressPercent, weekStrip, type WeekDay } from "./kitMath";
 import "./kit.css";
+import "./kitPage.css";
 
 type GlassButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
   active?: boolean;
@@ -76,16 +78,145 @@ export function Section({ title, children }: { title: string; children: ReactNod
   );
 }
 
-/** A thin bar filled to `value` (0..1). */
-export function ProgressBar({ value, label }: { value: number; label?: string }) {
+/** The glossy capsule bar, filled to `value` (0..1). Blue to ice, or gold to ice in the Vault.
+ *  Without a `tone` it follows the page's own bar colour. */
+export function CapsuleBar({
+  value,
+  tone,
+  label,
+}: {
+  value: number;
+  tone?: "blue" | "gold";
+  label?: string;
+}) {
+  const fill = tone ? `var(--bar-${tone})` : undefined;
   return (
     <div
-      className="kit-progress"
+      className="kit-capsule"
       role="progressbar"
+      aria-valuemin={0}
+      aria-valuemax={100}
       aria-valuenow={Math.round(value * 100)}
       aria-label={label}
     >
-      <span className="kit-progress__fill" style={{ width: progressPercent(value) }} />
+      <span
+        className="kit-capsule__fill"
+        style={{ width: progressPercent(value), ...(fill ? { background: fill } : {}) }}
+      />
+    </div>
+  );
+}
+
+/** The old thin bar's name: every existing app now gets the capsule. */
+export function ProgressBar({ value, label }: { value: number; label?: string }) {
+  return <CapsuleBar value={value} label={label} />;
+}
+
+/** A frosted panel. */
+export function GlassPanel({
+  children,
+  className = "",
+}: {
+  children: ReactNode;
+  className?: string;
+}) {
+  return <div className={`kit-glass ${className}`.trim()}>{children}</div>;
+}
+
+/** The big day heading: title and date, a one-line summary, a week capsule bar and the day strip. */
+export function Hero({
+  title,
+  date,
+  summary,
+  progress,
+  days = weekStrip(new Date()),
+}: {
+  title: string;
+  date?: string;
+  summary?: string;
+  progress?: { value: number; label: string };
+  days?: WeekDay[];
+}) {
+  return (
+    <GlassPanel className="kit-hero">
+      <h1 className="kit-hero__title">
+        {title}
+        {date && <span className="kit-hero__date">{date}</span>}
+      </h1>
+      {summary && <p className="kit-hero__summary">{summary}</p>}
+      {progress && (
+        <div className="kit-hero__week">
+          <CapsuleBar value={progress.value} label={progress.label} />
+          <div className="kit-hero__weekline num">
+            <span>{progress.label}</span>
+            <span>{progressPercent(progress.value)}</span>
+          </div>
+        </div>
+      )}
+      <div className="kit-hero__days" aria-hidden="true">
+        {days.map((d) => (
+          <span key={d.label} className={`kit-hero__day is-${d.state}`}>
+            {d.label} {d.day}
+          </span>
+        ))}
+      </div>
+    </GlassPanel>
+  );
+}
+
+/** One checklist row: icon tile, name with subline, kind chip, round check on the right. */
+export function CheckRow({
+  icon,
+  name,
+  sub,
+  kind,
+  late = false,
+  done,
+  onToggle,
+}: {
+  icon: IconName;
+  name: string;
+  sub?: string;
+  kind: string;
+  late?: boolean;
+  done: boolean;
+  onToggle: () => void;
+}) {
+  const [pulse, setPulse] = useState(0);
+  return (
+    <div className={`kit-check${done ? " is-done" : ""}`}>
+      <span className="kit-check__tile">
+        <Icon name={icon} size={18} />
+      </span>
+      <span className="kit-check__name">
+        {name}
+        {sub && <small>{sub}</small>}
+      </span>
+      <span className={`kit-check__kind${late ? " is-late" : ""}`}>{kind}</span>
+      <button
+        type="button"
+        role="checkbox"
+        aria-checked={done}
+        aria-label={`${done ? "Untick" : "Tick"} ${name}`}
+        className="kit-check__box"
+        onClick={() => {
+          if (!done) setPulse((n) => n + 1);
+          onToggle();
+        }}
+      >
+        {pulse > 0 && <i key={pulse} className="kit-check__ring" aria-hidden="true" />}
+      </button>
+    </div>
+  );
+}
+
+/** Grey placeholder lines shown while data loads. */
+export function Skeleton({ lines = 3 }: { lines?: number }) {
+  return (
+    <div className="kit-skeleton" aria-hidden="true">
+      {Array.from({ length: lines }, (_, i) => (
+        <span key={i} style={{ width: `${92 - ((i * 17) % 40)}%` }} />
+      ))}
     </div>
   );
 }
