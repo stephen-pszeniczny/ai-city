@@ -1,7 +1,7 @@
 // Helpers for the Sunday check-in: what each usual-event chip can do, which to-dos
 // need attention before the week starts, and the events already added to the week.
 // Days are "YYYY-MM-DD" strings, which sort like the dates they name.
-import type { PlanBlock, PlanKind, PlanWeek, Task, UsualEvent } from "../api";
+import type { NewPlanBlock, PlanBlock, PlanKind, PlanWeek, Task, UsualEvent } from "../api";
 import { addDays, isPast } from "./week.ts";
 
 /** What the Study chip fills the event form with. Study has no block kind of its own. */
@@ -60,4 +60,20 @@ export function addedEvents(week: PlanWeek): PlanBlock[] {
     .flatMap((d) => d.blocks)
     .filter((b) => b.source === "added")
     .sort((a, b) => a.day.localeCompare(b.day) || a.start.localeCompare(b.start));
+}
+
+/** The new block for a chip dropped (or clicked) onto a day of the week. */
+export function blockForDrop(
+  event: Pick<UsualEvent, "title" | "kind" | "start" | "end">,
+  day: string,
+  weekStart: string,
+): NewPlanBlock {
+  return {
+    week_start: weekStart,
+    day,
+    start: event.start,
+    end: event.end,
+    title: event.title,
+    kind: event.kind,
+  };
 }
