@@ -1,0 +1,7 @@
+/* The grocery list on the computer page: hero, add row, tickable rows. */
+.grocery--page { display: grid; gap: 14px; }
+.grocery__rows { list-style: none; margin: 0; padding: 0; display: grid; }
+.grocery__row { position: relative; }
+.grocery__row .kit-check { padding-right: 48px; }
+.grocery__remove--row { position: absolute; right: 14px; top: 50%; transform: translateY(-50%); }
+.grocery--page .kit-hero__days:empty { display: none; }

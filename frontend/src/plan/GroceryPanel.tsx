@@ -12,8 +12,10 @@ import {
   tickGrocery,
   type GroceryItem,
 } from "../api";
-import { itemCountLabel, tickedCount } from "./grocery";
+import { CheckRow, Hero } from "../ui/Kit";
+import { boughtProgress, itemCountLabel, tickedCount } from "./grocery";
 import "./plan.css";
+import "./groceryPage.css";
 
 export function GroceryPanel() {
   const client = useQueryClient();
@@ -41,7 +43,14 @@ export function GroceryPanel() {
     onSuccess: done,
     onError,
   });
-  const remove = useMutation({ mutationFn: removeGrocery, onSuccess: done, onError });
+  const remove = useMutation({
+    mutationFn: removeGrocery,
+    onSuccess: () => {
+      input.current?.focus(); // the row (and its button) is gone; keep keyboard focus on the page
+      done();
+    },
+    onError,
+  });
   const clear = useMutation({ mutationFn: clearTickedGrocery, onSuccess: done, onError });
 
   function submit(e: FormEvent) {
@@ -57,9 +66,22 @@ export function GroceryPanel() {
       </p>
     );
   const ticked = tickedCount(list.data);
+  const bought = boughtProgress(list.data);
 
   return (
-    <div className="plan grocery">
+    <div className="plan grocery grocery--page">
+      <Hero
+        title="Groceries"
+        summary={
+          list.data.open === 0 ? "Nothing to buy" : `${itemCountLabel(list.data.open)} to buy`
+        }
+        progress={
+          bought.total > 0
+            ? { value: bought.value, label: `Bought · ${bought.done} of ${bought.total}` }
+            : undefined
+        }
+        days={[]}
+      />
       <form className="plan__form" onSubmit={submit}>
         <input
           ref={input}
@@ -82,22 +104,19 @@ export function GroceryPanel() {
         </p>
       )}
 
-      <ul className="grocery__items" aria-label="Grocery list">
+      <ul className="grocery__rows" aria-label="Grocery list">
         {list.data.items.map((item) => (
-          <li key={item.id} className={`grocery__chip${item.ticked ? " is-on" : ""}`}>
+          <li key={item.id} className="grocery__row">
+            <CheckRow
+              icon="cart"
+              name={item.name}
+              done={item.ticked}
+              busy={tick.isPending && tick.variables?.id === item.id}
+              onToggle={() => tick.mutate(item)}
+            />
             <button
               type="button"
-              className="grocery__name"
-              aria-pressed={item.ticked}
-              disabled={tick.isPending}
-              onClick={() => tick.mutate(item)}
-            >
-              {item.ticked ? "✓ " : ""}
-              {item.name}
-            </button>
-            <button
-              type="button"
-              className="grocery__remove"
+              className="grocery__remove grocery__remove--row"
               aria-label={`Take ${item.name} off the list`}
               disabled={remove.isPending}
               onClick={() => remove.mutate(item.id)}
