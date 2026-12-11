@@ -235,10 +235,10 @@ def _finance(conn: sqlite3.Connection, tz: tzinfo | None) -> int:
 
 
 def _jobs(conn: sqlite3.Connection, tz: tzinfo | None) -> int:
-    checks = conn.execute("SELECT checked_at FROM platform_checks")
+    checks = conn.execute("SELECT checked_at FROM platform_checks WHERE undone_at IS NULL")
     return (
         xp_rules.CHECK_XP * _capped_per_day(checks, tz, xp_rules.CHECKS_PER_DAY)
-        + xp_rules.PROJECT_XP * _count(conn, "job_projects")
+        + xp_rules.PROJECT_XP * _count(conn, "job_projects WHERE archived_at IS NULL")
         + xp_rules.PROJECT_STAGE_XP * _project_stages(conn)
         + xp_rules.PROFILE_REFRESH_XP * _refresh_months(conn, tz)
     )

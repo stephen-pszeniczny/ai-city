@@ -483,7 +483,9 @@ def test_sample_jobs_seed():
             "quasar": "applied",
             "comet": "not_applied",
         }
-        assert [c.id for c in store.due()] == ["nimbus"]
+        # Weekly rule: on Tuesday only Orbit (checked Monday) is done; the other two were
+        # last checked on Friday and Sunday, the week before.
+        assert [c.id for c in store.due()] == ["nimbus", "quasar"]
         # Nimbus by age and resume version, Quasar by resume version only.
         assert [c.id for c in cards if c.refresh_due] == ["nimbus", "quasar"]
         statuses = sorted(p.status for p in store.projects())

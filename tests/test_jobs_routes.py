@@ -154,9 +154,11 @@ def test_badge_plural_and_none_due(tmp_path, monkeypatch):
     assert c.get("/api/jobs/badge").json() == {"text": None}
 
 
-def test_a_status_change_starts_the_check_clock(client):
+def test_moving_to_applied_makes_a_platform_due_this_week(client):
+    before = [c["id"] for c in client.get("/api/jobs/platforms").json()["due"]]
     client.put("/api/jobs/platforms/platform_b/status", json={"status": "applied"})
-    assert [c["id"] for c in client.get("/api/jobs/platforms").json()["due"]] == ["platform_a"]
+    after = [c["id"] for c in client.get("/api/jobs/platforms").json()["due"]]
+    assert "platform_b" in after and "platform_b" not in before
 
 
 def test_badge_null_without_jobs(tmp_path, monkeypatch):

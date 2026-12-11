@@ -1,9 +1,11 @@
 """Opportunity Office: the platform roster, check rounds, profiles and the opportunity log.
 
 A platform's status is its latest status event, or the settings' start_status when it
-has none. Each status (except not_applied and rejected) has a check interval in days
-(settings check_days). The next check is due that many days after the later of its
-last check and its last status change; a platform with no history is due today.
+has none. Platforms that count (applied, assessment, onboarding, active) are due once per
+Monday-to-Sunday week: one live check in the week is enough. Paused platforms keep a
+monthly check (settings check_days["paused"], counted from the later of the last live
+check and the last status change) and do not count; not_applied and rejected are never
+due. A check the owner undid (undone_at) is ignored everywhere.
 
 A profile refresh is due for a platform that has applied or gone further (not
 rejected) when its profile date is missing or 90+ days old, or its resume label
@@ -37,6 +39,8 @@ PROJECT_STATUSES = ("found", "applied", "assessment", "accepted", "rejected", "a
 _FORWARD = ("found", "applied", "assessment", "accepted", "active", "ended")
 _FINAL = ("rejected", "ended")
 _CHECK_OUTCOMES = ("nothing", "found")
+COUNTED = ("applied", "assessment", "onboarding", "active")
+HISTORY_WEEKS = 6
 REFRESH_DAYS = 90
 TITLE_MAX = 80
 LABEL_MAX = 40
@@ -82,6 +86,12 @@ class PlatformCard:
     last_checked_at: str | None
     next_check_on: str | None
     due: bool
+    counts: bool
+    checked_this_week: bool
+    week_days: list[bool]  # Monday first: True on a day with a live check
+    checks_total: int
+    finds_total: int
+    active_projects: int
     pay_low_cents: int | None
     pay_high_cents: int | None
     pay_currency: str | None
@@ -318,11 +328,28 @@ class JobsStore:
             (platform.id,),
         ).fetchone()
         status, status_at = status_row if status_row else (platform.start_status, None)
-        checked = self._conn.execute(
-            "SELECT max(checked_at) FROM platform_checks WHERE platform_id = ?", (platform.id,)
-        ).fetchone()[0]
+        checked, checks_total, finds_total = self._conn.execute(
+            "SELECT max(checked_at), count(*), coalesce(sum(outcome = 'found'), 0) "
+            "FROM platform_checks WHERE platform_id = ? AND undone_at IS NULL",
+            (platform.id,),
+        ).fetchone()
         today = self._today()
-        next_on = self._next_check_on(status, status_at, checked)
+        monday = _week_start(today)
+        days = {_local_date(stamp) for stamp in self._live_check_stamps(platform.id)}
+        week_days = [monday + timedelta(days=i) in days for i in range(7)]
+        counts = status in COUNTED
+        done = any(week_days)
+        if counts:
+            next_on = monday + timedelta(days=7 if done else 0)
+            due = not done
+        else:
+            next_on = self._paused_next_check_on(status, status_at, checked)
+            due = next_on is not None and today >= next_on
+        active = self._conn.execute(
+            "SELECT count(*) FROM job_projects "
+            "WHERE platform_id = ? AND status = 'active' AND archived_at IS NULL",
+            (platform.id,),
+        ).fetchone()[0]
         profile = self._profile(platform.id)
         return PlatformCard(
             id=platform.id,
@@ -332,7 +359,13 @@ class JobsStore:
             status_at=status_at,
             last_checked_at=checked,
             next_check_on=None if next_on is None else next_on.isoformat(),
-            due=next_on is not None and today >= next_on,
+            due=due,
+            counts=counts,
+            checked_this_week=done,
+            week_days=week_days,
+            checks_total=checks_total,
+            finds_total=finds_total,
+            active_projects=active,
             pay_low_cents=profile["pay_low_cents"],
             pay_high_cents=profile["pay_high_cents"],
             pay_currency=profile["pay_currency"],
@@ -343,9 +376,44 @@ class JobsStore:
             refresh_due=self._refresh_due(status, profile, today),
         )
 
-    def _next_check_on(
+    def _live_check_stamps(self, platform_id: str) -> list[str]:
+        rows = self._conn.execute(
+            "SELECT checked_at FROM platform_checks WHERE platform_id = ? AND undone_at IS NULL",
+            (platform_id,),
+        ).fetchall()
+        return [r[0] for r in rows]
+
+    def week_summary(self) -> dict:
+        """How many of the platforms that count were checked this week, and the last 6 weeks.
+
+        Every past week is measured against today's counted platforms (an approximation:
+        a platform's earlier statuses are not replayed).
+        """
+        monday = _week_start(self._today())
+        counted = [c.id for c in self.platforms() if c.counts]
+        weeks = [monday - timedelta(days=7 * i) for i in range(HISTORY_WEEKS - 1, -1, -1)]
+        seen: dict[date, set[str]] = {w: set() for w in weeks}
+        for platform_id in counted:
+            for stamp in self._live_check_stamps(platform_id):
+                week = _week_start(_local_date(stamp))
+                if week in seen:
+                    seen[week].add(platform_id)
+        history = [
+            {"week_start": w.isoformat(), "counted": len(counted), "checked": len(seen[w])}
+            for w in weeks
+        ]
+        return {
+            "week_start": monday.isoformat(),
+            "counted": len(counted),
+            "checked": history[-1]["checked"],
+            "history": history,
+        }
+
+    def _paused_next_check_on(
         self, status: str, status_at: str | None, checked: str | None
     ) -> date | None:
+        if status != "paused":
+            return None
         days = self._settings.check_days.get(status)
         if days is None:
             return None
@@ -522,6 +590,11 @@ def _tags(values, what: str) -> list[str]:
             f"of 1 to {TAG_MAX} characters."
         )
     return [t.strip() for t in values]
+
+
+def _week_start(day: date) -> date:
+    """The Monday of day's week (weeks run Monday to Sunday, like the plan)."""
+    return day - timedelta(days=day.weekday())
 
 
 def _local_date(stamp: str) -> date:
