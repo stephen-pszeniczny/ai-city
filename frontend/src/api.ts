@@ -730,6 +730,14 @@ export type PlatformCard = {
   last_checked_at: string | null;
   next_check_on: string | null;
   due: boolean;
+  /** Applied, assessment, onboarding or active: part of the weekly goal. */
+  counts: boolean;
+  checked_this_week: boolean;
+  /** Monday first: true on a day with a check. */
+  week_days: boolean[];
+  checks_total: number;
+  finds_total: number;
+  active_projects: number;
   pay_low_cents: number | null;
   pay_high_cents: number | null;
   pay_currency: "USD" | "CAD" | null;
@@ -759,7 +767,15 @@ export type ProjectView = {
   flags: string[];
 };
 
+export type WeekSummary = {
+  week_start: string;
+  counted: number;
+  checked: number;
+  history: { week_start: string; counted: number; checked: number }[];
+};
+
 export type PlatformsView = {
+  week: WeekSummary;
   platforms: PlatformCard[];
   due: PlatformCard[];
   refresh: PlatformCard[];
@@ -839,6 +855,15 @@ export const setPlatformStatus = (id: string, status: PlatformStatus) =>
   jobs<PlatformCard>("PUT", `/platforms/${id}/status`, { status });
 export const checkPlatform = (id: string, outcome: "nothing" | "found") =>
   jobs<PlatformCard>("POST", `/platforms/${id}/check`, { outcome });
+export const openPlatform = (id: string) =>
+  jobs<{ platform: PlatformCard; check_id: number | null }>("POST", `/platforms/${id}/open`);
+export const undoCheck = (checkId: number) =>
+  jobs<PlatformCard>("POST", `/checks/${checkId}/undo`);
+export const removeProject = (id: number) =>
+  jobs<{ removed: boolean }>("POST", `/projects/${id}/remove`);
+/** This week's counts for Mission Control: two numbers, so no Touch ID. */
+export const getWeekCounts = () =>
+  request<{ checked: number | null; counted: number | null }>("GET", "/api/jobs/week");
 export const setPlatformProfile = (id: string, edit: ProfileEdit) =>
   jobs<PlatformCard>("PUT", `/platforms/${id}/profile`, edit);
 export const getProjects = () => jobs<ProjectsView>("GET", "/projects");
