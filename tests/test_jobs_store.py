@@ -119,10 +119,10 @@ def test_status_change_resets_the_check_clock(store, clock):
 
 def test_record_check_appends_a_row(store, conn):
     store.record_check("platform_a", "nothing")
-    store.record_check("platform_a", "found")
+    store.record_check("platform_a", "nothing")
     assert conn.execute("SELECT outcome FROM platform_checks ORDER BY id").fetchall() == [
         ("nothing",),
-        ("found",),
+        ("nothing",),
     ]
 
 
@@ -472,9 +472,9 @@ def test_moving_to_applied_mid_week_joins_the_goal_at_once(store):
 
 def test_week_days_mark_the_days_checked(store, clock):
     clock.now = datetime(2026, 11, 24, 15, 0, tzinfo=UTC)  # Tuesday
-    store.record_check("platform_a", "nothing")
-    clock.now = datetime(2026, 11, 27, 15, 0, tzinfo=UTC)  # Friday
     store.record_check("platform_a", "found")
+    clock.now = datetime(2026, 11, 27, 15, 0, tzinfo=UTC)  # Friday
+    store.record_check("platform_a", "nothing")
     c = card(store, "platform_a")
     assert c.week_days == [False, True, False, False, True, False, False]
     assert (c.checks_total, c.finds_total) == (2, 1)
@@ -599,3 +599,16 @@ def test_only_a_found_project_can_be_removed(store):
     with pytest.raises(JobsNotFound):
         store.remove_project(999)
     assert [x.id for x in store.projects()] == [p.id]
+
+
+def test_a_find_after_open_upgrades_that_weeks_check(store, conn):
+    store.open_check("platform_a")
+    after = store.record_check("platform_a", "found")
+    assert (after.checks_total, after.finds_total) == (1, 1)
+    assert conn.execute("SELECT outcome FROM platform_checks").fetchall() == [("found",)]
+
+
+def test_a_find_without_a_check_this_week_adds_a_found_check(store, conn):
+    after = store.record_check("platform_a", "found")
+    assert (after.checks_total, after.finds_total) == (1, 1)
+    assert conn.execute("SELECT count(*) FROM platform_checks").fetchone()[0] == 1

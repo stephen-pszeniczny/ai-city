@@ -179,10 +179,29 @@ class JobsStore:
         platform = self._platform(platform_id)
         if outcome not in _CHECK_OUTCOMES:
             raise JobsError("A check is either 'nothing' or 'found'.")
-        self._write(
-            "INSERT INTO platform_checks (platform_id, outcome, checked_at) VALUES (?, ?, ?)",
-            (platform_id, outcome, self._stamp()),
-        )
+
+        def work() -> None:
+            if outcome == "found":
+                # Opening already recorded this week's visit; a find upgrades it instead
+                # of counting a second check for the same visit.
+                monday = _week_start(self._today())
+                for check_id, stamp in self._conn.execute(
+                    "SELECT id, checked_at FROM platform_checks WHERE platform_id = ? "
+                    "AND outcome = 'nothing' AND undone_at IS NULL ORDER BY id DESC",
+                    (platform_id,),
+                ).fetchall():
+                    if _week_start(_local_date(stamp)) == monday:
+                        self._conn.execute(
+                            "UPDATE platform_checks SET outcome = 'found' WHERE id = ?",
+                            (check_id,),
+                        )
+                        return
+            self._conn.execute(
+                "INSERT INTO platform_checks (platform_id, outcome, checked_at) VALUES (?, ?, ?)",
+                (platform_id, outcome, self._stamp()),
+            )
+
+        with_transaction(self._conn, work, immediate=True)
         return self._card(platform)
 
     def open_check(self, platform_id: str) -> tuple[PlatformCard, int | None]:
