@@ -383,7 +383,7 @@
   font-size: 0.8rem;
 }
 
-/* The Vault's apps: kit glass tiles and groups, kit buttons and fields. */
+/* The Vault's apps: kit glass, kit buttons and fields. */
 .window__pane .sw {
   gap: var(--kit-space-4);
 }

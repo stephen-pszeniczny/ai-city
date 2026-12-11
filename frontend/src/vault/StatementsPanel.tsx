@@ -72,6 +72,7 @@ function Statements() {
           <Chip>Income only · file not kept</Chip>
         </span>
       </div>
+      <section aria-labelledby="st-upload">
       <GlassPanel className="statements__card">
         <h3 id="st-upload" className="statements__h">
           Import a statement
@@ -99,6 +100,8 @@ function Statements() {
           </div>
         )}
       </GlassPanel>
+      </section>
+      <section aria-labelledby="st-history">
       <GlassPanel className="statements__card">
         <h3 id="st-history" className="statements__h">
           Past imports
@@ -124,6 +127,7 @@ function Statements() {
           <Chip>None imported yet</Chip>
         )}
       </GlassPanel>
+      </section>
     </div>
   );
 }

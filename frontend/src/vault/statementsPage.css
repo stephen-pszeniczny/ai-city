@@ -23,3 +23,4 @@
 .statements__file:focus-within { outline: 2px solid var(--page-accent, #e3b23c); outline-offset: 2px; }
 .window__pane .sw button.statements__go:not(.x) { background: var(--bar-gold); color: #1a1204; border: 0; border-radius: 14px; padding: 0 22px; min-height: 38px; font-weight: 700; }
 .window__pane .sw button.statements__go:disabled { opacity: 0.6; }
+.window__pane .sw button.statements__go:not(.x):hover:not(:disabled) { background: var(--bar-gold); }

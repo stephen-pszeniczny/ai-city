@@ -124,7 +124,7 @@ export function Review({
 
       {preview.main_job.length > 0 && (
         <section aria-labelledby="rv-main">
-          <h3 id="rv-main" className="sw-h">
+          <h3 id="rv-main" className="statements__h">
             Main-job pay
           </h3>
           <span title="Link a deposit to the pay you typed in, or add it as new. Stub details are optional; add them now or later.">
@@ -209,7 +209,7 @@ export function Review({
 
       {preview.platform.length > 0 && (
         <section aria-labelledby="rv-side">
-          <h3 id="rv-side" className="sw-h">
+          <h3 id="rv-side" className="statements__h">
             Side-work deposits
           </h3>
           <ul className="statements__rows">
@@ -268,7 +268,7 @@ export function Review({
 
       {preview.other_income.length > 0 && (
         <section aria-labelledby="rv-other">
-          <h3 id="rv-other" className="sw-h">
+          <h3 id="rv-other" className="statements__h">
             Other money in
           </h3>
           <span title="Refunds, transfers and the like. Skipped rows are never stored; add one only if it's side income.">

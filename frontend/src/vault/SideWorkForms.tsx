@@ -1,5 +1,5 @@
 // The Side work app's forms: manual exchange rate, log work, record a payment or bonus, and
-// the bonus and notes edit. Each opens in place on the page; behaviour is unchanged.
+// the bonus and notes edit. Each opens in place on the page; Log work has Clear and an Undo.
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 
@@ -17,6 +17,7 @@ import { Chip, GlassPanel } from "../ui/Kit";
 import { useUndoToast } from "../ui/KitMotion";
 import { EMPTY_BONUS_NOTES, IncomeFields, bonusNotesBody, type BonusNotes } from "./IncomeFields";
 import { combineTime } from "./sideWork";
+import { runUndo } from "./undo";
 import { errorText, todayIso } from "./VaultGate";
 
 export const KEY = ["sidework"];
@@ -83,6 +84,7 @@ export function LogForm({ v }: { v: SideWorkView }) {
   const time = combineTime(hours, minutes);
   const hoursError = time.problem;
   const undo = useUndoToast();
+  const [undoError, setUndoError] = useState<string | null>(null);
 
   const add = useMutation({
     mutationFn: () =>
@@ -102,8 +104,13 @@ export function LogForm({ v }: { v: SideWorkView }) {
     onSuccess: (entry) => {
       setHours("");
       setMinutes("");
+      setUndoError(null);
       undo.show("Work logged", () => {
-        void archiveEntry(entry.id).then(() => client.invalidateQueries({ queryKey: KEY }));
+        void runUndo(
+          () => archiveEntry(entry.id),
+          () => client.invalidateQueries({ queryKey: KEY }),
+          setUndoError,
+        );
       });
       return client.invalidateQueries({ queryKey: KEY });
     },
@@ -116,6 +123,8 @@ export function LogForm({ v }: { v: SideWorkView }) {
     setRate("");
     setRole("");
     setOtherName("");
+    add.reset();
+    setUndoError(null);
   }
 
   function submit(e: FormEvent) {
@@ -215,6 +224,7 @@ export function LogForm({ v }: { v: SideWorkView }) {
           Clear
         </button>
       </div>
+      {undoError && <span className="sw-error" role="alert">Couldn't undo: {undoError}</span>}
       {undo.node}
       {hoursError && <span className="sw-error">{hoursError}</span>}
       {add.error && <span className="sw-error">{errorText(add.error)}</span>}

@@ -37,3 +37,4 @@
 .vincome__pay .sw-pay .sw-notes { grid-column: 1 / -1; }
 .vincome__pay .sw-pay .sw-notes { grid-column: 1 / -1; }
 .vincome__pay .sw-pay button { justify-self: start; }
+.window__pane .sw button.vincome__add:not(.x):hover:not(:disabled) { background: var(--bar-gold); }
