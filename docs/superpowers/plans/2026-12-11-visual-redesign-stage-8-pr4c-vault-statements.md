@@ -55,8 +55,22 @@
 - [ ] **Step 4:** `npm run typecheck && npm test && npm run build` — expect clean.
 - [ ] **Step 5:** Commit `feat: Vault Statements page in the kit`.
 
-### Task 3: Live check, review, PR
+### Task 3: Cancel and Undo on the Vault's add forms (owner request, 2026-12-11)
 
-- [ ] **Step 1:** Dev app in Sample mode on a scratch data folder (stop the installed app first with `scripts/app.py stop`, restart with `scripts/app.py start` afterwards). Use "Try a sample statement": review all three sections, change a dropdown, tick "Add as side income", confirm; check Past imports, a second import showing "All already imported", the error path if reachable, narrow window, no button looks disabled, switch time under 400 ms.
+Rule from the owner: whenever a value is input, there is always a way to cancel or undo adding it, because duplicates creep in. Scope chosen: front-end now, backend later. Only log entries and typed-in main-job pay can be removed today (`archiveEntry`, `archiveMainJob`), so those get an Undo toast; recorded payments, bonuses and statement imports get Cancel before saving only, and a follow-up PR adds remove for them.
+
+**Files:** Modify `frontend/src/vault/SideWorkForms.tsx` (LogForm), `frontend/src/vault/IncomePanel.tsx` (MainJobPays/AddPay), `frontend/src/vault/StatementsReview.tsx` (already has Cancel/Back; check it is always visible).
+
+**Interfaces:** Consumes `useUndoToast()` from `../ui/KitMotion` (`show(message, onUndo)`, `node`), `addEntry` (returns the new `SideWorkEntry` with `id`), `archiveEntry(id)`, `addMainJob` (returns `MainJobPay` with `id`), `archiveMainJob(id)`.
+
+- [ ] **Step 1:** `LogForm`: after a successful Add, `show("Work logged", () => archiveEntry(entry.id).then(refetch))` and render `{undo.node}` inside the form card; add a "Clear" link button that resets the fields (the form stays open, so Cancel means clearing).
+- [ ] **Step 2:** Income `MainJobPays`: own the toast hook (the add form unmounts on success); `AddPay` gets `onAdded(pay: MainJobPay)`; Undo calls `archiveMainJob(pay.id)` then refetches. Show the toast under the Main-job pay heading.
+- [ ] **Step 3:** Confirm every other add or edit form shows a visible Cancel while open (`PaymentForm`, `EditPaymentForm`, pay edit form, Statements review); fix any that do not.
+- [ ] **Step 4:** `npm run typecheck && npm test && npm run build`. Live check in Task 4: add an entry then Undo (it disappears from the Pay list, no duplicate); add main-job pay then Undo; Clear and Cancel work.
+- [ ] **Step 5:** Commit `feat: Cancel and Undo on the Vault's add forms`.
+
+### Task 4: Live check, review, PR
+
+- [ ] **Step 1:** (Include Task 3's Undo and Cancel checks.) Dev app in Sample mode on a scratch data folder (stop the installed app first with `scripts/app.py stop`, restart with `scripts/app.py start` afterwards). Use "Try a sample statement": review all three sections, change a dropdown, tick "Add as side income", confirm; check Past imports, a second import showing "All already imported", the error path if reachable, narrow window, no button looks disabled, switch time under 400 ms.
 - [ ] **Step 2:** Fresh re-run (frontend, backend `pytest`, typecheck, build, gitleaks, blocked words); one fresh Opus whole-branch review with the Review Focus and the earlier lessons (wrapper-scoped CSS, dangling selectors after deletions, specificity fights with `appsOnKit.css`, removed tooltips and labels); fix Important findings (failing test first when logic).
 - [ ] **Step 3:** `graphify update .`; push; open the PR (code-only description); merge only when the owner says so; then update the app and write the handoff note for the session.

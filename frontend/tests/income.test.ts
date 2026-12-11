@@ -140,3 +140,23 @@ test("hero progress shows the real percent beside the label, even over goal", ()
 test("hero progress is hidden when no goal is set", () => {
   assert.equal(heroProgress(1000, 0), null);
 });
+
+import { importedSummary, reviewCounts } from "../src/vault/income.ts";
+
+test("review counts: already imported and spending ignored, non-CAD only when above zero", () => {
+  assert.equal(
+    reviewCounts({ already_imported: 3, spending: 38, other_currency: 0 }),
+    "3 already imported · 38 spending rows ignored",
+  );
+  assert.equal(
+    reviewCounts({ already_imported: 0, spending: 0, other_currency: 2 }),
+    "0 already imported · 0 spending rows ignored · 2 non-CAD rows skipped",
+  );
+});
+
+test("imported summary is the sentence shown after confirming", () => {
+  assert.equal(
+    importedSummary({ kept: 5, duplicates: 1, skipped: 2 }),
+    "Imported: 5 kept, 1 already imported, 2 skipped.",
+  );
+});

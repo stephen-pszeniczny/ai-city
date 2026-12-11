@@ -93,3 +93,18 @@ export function monthLines(
   }
   return lines;
 }
+
+/** The review's count line: what was skipped or already imported. */
+export function reviewCounts(p: {
+  already_imported: number;
+  spending: number;
+  other_currency: number;
+}): string {
+  const base = `${p.already_imported} already imported · ${p.spending} spending rows ignored`;
+  return p.other_currency > 0 ? `${base} · ${p.other_currency} non-CAD rows skipped` : base;
+}
+
+/** What is shown after a statement import is confirmed. */
+export function importedSummary(r: { kept: number; duplicates: number; skipped: number }): string {
+  return `Imported: ${r.kept} kept, ${r.duplicates} already imported, ${r.skipped} skipped.`;
+}
