@@ -13,13 +13,14 @@ import {
   type Mode,
 } from "../../api";
 import { CareerGate } from "../CareerGate";
+import { Chip, GlassPanel, Skeleton } from "../../ui/Kit";
+import "../flightPage.css";
 import { visibleText } from "../log/visible";
 import {
   bulletPreview,
   columnLabel,
   columns,
   emptyChips,
-  experienceChip,
   headerText,
   monthChips,
   monthTitle,
@@ -48,11 +49,13 @@ function Archive() {
 
   const failed = mode.error ?? archive.error;
   return (
-    <div className="arch">
+    <div className="sw fs-page arch">
       {mode.data === undefined || archive.data === undefined ? (
-        <p className="arch__note" role="status">
-          {failed ? failed.message : "Loading…"}
-        </p>
+        failed ? (
+          <Problem message={failed.message} />
+        ) : (
+          <Skeleton lines={6} />
+        )
       ) : (
         <>
           {archive.error && <Problem message={archive.error.message} />}
@@ -71,66 +74,85 @@ function Problem({ message }: { message: string }) {
   );
 }
 
+function Ring({ months, target }: { months: number | null; target: number }) {
+  const share = months === null || target <= 0 ? 0 : Math.min(1, months / target);
+  return (
+    <GlassPanel className="arch__ringbox">
+      <span className="fs-h">Experience record</span>
+      <div className="arch__ring" style={{ ["--p" as string]: Math.round(share * 100) }}>
+        <div>
+          <b className="num">{months === null ? "–" : months}</b>
+          <small>of {target} months</small>
+        </div>
+      </div>
+      <Chip>your estimate</Chip>
+    </GlassPanel>
+  );
+}
+
 function Timeline({ view, mode }: { view: ArchiveView; mode: Mode }) {
   const [selected, setSelected] = useState<string | null>(null);
   const picked = pickMonth(view, selected);
   const month = view.months.find((m) => m.month === picked);
-  const experience = experienceChip(view.experience);
-
-  // With many months the timeline scrolls sideways: open with the picked one in view.
-  const track = useRef<HTMLDivElement>(null);
-  // Only the timeline is scrolled (scrollIntoView could also move the boxes around it).
-  useEffect(() => {
-    const box = track.current;
-    const column = box?.querySelector('[aria-pressed="true"]');
-    if (!box || !column) return;
-    const past = column.getBoundingClientRect().right - box.getBoundingClientRect().right;
-    if (past > 0) box.scrollLeft += past + 8; // and its outline
-  }, [view.latest]);
 
   if (!month) {
     return (
-      <p className="arch__chips">
-        {emptyChips(view.experience).map((chip) => (
-          <span key={chip} className="arch__chip">
-            {chip}
-          </span>
-        ))}
-      </p>
+      <>
+        <GlassPanel className="fs-hero">
+          <h1 className="kit-hero__title">Archive</h1>
+          <div className="fs-chips">
+            {emptyChips(view.experience).map((chip) => (
+              <Chip key={chip}>{chip}</Chip>
+            ))}
+          </div>
+        </GlassPanel>
+      </>
     );
   }
 
   return (
     <>
-      <header className="arch__top">
-        <h2>{headerText(view.months.length)}</h2>
-        <span className="arch__chip">
-          <i className="arch__key is-ready" aria-hidden="true" />
-          Competencies ready
-        </span>
-        <span className="arch__chip">
-          <i className="arch__key is-levels" aria-hidden="true" />
-          Levels gained
-        </span>
-        {experience && <span className="arch__chip">{experience}</span>}
-      </header>
-      <div className="arch__card">
-        <div className="arch__track" ref={track}>
-          {columns(view.months).map((column, i) => (
-            <button
-              key={column.month}
-              type="button"
-              className={`arch__col${column.month === view.latest ? " is-latest" : ""}`}
-              aria-label={columnLabel(view.months[i]!)}
-              aria-pressed={column.month === month.month}
-              onClick={() => setSelected(column.month)}
-            >
-              <span className="arch__levels" style={{ height: column.levelsPx }} />
-              <span className="arch__ready" style={{ height: column.readyPx }} />
-              <span className="arch__month">{column.label}</span>
-            </button>
-          ))}
+      <GlassPanel className="fs-hero">
+        <h1 className="kit-hero__title">Archive</h1>
+        <div className="fs-hero__mid">
+          <span className="fs-sub">{headerText(view.months.length)}</span>
         </div>
+        <div className="fs-chips">
+          <Chip>
+            <i className="arch__key is-ready" aria-hidden="true" />
+            Competencies ready
+          </Chip>
+          <Chip>
+            <i className="arch__key is-levels" aria-hidden="true" />
+            Levels gained
+          </Chip>
+        </div>
+      </GlassPanel>
+      <div className="arch__top">
+        <GlassPanel className="arch__chart">
+          <span className="fs-h">Growth by month</span>
+          <div className="arch__track">
+            {columns(view.months).map((column, i) => {
+              const m = view.months[i]!;
+              return (
+                <button
+                  key={column.month}
+                  type="button"
+                  className={`arch__col${column.month === view.latest ? " is-latest" : ""}`}
+                  aria-label={columnLabel(m)}
+                  aria-pressed={column.month === month.month}
+                  onClick={() => setSelected(column.month)}
+                >
+                  <b className="num">{m.ready}</b>
+                  <span className="arch__levels" style={{ height: column.levelsPx }} />
+                  <span className="arch__ready" style={{ height: column.readyPx }} />
+                  <span className="arch__month">{column.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </GlassPanel>
+        <Ring months={view.experience.months} target={view.experience.target} />
       </div>
       <Month key={month.month} month={month} mode={mode} />
     </>
@@ -155,40 +177,37 @@ function Month({ month, mode }: { month: ArchiveMonthSummary; mode: Mode }) {
   const preview = bulletPreview(texts, all ? texts.length : undefined);
 
   return (
-    <>
-      <p className="arch__chips">
-        <span className="arch__chip">{monthTitle(month.month)}</span>
+    <GlassPanel className="arch__month-box">
+      <div className="fs-chips">
+        <span className="fs-h" style={{ margin: 0 }}>
+          {monthTitle(month.month)}
+        </span>
+        <span className="fs-spacer" />
         {monthChips(month).map((chip) => (
-          <span key={chip} className={`arch__chip${chip.endsWith(" ready") ? " is-good" : ""}`}>
+          <Chip key={chip} tone={chip.endsWith(" ready") ? "good" : "default"}>
             {visibleText(chip)}
-          </span>
+          </Chip>
         ))}
-      </p>
+      </div>
       {detail.error && <Problem message={detail.error.message} />}
-      {detail.data === undefined && !detail.error && (
-        <p className="arch__note" role="status">
-          Loading…
-        </p>
-      )}
+      {detail.data === undefined && !detail.error && <Skeleton lines={3} />}
       {texts.length > 0 && (
-        <div className="arch__card">
-          <ul
-            className="arch__bullets"
-            aria-label={`${monthTitle(month.month)} log bullets`}
-            ref={list}
-            tabIndex={-1}
-          >
-            {preview.shown.map((text, i) => (
-              <li key={i}>{visibleText(text)}</li>
-            ))}
-          </ul>
-          {preview.more > 0 && (
-            <button type="button" className="arch__more" onClick={() => setAll(true)}>
-              + {preview.more} more
-            </button>
-          )}
-        </div>
+        <ul
+          className="arch__bullets"
+          aria-label={`${monthTitle(month.month)} log bullets`}
+          ref={list}
+          tabIndex={-1}
+        >
+          {preview.shown.map((text, i) => (
+            <li key={i}>{visibleText(text)}</li>
+          ))}
+        </ul>
       )}
-    </>
+      {preview.more > 0 && (
+        <button type="button" className="sw-link" onClick={() => setAll(true)}>
+          + {preview.more} more ▾
+        </button>
+      )}
+    </GlassPanel>
   );
 }

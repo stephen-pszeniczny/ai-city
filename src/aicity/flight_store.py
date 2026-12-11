@@ -31,6 +31,7 @@ import hashlib
 import json
 import re
 import sqlite3
+import unicodedata
 from collections.abc import Callable
 from datetime import UTC, date, datetime
 
@@ -49,6 +50,8 @@ from aicity.tasks import TaskStore, utc_now
 __all__ = ["FlightConflict", "FlightError", "FlightNotFound", "FlightStore"]
 
 DRAFT_MAX = 20_000
+# The source text that marks a point the owner added himself (shown as "Added by you").
+OWN_SOURCE = "Added by you"
 TARGET_MAX = 3000
 _MONTH = re.compile(r"\d{4}-(0[1-9]|1[0-2])")
 _STAMP_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
@@ -170,6 +173,30 @@ class FlightStore:
                 (stamp, month),
             )
             return ids
+
+        return with_transaction(self._conn, work, immediate=True)
+
+    def add_own_point(self, month: str, text: str) -> int:
+        """Add the owner's own point to a month under review, as a pending bullet.
+
+        It is decided like any other proposal (Reject is its undo), so nothing reaches the
+        Archive unseen. Only a month still being reviewed ('proposed') takes one.
+        """
+        check_month(month)
+        if any(unicodedata.category(ch) in ("Cc", "Cf") for ch in text):
+            raise FlightError("A point is one line of plain text: no control characters.")
+        payload = validate_payload(
+            "bullet", {"text": text, "skills": [], "competencies": [], "source": OWN_SOURCE}
+        )
+
+        def work() -> int:
+            if self.month_status(month)["status"] != "proposed":
+                raise FlightConflict("Only a month still being reviewed takes a new point.")
+            return self._conn.execute(
+                "INSERT INTO fs_proposals (month, kind, payload_json, status, created_at) "
+                "VALUES (?, 'bullet', ?, 'pending', ?)",
+                (month, json.dumps(payload), self._stamp()),
+            ).lastrowid
 
         return with_transaction(self._conn, work, immediate=True)
 

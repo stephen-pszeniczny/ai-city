@@ -15,6 +15,8 @@ import {
   type StudyView,
 } from "../../api";
 import { CareerGate } from "../CareerGate";
+import { Chip, GlassPanel, Skeleton } from "../../ui/Kit";
+import "../flightPage.css";
 import { replaceCached } from "../gateView";
 import { visibleText } from "../log/visible";
 import { CATEGORY_COLOURS, type Category } from "../web/colours";
@@ -58,11 +60,13 @@ function Study() {
 
   const failed = mode.error ?? study.error;
   return (
-    <div className="study">
+    <div className="sw fs-page study">
       {mode.data === undefined || study.data === undefined ? (
-        <p className="study__muted" role="status">
-          {failed ? failed.message : "Loading…"}
-        </p>
+        failed ? (
+          <Problem message={failed.message} />
+        ) : (
+          <Skeleton lines={6} />
+        )
       ) : (
         <>
           {study.error && <Problem message={study.error.message} />}
@@ -177,18 +181,23 @@ function Sheet({ view, mode }: { view: StudyView; mode: Mode }) {
 
   return (
     <>
-      <header className="study__top">
-        <h2>{monthHeader(view.month_minutes)}</h2>
-        <span className="study__chip">{targetChip(view.target_minutes)}</span>
-        <button
-          type="button"
-          className="study__chip study__tap"
-          aria-expanded={choosing}
-          onClick={() => setChoosing((on) => !on)}
-        >
-          Change
-        </button>
-      </header>
+      <GlassPanel className="fs-hero">
+        <h1 className="kit-hero__title">Study</h1>
+        <div className="fs-hero__mid">
+          <b className="fs-big num">{monthHeader(view.month_minutes)}</b>
+        </div>
+        <div className="fs-chips">
+          <Chip>{targetChip(view.target_minutes)}</Chip>
+          <button
+            type="button"
+            className="study__chip study__tap"
+            aria-expanded={choosing}
+            onClick={() => setChoosing((on) => !on)}
+          >
+            Change
+          </button>
+        </div>
+      </GlassPanel>
       {choosing && (
         <div className="study__line study__line--end" role="group" aria-label="Weekly target">
           {TARGET_CHOICES.map((minutes) => (
@@ -205,6 +214,7 @@ function Sheet({ view, mode }: { view: StudyView; mode: Mode }) {
           ))}
         </div>
       )}
+      <GlassPanel className="study__chart">
       <ul className="study__weeks" aria-label="Minutes studied each week">
         {weekBars(view.weeks).map((bar) => (
           <li
@@ -222,7 +232,8 @@ function Sheet({ view, mode }: { view: StudyView; mode: Mode }) {
           </li>
         ))}
       </ul>
-      <div className="study__line">
+      </GlassPanel>
+      <GlassPanel className="study__line study__logrow">
         {MINUTES.map((minutes) => (
           <button
             key={minutes}
@@ -250,9 +261,9 @@ function Sheet({ view, mode }: { view: StudyView; mode: Mode }) {
           </select>
         </label>
         <span role="status">{logged && <span className="study__chip is-good">{logged}</span>}</span>
-      </div>
+      </GlassPanel>
       {problem && <Problem message={problem} />}
-      <h3 className="study__heading">Recommended</h3>
+      <span className="fs-h">Recommended</span>
       {rows.length === 0 ? (
         <p>
           <span className="study__chip">None open</span>

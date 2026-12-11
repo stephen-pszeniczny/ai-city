@@ -254,6 +254,12 @@ class DecisionIn(_StrictBody):
     mode: Literal["personal", "sample"]
 
 
+class PointIn(_StrictBody):
+    month: str
+    text: str
+    mode: Literal["personal", "sample"]
+
+
 class SendIn(_StrictBody):
     mode: Literal["personal", "sample"]
 
@@ -443,6 +449,16 @@ def decide_proposal(proposal_id: int, body: DecisionIn, request: Request) -> dic
         return _log(request, store)
 
 
+@router.post("/log/points")
+def add_own_point(body: PointIn, request: Request) -> dict:
+    """Add the owner's own point to the month under review (decided like any proposal)."""
+    _check_mode(request, body.mode)
+    with _open(request) as store:
+        with _engine_errors(refused=422):
+            store.add_own_point(body.month, body.text)
+        return _log(request, store)
+
+
 def _with_stored_quote(store: FlightStore, proposal_id: int, edited: dict) -> dict:
     """The edited payload with the stored source quote, never one the browser sent."""
     payload = {key: value for key, value in edited.items() if key != "source"}
@@ -457,7 +473,7 @@ def _with_stored_quote(store: FlightStore, proposal_id: int, edited: dict) -> di
 @router.get("/competencies")
 def competencies(request: Request) -> dict:
     with _open(request) as store:
-        return competencies_view(store)
+        return competencies_view(store, _today(request))
 
 
 @router.get("/examples/{example_id}")

@@ -7,6 +7,7 @@ after trimming, as the limits count them); the text comes one example at a time.
 """
 
 from collections.abc import Iterable
+from datetime import date
 
 from aicity.competencies import CATEGORIES, COMPETENCIES, LIMITS, competency
 from aicity.flight_store import FlightStore, example_revision
@@ -25,12 +26,54 @@ def competency_statuses(rows: Iterable[tuple[str, str]]) -> dict[str, str]:
     }
 
 
-def competencies_view(store: FlightStore) -> dict:
+HISTORY_MONTHS = 6
+
+
+def _months_ending(today: date) -> list[str]:
+    """The last six months as YYYY-MM, oldest first, the last being today's."""
+    year, month = today.year, today.month
+    out = []
+    for _ in range(HISTORY_MONTHS):
+        out.append(f"{year:04d}-{month:02d}")
+        month -= 1
+        if month == 0:
+            year, month = year - 1, 12
+    return out[::-1]
+
+
+def ready_history(rows: Iterable[tuple[str, str | None, str]], today: date) -> dict[int, list[int]]:
+    """Per category, how many competencies were ready by the end of each of the last six months.
+
+    rows are (competency id, month or None, updated_at) of the examples that are ready now.
+    A competency counts from its earliest ready example's month (else the day it was saved).
+    It is an estimate: it can't know about a competency that was ready and then wasn't.
+    """
+    first: dict[str, str] = {}
+    for competency_id, month, updated_at in rows:
+        when = month or updated_at[:7]
+        if competency_id not in first or when < first[competency_id]:
+            first[competency_id] = when
+    months = _months_ending(today)
+    category_of = {c.id: c.category for c in COMPETENCIES}
+    result = {number: [0] * HISTORY_MONTHS for number in CATEGORIES}
+    for competency_id, when in first.items():
+        for i, month in enumerate(months):
+            if when <= month:
+                result[category_of[competency_id]][i] += 1
+    return result
+
+
+def competencies_view(store: FlightStore, today: date | None = None) -> dict:
     """The 34 by category, each with its examples oldest first. No example text.
 
     "ready" and "drafts" both count competencies, not examples.
     """
+    today = today or date.today()
     examples = store.examples()  # one read, so statuses, counts and lists agree
+    ready_rows = store.conn.execute(
+        "SELECT competency_id, month, updated_at FROM fs_examples WHERE status = 'ready'"
+    ).fetchall()
+    history = ready_history(ready_rows, today)
     statuses = competency_statuses((e["competency_id"], e["status"]) for e in examples)
     listed: dict[str, list[dict]] = {}
     for e in examples:
@@ -48,10 +91,12 @@ def competencies_view(store: FlightStore) -> dict:
         "total": len(COMPETENCIES),
         "drafts": values.count("draft"),
         "limits": dict(LIMITS),
+        "history_months": _months_ending(today),
         "categories": [
             {
                 "category": number,
                 "name": name,
+                "history": history[number],
                 "competencies": [
                     {
                         "id": c.id,

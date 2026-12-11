@@ -13,6 +13,10 @@ import {
   type Mode,
 } from "../../api";
 import { CareerGate } from "../CareerGate";
+import { percent, segments, sinceText, sparkHeights } from "../flightKit";
+import { CapsuleBar, Chip, GlassPanel, Skeleton } from "../../ui/Kit";
+import { CountNumber } from "../../ui/KitMotion";
+import "../flightPage.css";
 import { CATEGORY_COLOURS, CATEGORY_SHORT, type Category } from "../web/colours";
 import { monthName } from "../web/panelRows";
 import {
@@ -21,7 +25,6 @@ import {
   dotState,
   examplesFor,
   fillLevel,
-  headerChips,
   PART_NAMES,
   PARTS,
   withExampleStatus,
@@ -67,9 +70,13 @@ function Competencies() {
     <div className="comps">
       <div className="comps__main" inert={sheet !== null}>
         {mode.data === undefined || list.data === undefined ? (
-          <p className="comps__note" role="status">
-            {failed ? failed.message : "Loading…"}
-          </p>
+          failed ? (
+            <p className="comps__chip is-warn" role="alert">
+              {failed.message}
+            </p>
+          ) : (
+            <Skeleton lines={6} />
+          )
         ) : (
           <List
             key={mode.data}
@@ -99,71 +106,88 @@ type OnOpen = (id: number, button: HTMLElement) => void;
 
 function List({ view, mode, onOpen }: { view: CompetencyView; mode: Mode; onOpen: OnOpen }) {
   const [selected, setSelected] = useState<Selection | null>(null);
-  const [first, ...chips] = headerChips(view);
   const shown = selected ? examplesFor(view, selected) : [];
 
   return (
-    <>
-      <header className="comps__top">
-        <h2>{first}</h2>
-        {chips.map((chip) => (
-          <span key={chip} className="comps__chip">
-            {chip}
+    <div className="sw fs-page cx">
+      <GlassPanel className="fs-hero">
+        <h1 className="kit-hero__title">Competencies</h1>
+        <div className="fs-hero__mid">
+          <span className="fs-sub">
+            <b className="fs-big num">
+              <CountNumber value={view.ready} /> of {view.total}
+            </b>{" "}
+            ready
           </span>
-        ))}
-      </header>
-      <div
-        className="comps__coverage"
-        role="progressbar"
-        aria-label="Competencies ready"
-        aria-valuemin={0}
-        aria-valuemax={view.total}
-        aria-valuenow={view.ready}
-      >
-        <i style={{ width: `${view.total ? (view.ready / view.total) * 100 : 0}%` }} />
-      </div>
-      <ul className="comps__rows">
-        {view.categories.map(({ category, competencies }) => {
-          const rowOn = selected !== null && "category" in selected;
-          const on = rowOn && selected.category === category;
-          return (
-            <li
-              key={category}
-              className={`comps__row${on ? " is-on" : ""}`}
-              style={categoryColour(category)}
-            >
+          <CapsuleBar value={view.total ? view.ready / view.total : 0} label="Competencies ready" />
+        </div>
+        <div className="cx__legend">
+          <Chip tone="good">✓ ready</Chip>
+          <Chip tone={view.drafts > 0 ? "warn" : "default"}>
+            ✎ {view.drafts} {view.drafts === 1 ? "draft" : "drafts"}
+          </Chip>
+          <Chip>○ not started</Chip>
+        </div>
+      </GlassPanel>
+      {view.categories.map(({ category, name, history, competencies }) => {
+        const ready = competencies.filter((c) => c.status === "ready").length;
+        const drafts = competencies.filter((c) => c.status === "draft").length;
+        const since = sinceText(history, view.history_months);
+        const on = selected !== null && "category" in selected && selected.category === category;
+        return (
+          <GlassPanel key={category} className="cx__cat">
+            <div className="cx__head" style={categoryColour(category)}>
+              <span className="cx__dot" />
               <button
                 type="button"
-                className="comps__name"
+                className="cx__name"
                 aria-pressed={on}
                 onClick={() => setSelected({ category })}
               >
-                {CATEGORY_SHORT[category as Category]}
+                {CATEGORY_SHORT[category as Category] ?? name}
               </button>
-              <span className="comps__dots">
-                {competencies.map((c) => {
-                  const picked =
-                    selected !== null && "competency" in selected && selected.competency === c.id;
-                  return (
-                    <button
-                      key={c.id}
-                      type="button"
-                      className={`comps__dot is-${dotState(c)}${picked ? " is-on" : ""}`}
-                      aria-label={dotLabel(c)}
-                      aria-pressed={picked}
-                      onClick={() => setSelected({ competency: c.id })}
-                    >
-                      <span className="comps__tip" aria-hidden="true">
-                        {c.short}
-                      </span>
-                    </button>
-                  );
-                })}
+              <span className="fs-seg" role="img" aria-label={`${ready} of ${competencies.length} ready`}>
+                {segments(competencies.length, ready, drafts).map((state, i) => (
+                  <i key={i} className={`is-${state}`} />
+                ))}
               </span>
-            </li>
-          );
-        })}
-      </ul>
+              <span className="cx__prog">
+                <Chip tone={since.good ? "good" : "default"}>{since.text}</Chip>
+                <span className="fs-spark" role="img" aria-label="Last six months">
+                  {sparkHeights(history, competencies.length).map((h, i) => (
+                    <i key={i} style={{ height: h }} />
+                  ))}
+                </span>
+                <span className="cx__pc num">{percent(ready, competencies.length)}%</span>
+                <span className="cx__ct num">
+                  {ready} of {competencies.length}
+                </span>
+              </span>
+            </div>
+            <div className="cx__tiles" style={categoryColour(category)}>
+              {competencies.map((c, i) => {
+                const picked =
+                  selected !== null && "competency" in selected && selected.competency === c.id;
+                return (
+                  <button
+                    key={c.id}
+                    type="button"
+                    className={`cx__tile is-${dotState(c)}${picked ? " is-on" : ""}`}
+                    aria-label={dotLabel(c)}
+                    aria-pressed={picked}
+                    onClick={() => setSelected({ competency: c.id })}
+                  >
+                    <i aria-hidden="true">
+                      {c.status === "ready" ? "✓" : c.status === "draft" ? "✎" : i + 1}
+                    </i>
+                    {c.short}
+                  </button>
+                );
+              })}
+            </div>
+          </GlassPanel>
+        );
+      })}
       {selected &&
         (shown.length === 0 ? (
           <p className="comps__empty" role="status">
@@ -182,7 +206,7 @@ function List({ view, mode, onOpen }: { view: CompetencyView; mode: Mode; onOpen
             ))}
           </ul>
         ))}
-    </>
+    </div>
   );
 }
 

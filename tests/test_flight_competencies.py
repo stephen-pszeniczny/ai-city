@@ -192,3 +192,69 @@ def test_a_broken_character_is_refused(store, part):
     with pytest.raises(FlightError, match="broken character"):
         store.edit_example(example_id, **parts)
     assert store.example(example_id) == before
+
+
+# --- Progress per category --------------------------------------------------------------------
+
+from datetime import date
+
+TODAY = date(2026, 12, 11)
+
+
+def ready_example(store, competency_id, month="2026-10"):
+    example_id = add_example(store, competency_id, month=month)
+    store.set_example_status(example_id, "ready")
+    return example_id
+
+
+def history(view, category):
+    return next(g for g in view["categories"] if g["category"] == category)["history"]
+
+
+def test_history_is_cumulative_and_has_six_months(store):
+    ready_example(store, "1.1", "2026-08")
+    ready_example(store, "1.2", "2026-10")
+    view = competencies_view(store, TODAY)
+    assert view["history_months"] == [
+        "2026-07",
+        "2026-08",
+        "2026-09",
+        "2026-10",
+        "2026-11",
+        "2026-12",
+    ]
+    assert history(view, 1) == [0, 1, 1, 2, 2, 2]
+
+
+def test_a_month_with_nothing_ready_is_zero(store):
+    ready_example(store, "2.1", "2026-12")
+    assert history(competencies_view(store, TODAY), 2) == [0, 0, 0, 0, 0, 1]
+
+
+def test_ready_before_the_window_counts_from_the_start(store):
+    ready_example(store, "1.1", "2026-01")
+    assert history(competencies_view(store, TODAY), 1) == [1, 1, 1, 1, 1, 1]
+
+
+def test_an_example_set_back_to_draft_stops_counting(store):
+    example_id = ready_example(store, "1.1", "2026-09")
+    store.set_example_status(example_id, "draft")
+    assert history(competencies_view(store, TODAY), 1) == [0] * 6
+
+
+def test_history_with_no_examples_is_six_zeros(store):
+    view = competencies_view(store, TODAY)
+    assert all(g["history"] == [0] * 6 for g in view["categories"])
+
+
+def test_two_ready_examples_for_one_competency_count_once(store):
+    ready_example(store, "1.1", "2026-09")
+    ready_example(store, "1.1", "2026-10")
+    assert history(competencies_view(store, TODAY), 1) == [0, 0, 1, 1, 1, 1]
+
+
+def test_ready_without_a_month_uses_when_it_was_saved(store):
+    example_id = ready_example(store, "1.1", "2026-10")
+    store.conn.execute("UPDATE fs_examples SET month = NULL WHERE id = ?", (example_id,))
+    store.conn.commit()
+    assert history(competencies_view(store, TODAY), 1) == [0, 0, 0, 0, 0, 1]  # saved 2026-12-02

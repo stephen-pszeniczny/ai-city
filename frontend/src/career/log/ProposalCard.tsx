@@ -4,6 +4,7 @@ import { useState } from "react";
 
 import type { LogProposal, LogView } from "../../api";
 import { CATEGORY_COLOURS, type Category } from "../web/colours";
+import { isShortNote } from "../flightKit";
 import {
   canEdit,
   charCount,
@@ -38,6 +39,10 @@ export function ProposalCard(props: Props) {
           <i style={colour ? { background: colour, color: colour } : undefined} />
           {words.kind}
         </span>
+        {proposal.own && <span className="log__chip is-good">Added by you</span>}
+        {!editing && isShortNote(proposal) && (
+          <span className="log__chip is-warn">Your note is short: check this one</span>
+        )}
       </p>
       {editing ? (
         <EditForm {...props} />
@@ -102,6 +107,7 @@ export function ProposalCard(props: Props) {
 }
 
 function Quote({ proposal }: { proposal: LogProposal }) {
+  if (proposal.own) return null;
   if (!proposal.source) {
     return (
       <p className="log__quote">
@@ -112,7 +118,7 @@ function Quote({ proposal }: { proposal: LogProposal }) {
   return (
     <div className="log__quote">
       <p>
-        <b>From your write-up:</b> “{visibleText(proposal.source)}”
+        <b>From your notes:</b> “{visibleText(proposal.source)}”
       </p>
       {proposal.quote_found === false && (
         <span className="log__chip is-warn">Not found in your write-up</span>
