@@ -310,17 +310,17 @@
 .cx { display: grid; gap: 14px; align-content: start; }
 .cx__cat { padding: 14px 20px; display: grid; gap: 10px; }
 .cx__head { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
-.cx__dot { width: 12px; height: 12px; border-radius: 50%; background: var(--k); box-shadow: 0 0 10px var(--k); }
+.cx__dot { width: 12px; height: 12px; border-radius: 50%; background: var(--c); box-shadow: 0 0 10px var(--c); }
 .window__pane .sw button.cx__name:not(.x) { min-height: 0; padding: 0; border: 0; background: none; font-size: 16px; font-weight: 700; text-align: left; }
 .cx__prog { display: flex; align-items: center; gap: 14px; margin-left: auto; flex-wrap: wrap; }
-.cx__pc { font: 700 22px -apple-system, system-ui; color: var(--k); min-width: 3.2ch; text-align: right; }
+.cx__pc { font: 700 22px -apple-system, system-ui; color: var(--c); min-width: 3.2ch; text-align: right; }
 .cx__ct { font-size: 13px; opacity: 0.75; }
 .cx__tiles { display: flex; gap: 8px; flex-wrap: wrap; }
 .window__pane .sw button.cx__tile:not(.x) { display: inline-flex; gap: 8px; align-items: center; min-height: 36px; padding: 0 14px 0 8px; border-radius: 12px; font-size: 13.5px; font-weight: 500; border: 1px solid rgba(255, 255, 255, 0.12); background: rgba(255, 255, 255, 0.04); }
 .cx__tile i { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font: 700 11px -apple-system, system-ui; font-style: normal; border: 1.5px dashed rgba(255, 255, 255, 0.3); color: rgba(255, 255, 255, 0.55); }
-.window__pane .sw button.cx__tile.is-ready:not(.x) { border-color: var(--k); background: rgba(255, 255, 255, 0.06); }
-.cx__tile.is-ready i { background: var(--k); border: 0; color: #08090f; box-shadow: 0 0 10px var(--k); }
-.window__pane .sw button.cx__tile.is-draft:not(.x) { border-color: var(--k); }
-.cx__tile.is-draft i { border: 1.5px solid var(--k); color: var(--k); }
+.window__pane .sw button.cx__tile.is-ready:not(.x) { border-color: var(--c); background: rgba(255, 255, 255, 0.06); }
+.cx__tile.is-ready i { background: var(--c); border: 0; color: #08090f; box-shadow: 0 0 10px var(--c); }
+.window__pane .sw button.cx__tile.is-draft:not(.x) { border-color: var(--c); }
+.cx__tile.is-draft i { border: 1.5px solid var(--c); color: var(--c); }
 .window__pane .sw button.cx__tile.is-on:not(.x) { outline: 2px solid #fff; outline-offset: 1px; }
 .cx__legend { display: flex; gap: 8px; flex-wrap: wrap; }
