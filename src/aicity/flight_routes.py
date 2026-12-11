@@ -473,7 +473,7 @@ def _with_stored_quote(store: FlightStore, proposal_id: int, edited: dict) -> di
 @router.get("/competencies")
 def competencies(request: Request) -> dict:
     with _open(request) as store:
-        return competencies_view(store)
+        return competencies_view(store, _today(request))
 
 
 @router.get("/examples/{example_id}")
