@@ -55,24 +55,21 @@ def test_before_the_import(conn):
         "versions": 0,
         "sections": [],
         "changed": [],
+        "last_changed": None,
         "platforms_to_update": [],
     }
 
 
 def test_the_first_version_has_nothing_added_or_changed(conn):
     confirm_import(conn, SECTIONS, now=NOW)
-    assert resume_view(conn, ["Platform B"]) == {
-        "imported": True,
-        "label": "v1 Nov 2026",
-        "versions": 1,
-        "sections": [
-            {"title": HEADER_TITLE, "header": True, "items": 2, "added": 0},
-            {"title": "Experience", "header": False, "items": 2, "added": 0},
-            {"title": "Skills", "header": False, "items": 1, "added": 0},
-        ],
-        "changed": [],
-        "platforms_to_update": ["Platform B"],
-    }
+    view = resume_view(conn, ["Platform B"])
+    assert [{k: v for k, v in s.items() if k != "items_detail"} for s in view["sections"]] == [
+        {"title": HEADER_TITLE, "header": True, "items": 2, "added": 0},
+        {"title": "Experience", "header": False, "items": 2, "added": 0},
+        {"title": "Skills", "header": False, "items": 1, "added": 0},
+    ]
+    assert (view["label"], view["versions"], view["changed"]) == ("v1 Nov 2026", 1, [])
+    assert view["platforms_to_update"] == ["Platform B"]
 
 
 def test_an_add_a_replace_and_a_remove(conn):
@@ -114,7 +111,8 @@ def test_a_change_not_yet_in_a_version_is_counted_but_not_listed(conn):
     confirm_import(conn, SECTIONS, now=NOW)
     change(conn, "add", "Charts", section="Skills")  # its month isn't finished yet
     view = resume_view(conn, [])
-    assert view["sections"][2] == {"title": "Skills", "header": False, "items": 2, "added": 0}
+    skills = view["sections"][2]
+    assert (skills["title"], skills["items"], skills["added"]) == ("Skills", 2, 0)
     assert view["changed"] == []
 
 
@@ -136,7 +134,8 @@ def test_the_header_never_reaches_the_view(conn):
     bump_version(conn, "2026-11", now=NOW)
 
     view = resume_view(conn, [])
-    assert view["sections"][0] == {"title": HEADER_TITLE, "header": True, "items": 2, "added": 0}
+    head = view["sections"][0]
+    assert (head["title"], head["items"], head["added"]) == (HEADER_TITLE, 2, 0)
     assert view["changed"] == []
     sent = json.dumps(view)
     for private in (NAME, "Robin", "example.com", "Made-up Town", "555-0100"):
@@ -169,3 +168,80 @@ def test_the_view_reads_in_one_transaction(conn):
     resume_view(conn, [])
     assert selects
     assert outside == []
+
+
+# --- When and where each item came from -------------------------------------------------------
+
+
+def detail(view, section):
+    return next(s for s in view["sections"] if s["title"] == section)["items_detail"]
+
+
+def test_one_version_means_every_item_is_imported(conn):
+    confirm_import(conn, SECTIONS, now=NOW)
+    items = detail(resume_view(conn, []), "Experience")
+    assert items == [
+        {
+            "text": "Sorted made-up parts",
+            "added_version": "v1 Nov 2026",
+            "added_month": "2026-11",
+            "source": "imported",
+        },
+        {
+            "text": "Labelled example bins",
+            "added_version": "v1 Nov 2026",
+            "added_month": "2026-11",
+            "source": "imported",
+        },
+    ]
+
+
+def test_a_later_item_is_from_the_log_of_its_version(conn):
+    confirm_import(conn, SECTIONS, now=NOW)
+    change(conn, "add", "Timed example runs", section="Experience")
+    bump_version(conn, "2026-12", now=NOW)
+    items = detail(resume_view(conn, []), "Experience")
+    new = next(i for i in items if i["text"] == "Timed example runs")
+    assert (new["added_version"], new["added_month"], new["source"]) == (
+        "v2 Dec 2026",
+        "2026-11",  # when the version was saved (NOW); its label names the log month
+        "log",
+    )
+    assert next(i for i in items if i["text"] == "Sorted made-up parts")["source"] == "imported"
+
+
+def test_a_changed_item_keeps_its_first_version(conn):
+    confirm_import(conn, SECTIONS, now=NOW)
+    change(conn, "replace", "Sorted and counted made-up parts", of="Sorted made-up parts")
+    bump_version(conn, "2026-12", now=NOW)
+    items = detail(resume_view(conn, []), "Experience")
+    changed = next(i for i in items if i["text"] == "Sorted and counted made-up parts")
+    assert (changed["added_version"], changed["source"]) == ("v1 Nov 2026", "imported")
+
+
+def test_removed_items_are_not_listed(conn):
+    confirm_import(conn, SECTIONS, now=NOW)
+    change(conn, "remove", of="Labelled example bins")
+    bump_version(conn, "2026-12", now=NOW)
+    assert [i["text"] for i in detail(resume_view(conn, []), "Experience")] == [
+        "Sorted made-up parts"
+    ]
+
+
+def test_an_item_not_yet_in_any_version_has_no_version(conn):
+    confirm_import(conn, SECTIONS, now=NOW)
+    change(conn, "add", "Charts", section="Skills")
+    new = next(i for i in detail(resume_view(conn, []), "Skills") if i["text"] == "Charts")
+    assert (new["added_version"], new["added_month"], new["source"]) == (None, None, "log")
+
+
+def test_the_header_sends_no_item_text(conn):
+    confirm_import(conn, SECTIONS, now=NOW)
+    view = resume_view(conn, [])
+    assert view["sections"][0]["items_detail"] == []
+    assert CONTACT not in json.dumps(view) and NAME not in json.dumps(view)
+
+
+def test_last_changed_is_the_newest_versions_date(conn):
+    confirm_import(conn, SECTIONS, now=NOW)
+    assert resume_view(conn, [])["last_changed"] == "2026-11-15"

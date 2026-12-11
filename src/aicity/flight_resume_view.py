@@ -38,6 +38,7 @@ def _read(conn: sqlite3.Connection, platforms_to_update: list[str]) -> dict:
     changed: list[dict] = []
     if len(newest) == 2:
         added, changed = _compare(json.loads(newest[1][1]), json.loads(newest[0][1]))
+    first_seen, last_changed = _first_seen(conn)
     return {
         "imported": resume_imported(conn),
         "label": newest[0][0] if newest else None,
@@ -48,11 +49,41 @@ def _read(conn: sqlite3.Connection, platforms_to_update: list[str]) -> dict:
                 "header": s["header"],
                 "items": len(s["items"]),
                 "added": 0 if s["header"] else added.get(s["id"], 0),
+                "items_detail": [] if s["header"] else [_detail(i, first_seen) for i in s["items"]],
             }
             for s in resume_sections(conn)
         ],
         "changed": changed[:CHANGED_MAX],
+        "last_changed": last_changed,
         "platforms_to_update": platforms_to_update,
+    }
+
+
+def _first_seen(conn: sqlite3.Connection) -> tuple[dict[int, tuple[str, str, bool]], str | None]:
+    """Per item id: the first version holding it, that version's month and whether it is the
+    first version (the Word import). Also the newest version's date."""
+    seen: dict[int, tuple[str, str, bool]] = {}
+    stamp = None
+    rows = conn.execute(
+        "SELECT label, snapshot_json, created_at FROM fs_resume_versions ORDER BY id"
+    ).fetchall()
+    for n, (label, snapshot, created_at) in enumerate(rows):
+        stamp = created_at
+        for section in json.loads(snapshot):
+            if section["header"]:
+                continue
+            for item in section["items"]:
+                seen.setdefault(item["id"], (label, created_at[:7], n == 0))
+    return seen, stamp[:10] if stamp else None
+
+
+def _detail(item: dict, first_seen: dict[int, tuple[str, str, bool]]) -> dict:
+    version, month, imported = first_seen.get(item["id"], (None, None, False))
+    return {
+        "text": item["text"],
+        "added_version": version,
+        "added_month": month,
+        "source": "imported" if imported else "log",
     }
 
 
