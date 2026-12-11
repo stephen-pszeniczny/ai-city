@@ -14,9 +14,10 @@ import {
   type MainJobPay,
 } from "../api";
 import { Chip, GlassPanel, Hero, Skeleton, Tile } from "../ui/Kit";
-import { CountNumber, MaskedRow } from "../ui/KitMotion";
+import { CountNumber, MaskedRow, useUndoToast } from "../ui/KitMotion";
 import { formatMonth, heroProgress, payStatus } from "./income";
 import { MonthsChart } from "./MonthsChart";
+import { runUndo } from "./undo";
 import { formatCad, formatDay } from "./sideWork";
 import { errorText, todayIso, VaultGate } from "./VaultGate";
 import "./incomePage.css";
@@ -124,6 +125,9 @@ function MainJobPays({ v }: { v: IncomeView }) {
   const [adding, setAdding] = useState(false);
   const [all, setAll] = useState(false);
   const rows = all ? v.main_job_pay : v.main_job_pay.slice(0, LATEST_PAYS);
+  const client = useQueryClient();
+  const undo = useUndoToast();
+  const [undoError, setUndoError] = useState<string | null>(null);
   return (
     <GlassPanel className="vincome__pay">
       <div className="vincome__h">
@@ -134,7 +138,23 @@ function MainJobPays({ v }: { v: IncomeView }) {
           </button>
         )}
       </div>
-      {adding && <AddPay onDone={() => setAdding(false)} />}
+      {adding && (
+        <AddPay
+          onDone={() => setAdding(false)}
+          onAdded={(pay) =>
+            undo.show("Pay added", () => {
+              setUndoError(null);
+              void runUndo(
+                () => archiveMainJob(pay.id),
+                () => client.invalidateQueries({ queryKey: KEY }),
+                setUndoError,
+              );
+            })
+          }
+        />
+      )}
+      {undoError && <span className="sw-error" role="alert">Couldn't undo: {undoError}</span>}
+      {undo.node}
       {v.main_job_pay.length === 0 ? (
         <Chip>No main-job pay yet</Chip>
       ) : (
@@ -246,7 +266,13 @@ function PayForm({
   );
 }
 
-function AddPay({ onDone }: { onDone: () => void }) {
+function AddPay({
+  onDone,
+  onAdded,
+}: {
+  onDone: () => void;
+  onAdded: (pay: MainJobPay) => void;
+}) {
   const client = useQueryClient();
   const add = useMutation({
     mutationFn: (v: PayValues) =>
@@ -258,8 +284,9 @@ function AddPay({ onDone }: { onDone: () => void }) {
         match: blankIsNull(v.match),
         notes: blankIsNull(v.notes),
       }),
-    onSuccess: async () => {
+    onSuccess: async (pay) => {
       await client.invalidateQueries({ queryKey: KEY });
+      onAdded(pay);
       onDone();
     },
   });

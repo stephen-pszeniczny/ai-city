@@ -1,6 +1,7 @@
 // The kit's motion pieces: count-through numbers, still blur crossfades, masked rows with a
 // rubber-band edge, and the Undo toast. All of them respect Reduce Motion.
 import { motion } from "motion/react";
+import { createPortal } from "react-dom";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { LOOK } from "../belt/look";
@@ -96,7 +97,8 @@ export function useUndoToast(): {
     setToast({ message, onUndo });
     timer.current = window.setTimeout(() => setToast(null), 5000);
   };
-  const node = toast ? (
+  // Rendered on the page itself, so a frosted-glass parent cannot pin it to the wrong box.
+  const node = toast ? createPortal(
     <div className="kit-toast" role="status">
       <span>{toast.message}</span>
       <button
@@ -109,7 +111,8 @@ export function useUndoToast(): {
       >
         Undo
       </button>
-    </div>
+    </div>,
+    document.body,
   ) : null;
   return { show, node };
 }

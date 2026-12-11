@@ -1,10 +1,11 @@
 // The Side work app's forms: manual exchange rate, log work, record a payment or bonus, and
-// the bonus and notes edit. Each opens in place on the page; behaviour is unchanged.
+// the bonus and notes edit. Each opens in place on the page; Log work has Clear and an Undo.
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 
 import {
   addEntry,
+  archiveEntry,
   editPayment,
   recordPayment,
   setManualRate,
@@ -13,8 +14,10 @@ import {
   type SideWorkView,
 } from "../api";
 import { Chip, GlassPanel } from "../ui/Kit";
+import { useUndoToast } from "../ui/KitMotion";
 import { EMPTY_BONUS_NOTES, IncomeFields, bonusNotesBody, type BonusNotes } from "./IncomeFields";
 import { combineTime } from "./sideWork";
+import { runUndo } from "./undo";
 import { errorText, todayIso } from "./VaultGate";
 
 export const KEY = ["sidework"];
@@ -80,6 +83,8 @@ export function LogForm({ v }: { v: SideWorkView }) {
   const [role, setRole] = useState("");
   const time = combineTime(hours, minutes);
   const hoursError = time.problem;
+  const undo = useUndoToast();
+  const [undoError, setUndoError] = useState<string | null>(null);
 
   const add = useMutation({
     mutationFn: () =>
@@ -96,12 +101,31 @@ export function LogForm({ v }: { v: SideWorkView }) {
         rate: rate.trim() || null,
         currency,
       }),
-    onSuccess: () => {
+    onSuccess: (entry) => {
       setHours("");
       setMinutes("");
+      setUndoError(null);
+      undo.show("Work logged", () => {
+        void runUndo(
+          () => archiveEntry(entry.id),
+          () => client.invalidateQueries({ queryKey: KEY }),
+          setUndoError,
+        );
+      });
       return client.invalidateQueries({ queryKey: KEY });
     },
   });
+
+  /** Cancel before saving: empty the form (it stays open). */
+  function clear() {
+    setHours("");
+    setMinutes("");
+    setRate("");
+    setRole("");
+    setOtherName("");
+    add.reset();
+    setUndoError(null);
+  }
 
   function submit(e: FormEvent) {
     e.preventDefault();
@@ -192,9 +216,16 @@ export function LogForm({ v }: { v: SideWorkView }) {
           <input value={role} maxLength={80} onChange={(e) => setRole(e.target.value)} />
         </label>
       </div>
-      <button type="submit" disabled={add.isPending || hoursError !== null}>
-        Add
-      </button>
+      <div className="sidework__actions">
+        <button type="submit" disabled={add.isPending || hoursError !== null}>
+          Add
+        </button>
+        <button type="button" className="sw-link" onClick={clear}>
+          Clear
+        </button>
+      </div>
+      {undoError && <span className="sw-error" role="alert">Couldn't undo: {undoError}</span>}
+      {undo.node}
       {hoursError && <span className="sw-error">{hoursError}</span>}
       {add.error && <span className="sw-error">{errorText(add.error)}</span>}
     </form>
