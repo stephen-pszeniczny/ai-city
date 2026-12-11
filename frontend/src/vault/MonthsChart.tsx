@@ -5,7 +5,7 @@ import { monthLines, wholeDollars } from "./income";
 import { chartLayout, sourceColour } from "./incomeChart";
 import { formatCad } from "./sideWork";
 
-const PLOT_HEIGHT = 260;
+const PLOT_HEIGHT = 220;
 
 export function MonthsChart({
   months,
