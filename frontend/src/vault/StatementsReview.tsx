@@ -23,7 +23,7 @@ export function Review({
 }: {
   preview: StatementPreview;
   onCancel: () => void;
-  onDone: (summary: string) => void;
+  onDone: (summary: string, importId: number) => void;
 }) {
   const [platform, setPlatform] = useState<Record<string, PlatformChoice>>(() =>
     Object.fromEntries(
@@ -108,8 +108,7 @@ export function Review({
       };
       return confirmStatement(body);
     },
-    onSuccess: (r) =>
-      onDone(importedSummary(r)),
+    onSuccess: (r) => onDone(importedSummary(r), r.import_id),
   });
 
   return (
@@ -141,65 +140,65 @@ export function Review({
               const note = linked ? linkNote(r.amount_cents, linked.net_cents) : null;
               return (
                 <li key={r.ref}>
-                <GlassPanel className="statements__row">
-                  <header className="statements__head">
-                    <strong>{formatDay(r.day)}</strong>
-                    <span>Net {formatCad(r.amount_cents)}</span>
-                    {matchChip(r.proposal) && <Chip>{matchChip(r.proposal)}</Chip>}
-                  </header>
-                  <div className="sw-pay">
-                    <label>
-                      This is
-                      <select value={c.action} onChange={(e) => set({ action: e.target.value })}>
-                        {preview.typed_pay.map((t) => (
-                          <option key={t.id} value={`link:${t.id}`}>
-                            The pay I typed in ({formatDay(t.paid_on)}, {formatCad(t.net_cents)})
-                          </option>
-                        ))}
-                        <option value="new">New pay (not typed in)</option>
-                        <option value="skip">Skip (don't store)</option>
-                      </select>
-                    </label>
-                    {linked && note && <span className="sw-hint">{note}</span>}
-                  </div>
-                  {c.action === "new" && (
+                  <GlassPanel className="statements__row">
+                    <header className="statements__head">
+                      <strong>{formatDay(r.day)}</strong>
+                      <span>Net {formatCad(r.amount_cents)}</span>
+                      {matchChip(r.proposal) && <Chip>{matchChip(r.proposal)}</Chip>}
+                    </header>
                     <div className="sw-pay">
                       <label>
-                        Gross
-                        <input
-                          inputMode="decimal"
-                          value={c.gross}
-                          onChange={(e) => set({ gross: e.target.value })}
-                        />
+                        This is
+                        <select value={c.action} onChange={(e) => set({ action: e.target.value })}>
+                          {preview.typed_pay.map((t) => (
+                            <option key={t.id} value={`link:${t.id}`}>
+                              The pay I typed in ({formatDay(t.paid_on)}, {formatCad(t.net_cents)})
+                            </option>
+                          ))}
+                          <option value="new">New pay (not typed in)</option>
+                          <option value="skip">Skip (don't store)</option>
+                        </select>
                       </label>
-                      <label>
-                        Your RRSP
-                        <input
-                          inputMode="decimal"
-                          value={c.rrsp}
-                          onChange={(e) => set({ rrsp: e.target.value })}
-                        />
-                      </label>
-                      <label>
-                        Employer contributions (match + flex)
-                        <input
-                          inputMode="decimal"
-                          value={c.match}
-                          onChange={(e) => set({ match: e.target.value })}
-                        />
-                      </label>
-                      <label className="sw-notes">
-                        Notes (optional)
-                        <input
-                          value={c.notes}
-                          maxLength={500}
-                          onChange={(e) => set({ notes: e.target.value })}
-                          placeholder="Never day-job details"
-                        />
-                      </label>
+                      {linked && note && <span className="sw-hint">{note}</span>}
                     </div>
-                  )}
-                </GlassPanel>
+                    {c.action === "new" && (
+                      <div className="sw-pay">
+                        <label>
+                          Gross
+                          <input
+                            inputMode="decimal"
+                            value={c.gross}
+                            onChange={(e) => set({ gross: e.target.value })}
+                          />
+                        </label>
+                        <label>
+                          Your RRSP
+                          <input
+                            inputMode="decimal"
+                            value={c.rrsp}
+                            onChange={(e) => set({ rrsp: e.target.value })}
+                          />
+                        </label>
+                        <label>
+                          Employer contributions (match + flex)
+                          <input
+                            inputMode="decimal"
+                            value={c.match}
+                            onChange={(e) => set({ match: e.target.value })}
+                          />
+                        </label>
+                        <label className="sw-notes">
+                          Notes (optional)
+                          <input
+                            value={c.notes}
+                            maxLength={500}
+                            onChange={(e) => set({ notes: e.target.value })}
+                            placeholder="Never day-job details"
+                          />
+                        </label>
+                      </div>
+                    )}
+                  </GlassPanel>
                 </li>
               );
             })}
@@ -220,45 +219,43 @@ export function Review({
                 setPlatform({ ...platform, [r.ref]: { ...c, ...patch } });
               return (
                 <li key={r.ref}>
-                <GlassPanel className="statements__row">
-                  <header className="statements__head">
-                    <strong>{formatDay(r.day)}</strong>
-                    <span>{formatCad(r.amount_cents)}</span>
-                    {r.proposal.kind === "unmatched" && (
-                      <Chip tone="warn">No match: choose</Chip>
-                    )}
-                    {r.proposal.check_amount && <Chip tone="warn">check the amount</Chip>}
-                  </header>
-                  <div className="sw-pay">
-                    <label>
-                      This is
-                      <select value={c.action} onChange={(e) => set({ action: e.target.value })}>
-                        {weeks.map((w) => (
-                          <option key={w.start} value={`week:${w.start}`}>
-                            Pay for the week of {formatDay(w.start)} ({formatWindow(w.window)})
-                          </option>
-                        ))}
-                        <option value="bonus">A bonus</option>
-                        {preview.hand_payments
-                          .filter((h) => h.schedule_id === r.schedule_id)
-                          .map((h) => (
-                            <option key={h.id} value={`link:${h.id}`}>
-                              The payment I typed in ({formatDay(h.received_on)},{" "}
-                              {formatMoney(h.amount_cents, h.currency)})
+                  <GlassPanel className="statements__row">
+                    <header className="statements__head">
+                      <strong>{formatDay(r.day)}</strong>
+                      <span>{formatCad(r.amount_cents)}</span>
+                      {r.proposal.kind === "unmatched" && <Chip tone="warn">No match: choose</Chip>}
+                      {r.proposal.check_amount && <Chip tone="warn">check the amount</Chip>}
+                    </header>
+                    <div className="sw-pay">
+                      <label>
+                        This is
+                        <select value={c.action} onChange={(e) => set({ action: e.target.value })}>
+                          {weeks.map((w) => (
+                            <option key={w.start} value={`week:${w.start}`}>
+                              Pay for the week of {formatDay(w.start)} ({formatWindow(w.window)})
                             </option>
                           ))}
-                        <option value="skip">Skip (don't store)</option>
-                      </select>
-                    </label>
-                    {c.action !== "skip" && (
-                      <IncomeFields
-                        value={c.extra}
-                        onChange={(extra) => set({ extra })}
-                        bonus={c.action.startsWith("week:")}
-                      />
-                    )}
-                  </div>
-                </GlassPanel>
+                          <option value="bonus">A bonus</option>
+                          {preview.hand_payments
+                            .filter((h) => h.schedule_id === r.schedule_id)
+                            .map((h) => (
+                              <option key={h.id} value={`link:${h.id}`}>
+                                The payment I typed in ({formatDay(h.received_on)},{" "}
+                                {formatMoney(h.amount_cents, h.currency)})
+                              </option>
+                            ))}
+                          <option value="skip">Skip (don't store)</option>
+                        </select>
+                      </label>
+                      {c.action !== "skip" && (
+                        <IncomeFields
+                          value={c.extra}
+                          onChange={(extra) => set({ extra })}
+                          bonus={c.action.startsWith("week:")}
+                        />
+                      )}
+                    </div>
+                  </GlassPanel>
                 </li>
               );
             })}
@@ -281,43 +278,43 @@ export function Review({
                 setOther({ ...other, [r.ref]: { ...c, ...patch } });
               return (
                 <li key={r.ref}>
-                <GlassPanel className="statements__row">
-                  <header className="statements__head">
-                    <strong>{formatDay(r.day)}</strong>
-                    <span>{formatCad(r.amount_cents)}</span>
-                  </header>
-                  <div className="sw-pay">
-                    <label className="sw-check">
-                      <input
-                        type="checkbox"
-                        checked={c.add}
-                        onChange={(e) => set({ add: e.target.checked })}
-                      />
-                      Add as side income
-                    </label>
-                    {c.add && (
-                      <>
-                        <label>
-                          Company
-                          <input
-                            value={c.company}
-                            maxLength={80}
-                            onChange={(e) => set({ company: e.target.value })}
-                          />
-                        </label>
-                        <label className="sw-notes">
-                          Notes (optional)
-                          <input
-                            value={c.notes}
-                            maxLength={500}
-                            onChange={(e) => set({ notes: e.target.value })}
-                            placeholder="Never project or client details"
-                          />
-                        </label>
-                      </>
-                    )}
-                  </div>
-                </GlassPanel>
+                  <GlassPanel className="statements__row">
+                    <header className="statements__head">
+                      <strong>{formatDay(r.day)}</strong>
+                      <span>{formatCad(r.amount_cents)}</span>
+                    </header>
+                    <div className="sw-pay">
+                      <label className="sw-check">
+                        <input
+                          type="checkbox"
+                          checked={c.add}
+                          onChange={(e) => set({ add: e.target.checked })}
+                        />
+                        Add as side income
+                      </label>
+                      {c.add && (
+                        <>
+                          <label>
+                            Company
+                            <input
+                              value={c.company}
+                              maxLength={80}
+                              onChange={(e) => set({ company: e.target.value })}
+                            />
+                          </label>
+                          <label className="sw-notes">
+                            Notes (optional)
+                            <input
+                              value={c.notes}
+                              maxLength={500}
+                              onChange={(e) => set({ notes: e.target.value })}
+                              placeholder="Never project or client details"
+                            />
+                          </label>
+                        </>
+                      )}
+                    </div>
+                  </GlassPanel>
                 </li>
               );
             })}
@@ -327,7 +324,12 @@ export function Review({
 
       <div className="statements__actions">
         {!nothingNew && (
-          <button type="button" className="statements__go" onClick={() => save.mutate()} disabled={save.isPending}>
+          <button
+            type="button"
+            className="statements__go"
+            onClick={() => save.mutate()}
+            disabled={save.isPending}
+          >
             Confirm import
           </button>
         )}

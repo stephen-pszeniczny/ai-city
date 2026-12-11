@@ -526,6 +526,7 @@ export type StatementImport = {
   skipped: number;
   spending: number;
   created_at: string;
+  can_undo: boolean;
 };
 
 // The Vault key from Touch ID lives only in this variable: never in storage,
@@ -578,7 +579,9 @@ export const getSideWork = () => vault<SideWorkView>("GET", "");
 export const refreshRates = () => vault<{ ok: boolean }>("POST", "/rates/refresh");
 export const addEntry = (entry: NewEntry) => vault<SideWorkEntry>("POST", "/entries", entry);
 export const archiveEntry = (id: number) => vault<unknown>("POST", `/entries/${id}/archive`);
-export const recordPayment = (p: NewPayment) => vault<unknown>("POST", "/payments", p);
+export const recordPayment = (p: NewPayment) =>
+  vault<{ id: number; kind: string }>("POST", "/payments", p);
+export const removePayment = (id: number) => vault<unknown>("POST", `/payments/${id}/remove`);
 export const setManualRate = (day: string, rate: string) =>
   vault<unknown>("PUT", `/rates/${day}`, { rate });
 export const editPayment = (id: number, edit: PaymentEdit) =>
@@ -591,6 +594,8 @@ export const archiveMainJob = (payId: number) =>
   vaultAt<unknown>("POST", `/api/vault/income/main-job/${payId}/archive`);
 export const editMainJob = (payId: number, edit: MainJobEdit) =>
   vaultAt<MainJobPay>("PATCH", `/api/vault/income/main-job/${payId}`, edit);
+export const undoStatement = (importId: number) =>
+  vaultAt<{ removed: number }>("POST", `/api/vault/statements/${importId}/undo`);
 export const listStatements = () => vaultAt<StatementImport[]>("GET", "/api/vault/statements");
 export const confirmStatement = (body: ConfirmBody) =>
   vaultAt<{ import_id: number; kept: number; duplicates: number; skipped: number }>(
