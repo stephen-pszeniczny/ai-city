@@ -90,24 +90,9 @@
   width: auto;
 }
 
-.jobs-form {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.45rem;
-}
 
-.jobs-form .field {
-  width: auto;
-}
 
-.jobs-form__title {
-  flex: 1 1 14rem;
-}
 
-.jobs-form__num {
-  width: 6rem !important;
-}
 
 .jobs-tags__input {
   width: 9rem !important;

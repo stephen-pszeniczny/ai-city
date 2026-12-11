@@ -11,17 +11,6 @@ export function nextProjectStatuses(status: string): string[] {
   return CAN_REJECT.includes(status) ? [...later, "rejected"] : later;
 }
 
-/** "Due today", "Due tomorrow", "Due in 3 days", or "—" for a platform never checked. */
-export function checkLabel(card: { next_check_on: string | null }, today: string): string {
-  if (card.next_check_on === null) return "—";
-  const days = Math.round(
-    (Date.parse(`${card.next_check_on}T12:00:00Z`) - Date.parse(`${today}T12:00:00Z`)) / 86_400_000,
-  );
-  if (days <= 0) return "Due today";
-  if (days === 1) return "Due tomorrow";
-  return `Due in ${days} days`;
-}
-
 type Pay = {
   pay_cents: number | null;
   currency: string | null;

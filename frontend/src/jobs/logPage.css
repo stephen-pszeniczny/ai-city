@@ -1,0 +1,15 @@
+/* Opportunity Office's Log page, in the same glass kit as the Platforms page. */
+.logpage { display: grid; gap: 14px; }
+.logpage.sw { padding: 0; }
+.logpage__top { display: flex; gap: 14px; align-items: stretch; flex-wrap: wrap; }
+.logpage__top .kit-tile { flex: 1 1 150px; }
+.window__pane .sw button.logpage__add:not(.x) { align-self: center; margin-left: auto; background: var(--page-accent, #41c9d6); color: #04181c; border: 0; font-weight: 700; box-shadow: 0 0 16px rgba(65, 201, 214, 0.38); }
+.window__pane .sw button.logpage__add:not(.x):hover:not(:disabled) { background: var(--page-accent, #41c9d6); filter: brightness(1.08); }
+.logpage__form { padding: 14px 18px; }
+.logpage__form .jobs-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px 14px; align-items: end; }
+.logpage__form .jobs-form__title { grid-column: 1 / -1; }
+.logpage__form .sw-error { grid-column: 1 / -1; }
+.logpage__title { width: 220px; font-size: 15px; }
+.logpage__row--rejected, .logpage__row--ended { opacity: 0.6; }
+.logpage__row--active { border-color: rgba(127, 227, 180, 0.35); }
+.window__pane .sw button.logpage__quiet:not(.x) { background: transparent; }

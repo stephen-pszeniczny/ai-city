@@ -4,7 +4,6 @@ import { test } from "node:test";
 
 import {
   checkedLabel,
-  checkLabel,
   goalText,
   groupPlatforms,
   hitRateText,
@@ -28,14 +27,6 @@ test("project statuses move forward, or to rejected before active", () => {
   assert.deepEqual(nextProjectStatuses("active"), ["ended"]);
   assert.deepEqual(nextProjectStatuses("ended"), []);
   assert.deepEqual(nextProjectStatuses("rejected"), []);
-});
-
-test("check label: due, tomorrow, later, never", () => {
-  assert.equal(checkLabel({ next_check_on: "2026-11-29" }, "2026-11-29"), "Due today");
-  assert.equal(checkLabel({ next_check_on: "2026-11-27" }, "2026-11-29"), "Due today");
-  assert.equal(checkLabel({ next_check_on: "2026-11-30" }, "2026-11-29"), "Due tomorrow");
-  assert.equal(checkLabel({ next_check_on: "2026-12-02" }, "2026-11-29"), "Due in 3 days");
-  assert.equal(checkLabel({ next_check_on: null }, "2026-11-29"), "—");
 });
 
 test("pay text shows the other currency when the rate is known", () => {

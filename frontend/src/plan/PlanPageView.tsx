@@ -5,6 +5,7 @@ import { useEffect, useState, type ReactNode } from "react";
 
 import type { PlanWeek, Task } from "../api";
 import { CheckRow, GlassPanel, Hero } from "../ui/Kit";
+import { PlatformGoal } from "./PlatformGoal";
 import { categoryLabel } from "../todo/categories";
 import { dayProgress, dayWindow, hourMarks, placeBlocks } from "./dayLayout";
 import { itemCountLabel } from "./grocery";
@@ -88,6 +89,7 @@ export function PlanPageView({
         }}
         days={[]}
       />
+      <PlatformGoal />
 
       <div className="plan-page__days" role="tablist" aria-label="Days of the week">
         {w.days.map((d) => {
