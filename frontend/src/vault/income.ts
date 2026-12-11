@@ -14,6 +14,17 @@ export function goalProgress(
   return { percent, fill: Math.min(1, grossCents / goalCents), label: `${percent}% of goal` };
 }
 
+/** The Income hero's goal bar: the bar caps at full, the label and percent tell the truth.
+ * Null when no goal is set (nothing to measure against). */
+export function heroProgress(
+  grossCents: number,
+  goalCents: number,
+): { value: number; label: string; percentText: string } | null {
+  if (goalCents <= 0) return null;
+  const p = goalProgress(grossCents, goalCents);
+  return { value: p.fill, label: p.label, percentText: `${p.percent}%` };
+}
+
 /** Pieces of one stacked bar, bottom up, in SVG units (y grows downwards). */
 export function stackSegments(
   bySource: readonly { key: string; cents: number }[],

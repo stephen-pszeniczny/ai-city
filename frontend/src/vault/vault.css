@@ -126,17 +126,6 @@
   border-color: var(--short);
 }
 
-.sw button,
-.sw-lock button {
-  padding: 0.4rem 0.85rem;
-  border-radius: 999px;
-  border: 1px solid rgba(232, 196, 106, 0.55);
-  background: rgba(232, 196, 106, 0.14);
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
-}
-
 .sw button:disabled {
   opacity: 0.5;
   cursor: default;
@@ -244,26 +233,9 @@
   max-width: 12rem;
 }
 
-.sw-lock {
-  display: grid;
-  justify-items: center;
-  gap: 0.6rem;
-  padding: 2.5rem 1rem;
-  text-align: center;
-}
 
-.sw-lock h2 {
-  margin: 0;
-}
 
-.sw-lock p {
-  margin: 0;
-  color: rgba(255, 255, 255, 0.7);
-}
 
-.sw-lock__icon {
-  font-size: 2.2rem;
-}
 
 .sw-check {
   display: flex !important;
@@ -289,85 +261,6 @@
 
 .sw-entries--stacked li {
   flex-wrap: wrap;
-}
-
-/* Income app */
-.in-goal .in-bar {
-  height: 8px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.1);
-  overflow: hidden;
-}
-
-.in-goal .in-bar span {
-  display: block;
-  height: 100%;
-  border-radius: inherit;
-  background: linear-gradient(90deg, #c9a24a, #e8c46a);
-}
-
-.in-chart {
-  margin: 0;
-}
-
-.in-chart svg {
-  width: 100%;
-  height: auto;
-  display: block;
-}
-
-.in-chart__label {
-  fill: rgba(255, 255, 255, 0.6);
-  font-size: 12px;
-}
-
-/* Each month's amounts under its label; the colour comes from the bar (fill attribute). */
-.in-chart__amount {
-  font-size: 9px;
-  font-variant-numeric: tabular-nums;
-}
-
-/* A month's total, in brackets under its amounts (months with two or more sources). */
-.in-chart__total {
-  fill: #ffffff;
-  font-size: 9px;
-  font-variant-numeric: tabular-nums;
-}
-
-.in-chart__goal {
-  stroke: rgba(255, 255, 255, 0.55);
-  stroke-width: 1.5;
-  stroke-dasharray: 6 5;
-}
-
-.in-legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.4rem 1rem;
-  margin-top: 0.4rem;
-  font-size: 0.78rem;
-  color: rgba(255, 255, 255, 0.7);
-}
-
-.in-legend i {
-  display: inline-block;
-  width: 10px;
-  height: 10px;
-  margin-right: 0.35rem;
-  border-radius: 3px;
-  vertical-align: -1px;
-}
-
-/* The goal mark sits mid-line, like a hyphen. */
-.in-legend .in-legend__goal {
-  height: 0;
-  border-top: 2px dashed rgba(255, 255, 255, 0.55);
-  border-radius: 0;
-  vertical-align: middle;
-}
-
-.in-legend .in-legend__total {
-  background: #ffffff;
 }
 
 /* Statements app */
@@ -411,18 +304,6 @@
   color: var(--warn, #ffb340);
 }
 
-/* This month's two sources: name on the left, amount on the right. */
-.in-goal .in-row {
-  display: flex;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-/* A chip on a line of its own (the "placeholder" under the set-aside amount) needs no left gap. */
-.in-chipline .sw-chip {
-  margin-left: 0;
-}
-
 /* Side-work time: hours and minutes boxes side by side (Tab moves hours → minutes),
    laid out like the other labelled fields. */
 .sw-time {
@@ -444,3 +325,14 @@
   flex: 1 1 0;
   text-align: center;
 }
+
+/* The Touch ID step: one glass card, centred, with a gold glow ring round the icon. */
+.sw-lock { display: grid; place-items: center; min-height: 60vh; padding: 2rem 1rem; }
+.sw-lock__card { display: grid; justify-items: center; gap: 12px; padding: 38px 54px; text-align: center; width: min(420px, 100%); }
+.sw-lock__card h2 { margin: 0; font-family: var(--font-display); font-weight: 400; font-size: 34px; }
+.sw-lock__icon { width: 76px; height: 76px; border-radius: 50%; display: grid; place-items: center; border: 2px solid var(--page-accent, #e3b23c); box-shadow: 0 0 30px color-mix(in oklch, var(--page-accent, #e3b23c) 40%, transparent); }
+.sw-lock__go { background: var(--bar-gold); color: #1a1204; border: 0; border-radius: 14px; padding: 10px 22px; font-weight: 700; cursor: pointer; }
+.sw-lock__go:disabled { opacity: 0.7; cursor: progress; }
+.sw-lock__alt { opacity: 0.55; font-size: 12px; }
+
+.sw-lock__card .sw-error { margin: 0; }
