@@ -91,3 +91,26 @@ export function formatTime(hours: string | null): string {
   if (h === 0) return `${m} min`;
   return m === 0 ? `${h} h` : `${h} h ${m} min`;
 }
+
+/** How much of everything due this month has arrived: received over received plus still
+ * expected. Null when there is nothing to measure. */
+export function receivedShare(
+  receivedCents: number,
+  stillExpectedCents: number,
+): { value: number; label: string; percentText: string } | null {
+  const total = receivedCents + stillExpectedCents;
+  if (total <= 0) return null;
+  const value = Math.min(1, receivedCents / total);
+  return {
+    value,
+    label: `${formatCad(receivedCents)} of ${formatCad(total)}`,
+    percentText: `${Math.round(value * 100)}%`,
+  };
+}
+
+/** The chip colour for a pay group's status. */
+export function statusTone(status: GroupStatus): "good" | "warn" | "default" {
+  if (status === "paid") return "good";
+  if (status === "overdue") return "warn";
+  return "default";
+}
