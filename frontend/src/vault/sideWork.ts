@@ -91,3 +91,10 @@ export function formatTime(hours: string | null): string {
   if (h === 0) return `${m} min`;
   return m === 0 ? `${h} h` : `${h} h ${m} min`;
 }
+
+/** The chip colour for a pay group's status. */
+export function statusTone(status: GroupStatus): "good" | "warn" | "default" {
+  if (status === "paid") return "good";
+  if (status === "overdue") return "warn";
+  return "default";
+}

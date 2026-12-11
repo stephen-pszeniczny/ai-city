@@ -1,0 +1,24 @@
+/* The Vault's Side work page: top row, log card, pay cards, bonuses. */
+.sidework { display: grid; gap: 14px; }
+.sidework.sw { padding: 0; }
+.sidework__top { display: grid; grid-template-columns: 1.6fr 1fr 1fr; gap: 14px; align-items: stretch; }
+.sidework__hero { display: grid; gap: 8px; align-content: start; }
+.sidework__h { margin: 0 0 8px; font-size: 15px; display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.sidework__h h3 { margin: 0; font-size: 15px; }
+.sidework__sub { opacity: 0.62; font-size: 12.5px; }
+.sidework__log, .sidework__bonus, .sidework__group { padding: 14px 18px; display: grid; gap: 10px; }
+.sidework__form { display: grid; gap: 10px; }
+.sidework__form .sw-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px 14px; align-items: end; }
+.sidework__form .sw-fields label { display: grid; gap: 4px; font-size: 12.5px; }
+.sidework__form button[type="submit"] { justify-self: start; }
+.sidework__groups { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.sidework__head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.sidework__foot { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+.sidework__group--overdue { border-color: rgba(255, 105, 97, 0.45); }
+.window__pane .sw button.sidework__add:not(.x) { background: var(--bar-gold); color: #1a1204; border: 0; border-radius: 99px; padding: 5px 14px; font-weight: 700; cursor: pointer; }
+.sidework .sw-pay { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px 14px; align-items: end; }
+.sidework .sw-pay label { display: grid; gap: 4px; font-size: 12.5px; }
+@media (max-width: 900px) { .sidework__top { grid-template-columns: 1fr 1fr; } .sidework__hero { grid-column: 1 / -1; } }
+.sidework__top .kit-tile .kit-chip { align-self: flex-start; }
+.sidework .sw-pay .sw-notes { grid-column: 1 / -1; }
+.sidework .sw-pay button { justify-self: start; }

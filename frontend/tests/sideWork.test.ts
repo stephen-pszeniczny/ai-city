@@ -89,3 +89,12 @@ test("saved hours read as hours and minutes", () => {
   assert.equal(formatTime("2"), "2 h");
   assert.equal(formatTime(null), "time ?");
 });
+
+import { statusTone } from "../src/vault/sideWork.ts";
+
+test("status tone: paid good, overdue warn, the rest plain", () => {
+  assert.equal(statusTone("paid"), "good");
+  assert.equal(statusTone("overdue"), "warn");
+  assert.equal(statusTone("waiting"), "default");
+  assert.equal(statusTone("no_schedule"), "default");
+});
