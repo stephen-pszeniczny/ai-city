@@ -2,7 +2,11 @@
 
     POST /api/jobs/unlock                         Touch ID -> {"key"} (null in Sample mode)
     GET  /api/jobs/badge                          {"text"}: "2 platforms to check" or null
-    GET  /api/jobs/platforms                      {"platforms", "due", "refresh", "current_resume_label"}
+    GET  /api/jobs/week                           {"checked", "counted"} this week (counts only)
+    GET  /api/jobs/platforms                      {"platforms", "due", "refresh", "week", "current_resume_label"}
+    POST /api/jobs/platforms/{platform_id}/open   Open is the check -> {"platform", "check_id"}
+    POST /api/jobs/checks/{check_id}/undo         take a check back -> the card
+    POST /api/jobs/projects/{project_id}/remove   take back a just-logged project
     PUT  /api/jobs/platforms/{platform_id}/status   {status} -> the card
     POST /api/jobs/platforms/{platform_id}/check    {outcome: nothing | found} -> the card
     PUT  /api/jobs/platforms/{platform_id}/profile  {any profile field} -> the card
@@ -168,12 +172,25 @@ def badge(request: Request) -> dict[str, str | None]:
     return {"text": f"{due} platform{'' if due == 1 else 's'} to check"}
 
 
+@open_router.get("/week")
+def week_counts(request: Request) -> dict[str, int | None]:
+    """This week's progress for Mission Control. No Touch ID: two counts, never a name."""
+    try:
+        with _open(request) as (store, _settings_found, _rate_found):
+            week = store.week_summary()
+    except (NotSetUp, SettingsError, OSError):
+        return {"checked": None, "counted": None}
+    return {"checked": week["checked"], "counted": week["counted"]}
+
+
 @router.get("/platforms")
 def get_platforms(request: Request) -> dict:
     with _open(request) as (store, _settings_found, _rate_found):
         cards = store.platforms()
         resume = store.current_resume_label()
+        week = store.week_summary()
     return {
+        "week": week,
         "current_resume_label": resume,
         "platforms": [asdict(c) for c in cards],
         "due": [asdict(c) for c in cards if c.due],
@@ -191,6 +208,20 @@ def put_status(request: Request, platform_id: str, body: StatusIn) -> dict:
 def post_check(request: Request, platform_id: str, body: CheckIn) -> dict:
     with _open(request) as (store, _settings_found, _rate_found):
         return asdict(store.record_check(platform_id, body.outcome))
+
+
+@router.post("/platforms/{platform_id}/open")
+def post_open(request: Request, platform_id: str) -> dict:
+    """Opening a platform is the check (once a week); the page opens the link itself."""
+    with _open(request) as (store, _settings_found, _rate_found):
+        card, check_id = store.open_check(platform_id)
+    return {"platform": asdict(card), "check_id": check_id}
+
+
+@router.post("/checks/{check_id}/undo")
+def post_undo_check(request: Request, check_id: int) -> dict:
+    with _open(request) as (store, _settings_found, _rate_found):
+        return asdict(store.undo_check(check_id))
 
 
 @router.put("/platforms/{platform_id}/profile")
@@ -235,6 +266,13 @@ def put_project(request: Request, project_id: int, body: ProjectEditIn) -> dict:
 def post_project_status(request: Request, project_id: int, body: StatusIn) -> dict:
     with _open(request) as (store, _settings_found, _rate_found):
         return asdict(store.set_project_status(project_id, body.status))
+
+
+@router.post("/projects/{project_id}/remove")
+def post_remove_project(request: Request, project_id: int) -> dict[str, bool]:
+    with _open(request) as (store, _settings_found, _rate_found):
+        store.remove_project(project_id)
+    return {"removed": True}
 
 
 def register(app: FastAPI) -> None:
