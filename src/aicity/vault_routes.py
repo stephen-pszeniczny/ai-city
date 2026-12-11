@@ -56,6 +56,7 @@ from aicity.statement_import import (
     PlatformChoice,
     build_preview,
     confirm_import,
+    undo_import,
 )
 
 KEY_HEADER = "X-Vault-Key"
@@ -328,6 +329,14 @@ def edit_payment(request: Request, payment_id: int, body: PaymentEdit) -> dict:
         }
 
 
+@router.post("/payments/{payment_id}/remove")
+def remove_payment(request: Request, payment_id: int) -> dict:
+    """Take back a recorded payment or bonus (it stays on file, marked removed)."""
+    with _open(request) as (store, _conn):
+        p = store.remove_payment(payment_id)
+        return {"id": p.id, "kind": p.kind, "removed": p.archived}
+
+
 @router.post("/rates/refresh")
 def refresh(request: Request) -> dict[str, bool]:
     """Fetch the rates still missing (pending payments and today), then fill payments."""
@@ -560,6 +569,13 @@ def sample_statement(request: Request) -> Response:
     return Response(body, media_type="text/csv")
 
 
+@statements_router.post("/{import_id}/undo")
+def undo_statement(request: Request, import_id: int) -> dict:
+    """Take back the newest statement import, whole (its pay goes; typed-in pay reverts)."""
+    with _open(request) as (side, conn):
+        return undo_import(conn, side, IncomeStore(conn, clock=request.app.state.clock), import_id)
+
+
 @statements_router.get("")
 def list_statements(request: Request) -> list[dict]:
     with _open(request) as (_side, conn):
@@ -573,6 +589,7 @@ def list_statements(request: Request) -> list[dict]:
                 "skipped": i.skipped,
                 "spending": i.spending,
                 "created_at": i.created_at,
+                "can_undo": i.can_undo,
             }
             for i in IncomeStore(conn).imports()
         ]

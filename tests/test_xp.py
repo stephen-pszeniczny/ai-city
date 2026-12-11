@@ -347,6 +347,20 @@ def test_removed_pay_earns_nothing(conn):
     assert xp(conn, "finance") == 0
 
 
+def test_removed_side_payment_and_undone_import_earn_nothing(conn):
+    add_deposit(conn, 2, "side_work")
+    conn.execute(
+        "INSERT INTO side_work_payments (kind, received_on, amount_cents, currency, "
+        "deposit_id, created_at) VALUES ('pay', '2026-11-13', 100, 'CAD', 2, ?)",
+        (STAMP,),
+    )
+    assert xp(conn, "finance") == 15 + 40
+    conn.execute("UPDATE side_work_payments SET archived_at = ?", (STAMP,))
+    assert xp(conn, "finance") == 40
+    conn.execute("UPDATE statement_imports SET undone_at = ?", (STAMP,))
+    assert xp(conn, "finance") == 0
+
+
 # --- Opportunity Office -----------------------------------------------------------------
 
 

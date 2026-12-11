@@ -1,13 +1,14 @@
 // The Side work app's forms: manual exchange rate, log work, record a payment or bonus, and
 // the bonus and notes edit. Each opens in place on the page; Log work has Clear and an Undo.
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useState, type FormEvent } from "react";
+import { createContext, useContext, useState, type FormEvent } from "react";
 
 import {
   addEntry,
   archiveEntry,
   editPayment,
   recordPayment,
+  removePayment,
   setManualRate,
   type Currency,
   type SideWorkPayment,
@@ -134,104 +135,113 @@ export function LogForm({ v }: { v: SideWorkView }) {
 
   return (
     <GlassPanel className="sidework__log">
-    <form className="sidework__form" onSubmit={submit} aria-label="Log work">
-      <h3 className="sidework__h">
-        Log work{" "}
-        <span title="Only the date is needed. Never add project or task details.">
-          <Chip>Date only · no project details</Chip>
-        </span>
-      </h3>
-      <div className="sw-fields">
-        <label>
-          Date
-          <input type="date" value={day} onChange={(e) => setDay(e.target.value)} required />
-        </label>
-        <label>
-          Company
-          <select value={company} onChange={(e) => setCompany(e.target.value)}>
-            {v.schedules.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name}
-              </option>
-            ))}
-            {v.active_platforms.map((name) => (
-              <option key={name} value={`${PLATFORM}${name}`}>
-                {name}
-              </option>
-            ))}
-            <option value={OTHER}>Other or blank</option>
-          </select>
-        </label>
-        {company === OTHER && (
+      <form className="sidework__form" onSubmit={submit} aria-label="Log work">
+        <h3 className="sidework__h">
+          Log work{" "}
+          <span title="Only the date is needed. Never add project or task details.">
+            <Chip>Date only · no project details</Chip>
+          </span>
+        </h3>
+        <div className="sw-fields">
           <label>
-            Name (optional)
+            Date
+            <input type="date" value={day} onChange={(e) => setDay(e.target.value)} required />
+          </label>
+          <label>
+            Company
+            <select value={company} onChange={(e) => setCompany(e.target.value)}>
+              {v.schedules.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}
+                </option>
+              ))}
+              {v.active_platforms.map((name) => (
+                <option key={name} value={`${PLATFORM}${name}`}>
+                  {name}
+                </option>
+              ))}
+              <option value={OTHER}>Other or blank</option>
+            </select>
+          </label>
+          {company === OTHER && (
+            <label>
+              Name (optional)
+              <input
+                value={otherName}
+                maxLength={80}
+                onChange={(e) => setOtherName(e.target.value)}
+              />
+            </label>
+          )}
+          <div className="sw-time" role="group" aria-labelledby="sw-time-label">
+            <span id="sw-time-label">Time</span>
+            <span className="sw-time__row">
+              <input
+                inputMode="numeric"
+                value={hours}
+                onChange={(e) => setHours(e.target.value)}
+                placeholder="0"
+                aria-label="Hours"
+                aria-invalid={hoursError !== null}
+              />
+              <span aria-hidden="true">h</span>
+              <input
+                inputMode="numeric"
+                value={minutes}
+                onChange={(e) => setMinutes(e.target.value)}
+                placeholder="45"
+                aria-label="Minutes"
+                aria-invalid={hoursError !== null}
+              />
+              <span aria-hidden="true">min</span>
+            </span>
+          </div>
+          <label>
+            Rate / hour
             <input
-              value={otherName}
-              maxLength={80}
-              onChange={(e) => setOtherName(e.target.value)}
+              inputMode="decimal"
+              value={rate}
+              onChange={(e) => setRate(e.target.value)}
+              placeholder="40"
             />
           </label>
-        )}
-        <div className="sw-time" role="group" aria-labelledby="sw-time-label">
-          <span id="sw-time-label">Time</span>
-          <span className="sw-time__row">
-            <input
-              inputMode="numeric"
-              value={hours}
-              onChange={(e) => setHours(e.target.value)}
-              placeholder="0"
-              aria-label="Hours"
-              aria-invalid={hoursError !== null}
-            />
-            <span aria-hidden="true">h</span>
-            <input
-              inputMode="numeric"
-              value={minutes}
-              onChange={(e) => setMinutes(e.target.value)}
-              placeholder="45"
-              aria-label="Minutes"
-              aria-invalid={hoursError !== null}
-            />
-            <span aria-hidden="true">min</span>
-          </span>
+          <label>
+            Currency
+            <select value={currency} onChange={(e) => setCurrency(e.target.value as Currency)}>
+              <option value="USD">USD</option>
+              <option value="CAD">CAD</option>
+            </select>
+          </label>
+          <label>
+            Role (optional)
+            <input value={role} maxLength={80} onChange={(e) => setRole(e.target.value)} />
+          </label>
         </div>
-        <label>
-          Rate / hour
-          <input
-            inputMode="decimal"
-            value={rate}
-            onChange={(e) => setRate(e.target.value)}
-            placeholder="40"
-          />
-        </label>
-        <label>
-          Currency
-          <select value={currency} onChange={(e) => setCurrency(e.target.value as Currency)}>
-            <option value="USD">USD</option>
-            <option value="CAD">CAD</option>
-          </select>
-        </label>
-        <label>
-          Role (optional)
-          <input value={role} maxLength={80} onChange={(e) => setRole(e.target.value)} />
-        </label>
-      </div>
-      <div className="sidework__actions">
-        <button type="submit" disabled={add.isPending || hoursError !== null}>
-          Add
-        </button>
-        <button type="button" className="sw-link" onClick={clear}>
-          Clear
-        </button>
-      </div>
-      {undoError && <span className="sw-error" role="alert">Couldn't undo: {undoError}</span>}
-      {undo.node}
-      {hoursError && <span className="sw-error">{hoursError}</span>}
-      {add.error && <span className="sw-error">{errorText(add.error)}</span>}
-    </form>
+        <div className="sidework__actions">
+          <button type="submit" disabled={add.isPending || hoursError !== null}>
+            Add
+          </button>
+          <button type="button" className="sw-link" onClick={clear}>
+            Clear
+          </button>
+        </div>
+        {undoError && (
+          <span className="sw-error" role="alert">
+            Couldn't undo: {undoError}
+          </span>
+        )}
+        {undo.node}
+        {hoursError && <span className="sw-error">{hoursError}</span>}
+        {add.error && <span className="sw-error">{errorText(add.error)}</span>}
+      </form>
     </GlassPanel>
   );
 }
+
+/** Lets a payment form tell the page that it saved, so the page can offer Undo. */
+export const SavedPaymentContext = createContext<(id: number, message: string) => void>(
+  () => undefined,
+);
 
 export function PaymentForm(props: {
   kind: "pay" | "bonus" | "extra";
@@ -241,6 +251,7 @@ export function PaymentForm(props: {
   onDone: () => void;
 }) {
   const client = useQueryClient();
+  const saved = useContext(SavedPaymentContext);
   const [day, setDay] = useState(todayIso());
   const [amount, setAmount] = useState("");
   const [currency, setCurrency] = useState<Currency>(props.currency);
@@ -256,7 +267,8 @@ export function PaymentForm(props: {
         entry_ids: props.entryIds,
         ...bonusNotesBody(extra),
       }),
-    onSuccess: async () => {
+    onSuccess: async (payment) => {
+      saved(payment.id, props.kind === "pay" ? "Payment recorded" : "Bonus recorded");
       await client.invalidateQueries({ queryKey: KEY });
       props.onDone();
     },
@@ -337,6 +349,37 @@ function EditPaymentForm({ payment, onDone }: { payment: SideWorkPayment; onDone
   );
 }
 
+/** Take back a recorded payment or bonus. Hidden once a statement has proved it. */
+export function RemovePayment({ payment }: { payment: SideWorkPayment }) {
+  const client = useQueryClient();
+  const remove = useMutation({
+    mutationFn: () => removePayment(payment.id),
+    onSuccess: () => client.invalidateQueries(),
+  });
+  if (payment.deposit_id !== null) return null;
+  return (
+    <>
+      <button
+        type="button"
+        className="sw-link"
+        disabled={remove.isPending}
+        onClick={() => {
+          if (window.confirm("Remove this payment? Its entries become unpaid again.")) {
+            remove.mutate();
+          }
+        }}
+      >
+        Remove
+      </button>
+      {remove.error && (
+        <span className="sw-error" role="alert">
+          {errorText(remove.error)}
+        </span>
+      )}
+    </>
+  );
+}
+
 export function PaymentNote({ payment }: { payment: SideWorkPayment }) {
   const [editing, setEditing] = useState(false);
   if (editing) return <EditPaymentForm payment={payment} onDone={() => setEditing(false)} />;
@@ -349,4 +392,3 @@ export function PaymentNote({ payment }: { payment: SideWorkPayment }) {
     </p>
   );
 }
-

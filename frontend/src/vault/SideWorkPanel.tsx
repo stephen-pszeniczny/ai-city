@@ -10,11 +10,12 @@ import {
   archiveEntry,
   getSideWork,
   refreshRates,
+  removePayment,
   type SideWorkGroup,
   type SideWorkView,
 } from "../api";
 import { Chip, GlassPanel, Hero, Skeleton, Tile } from "../ui/Kit";
-import { CountNumber } from "../ui/KitMotion";
+import { CountNumber, useUndoToast } from "../ui/KitMotion";
 import {
   formatCad,
   formatDay,
@@ -30,8 +31,11 @@ import {
   LogForm,
   ManualRate,
   PaymentForm,
+  RemovePayment,
+  SavedPaymentContext,
   PaymentNote,
 } from "./SideWorkForms";
+import { runUndo } from "./undo";
 import { errorText, VaultGate } from "./VaultGate";
 import "./sideWorkPage.css";
 
@@ -56,31 +60,53 @@ function SideWork() {
   }, [client]);
 
   const view = useQuery({ queryKey: KEY, queryFn: getSideWork, retry: false });
+  const undo = useUndoToast();
+  const [undoError, setUndoError] = useState<string | null>(null);
+
+  /** A payment or bonus was just saved: offer to take it back (duplicates). */
+  function saved(id: number, message: string) {
+    setUndoError(null);
+    undo.show(message, () => {
+      void runUndo(
+        () => removePayment(id),
+        () => client.invalidateQueries(),
+        setUndoError,
+      );
+    });
+  }
 
   if (view.status === "pending") return <Skeleton lines={6} />;
   if (view.status === "error") return <p className="sw-note">{errorText(view.error)}</p>;
   const v = view.data;
 
   return (
-    <div className="sw sidework">
-      <TopRow v={v} ratesOk={ratesOk} />
-      <LogForm v={v} />
-      <section aria-labelledby="sw-pay-title">
-        <h3 id="sw-pay-title" className="sidework__h">
-          Pay
-        </h3>
-        {v.groups.length === 0 ? (
-          <Chip>Nothing logged</Chip>
-        ) : (
-          <ul className="sidework__groups">
-            {v.groups.map((g) => (
-              <Group key={groupKey(g)} g={g} />
-            ))}
-          </ul>
+    <SavedPaymentContext.Provider value={saved}>
+      <div className="sw sidework">
+        {undo.node}
+        {undoError && (
+          <p className="sw-error" role="alert">
+            Couldn't undo: {undoError}
+          </p>
         )}
-      </section>
-      <Bonuses v={v} />
-    </div>
+        <TopRow v={v} ratesOk={ratesOk} />
+        <LogForm v={v} />
+        <section aria-labelledby="sw-pay-title">
+          <h3 id="sw-pay-title" className="sidework__h">
+            Pay
+          </h3>
+          {v.groups.length === 0 ? (
+            <Chip>Nothing logged</Chip>
+          ) : (
+            <ul className="sidework__groups">
+              {v.groups.map((g) => (
+                <Group key={groupKey(g)} g={g} />
+              ))}
+            </ul>
+          )}
+        </section>
+        <Bonuses v={v} />
+      </div>
+    </SavedPaymentContext.Provider>
   );
 }
 
@@ -191,7 +217,12 @@ function Group({ g }: { g: SideWorkGroup }) {
             )
           )}
         </footer>
-        {g.payment && <PaymentNote payment={g.payment} />}
+        {g.payment && (
+          <>
+            <PaymentNote payment={g.payment} />
+            <RemovePayment payment={g.payment} />
+          </>
+        )}
         {paying && !g.payment && (
           <PaymentForm
             kind="pay"
@@ -213,56 +244,57 @@ function Bonuses({ v }: { v: SideWorkView }) {
   const [company, setCompany] = useState(v.schedules[0]?.id ?? "");
   return (
     <section aria-labelledby="sw-bonus-title">
-    <GlassPanel className="sidework__bonus">
-      <div className="sidework__h">
-        <h3 id="sw-bonus-title">Bonuses and other income</h3>
-        {!adding && (
-          <button type="button" className="sidework__add" onClick={() => setAdding(true)}>
-            Record bonus
-          </button>
-        )}
-      </div>
-      {v.bonuses.length + v.extras.length > 0 && (
-        <ul className="sw-entries sw-entries--stacked">
-          {[...v.bonuses, ...v.extras].map((b) => (
-            <li key={b.id}>
-              <span>{formatDay(b.received_on)}</span>
-              <span>
-                {v.schedules.find((s) => s.id === b.company)?.name ?? b.company ?? ""}
-                {b.kind === "extra" && <span className="sw-dim"> · other income</span>}
-              </span>
-              <span className="sw-amount">
-                {formatMoney(b.amount_cents, b.currency)} = {formatCad(b.received_cad_cents)}
-              </span>
-              <PaymentNote payment={b} />
-            </li>
-          ))}
-        </ul>
-      )}
-      {adding && (
-        <>
-          {v.schedules.length > 0 && (
-            <label className="sw-inline">
-              From
-              <select value={company} onChange={(e) => setCompany(e.target.value)}>
-                {v.schedules.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name}
-                  </option>
-                ))}
-              </select>
-            </label>
+      <GlassPanel className="sidework__bonus">
+        <div className="sidework__h">
+          <h3 id="sw-bonus-title">Bonuses and other income</h3>
+          {!adding && (
+            <button type="button" className="sidework__add" onClick={() => setAdding(true)}>
+              Record bonus
+            </button>
           )}
-          <PaymentForm
-            kind="bonus"
-            company={company || null}
-            entryIds={[]}
-            currency="USD"
-            onDone={() => setAdding(false)}
-          />
-        </>
-      )}
-    </GlassPanel>
+        </div>
+        {v.bonuses.length + v.extras.length > 0 && (
+          <ul className="sw-entries sw-entries--stacked">
+            {[...v.bonuses, ...v.extras].map((b) => (
+              <li key={b.id}>
+                <span>{formatDay(b.received_on)}</span>
+                <span>
+                  {v.schedules.find((s) => s.id === b.company)?.name ?? b.company ?? ""}
+                  {b.kind === "extra" && <span className="sw-dim"> · other income</span>}
+                </span>
+                <span className="sw-amount">
+                  {formatMoney(b.amount_cents, b.currency)} = {formatCad(b.received_cad_cents)}
+                </span>
+                <PaymentNote payment={b} />
+                <RemovePayment payment={b} />
+              </li>
+            ))}
+          </ul>
+        )}
+        {adding && (
+          <>
+            {v.schedules.length > 0 && (
+              <label className="sw-inline">
+                From
+                <select value={company} onChange={(e) => setCompany(e.target.value)}>
+                  {v.schedules.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <PaymentForm
+              kind="bonus"
+              company={company || null}
+              entryIds={[]}
+              currency="USD"
+              onDone={() => setAdding(false)}
+            />
+          </>
+        )}
+      </GlassPanel>
     </section>
   );
 }

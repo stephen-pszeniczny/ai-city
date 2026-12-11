@@ -226,3 +226,97 @@ def test_edit_payment_changes_notes_and_bonus_only(store):
     )
     cleared = store.edit_payment(p.id, notes="", includes_bonus=False, bonus_cents=None)
     assert (cleared.notes, cleared.includes_bonus, cleared.bonus_cents) == (None, False, None)
+
+
+# --- Removing a recorded payment --------------------------------------------------------
+
+
+def record(store, entries, **overrides):
+    values = {
+        "kind": "pay",
+        "company": "platform_a",
+        "received_on": date(2026, 3, 20),
+        "amount_cents": 16000,
+        "currency": "USD",
+        "entry_ids": [e.id for e in entries],
+        "rate": None,
+        "rate_date": None,
+    }
+    values.update(overrides)
+    return store.record_payment(**values)
+
+
+def make_deposit(store) -> int:
+    conn = store._conn
+    import_id = conn.execute(
+        "INSERT INTO statement_imports (first_day, last_day, kept, duplicates, skipped, "
+        "spending, created_at) VALUES ('2026-03-01', '2026-03-31', 0, 0, 0, 0, "
+        "'2026-03-25T12:00:00Z')"
+    ).lastrowid
+    return conn.execute(
+        "INSERT INTO deposits (posted_on, amount_cents, kind, source, row_key, import_id, "
+        "created_at) VALUES ('2026-03-20', 100, 'side_work', 'platform_a', ?, ?, "
+        "'2026-03-25T12:00:00Z')",
+        ("a" * 64, import_id),
+    ).lastrowid
+
+
+def test_removing_a_pay_frees_its_entries(store):
+    e1, e2 = entry(store), entry(store, worked_on=date(2026, 3, 11))
+    p = record(store, [e1, e2])
+    removed = store.remove_payment(p.id)
+    assert removed.archived is True
+    assert store.payments() == []
+    assert all(e.payment_id is None for e in store.entries())
+    # freed entries can be archived again, or paid again
+    store.archive_entry(e1.id)
+    again = record(store, [e2])
+    assert again.id != p.id
+
+
+def test_removing_a_bonus(store):
+    b = record(store, [], kind="bonus", amount_cents=2500)
+    store.remove_payment(b.id)
+    assert store.payments() == []
+
+
+def test_removing_twice_is_refused(store):
+    p = record(store, [], kind="bonus", amount_cents=2500)
+    store.remove_payment(p.id)
+    with pytest.raises(SideWorkConflict):
+        store.remove_payment(p.id)
+
+
+def test_unknown_payment_is_not_found(store):
+    with pytest.raises(SideWorkNotFound):
+        store.remove_payment(999)
+
+
+def test_a_payment_proved_by_a_deposit_cannot_be_removed_alone(store):
+    p = record(store, [], kind="bonus", amount_cents=2500, deposit_id=make_deposit(store))
+    with pytest.raises(SideWorkConflict, match="import"):
+        store.remove_payment(p.id)
+
+
+def test_a_removed_payment_cannot_be_edited_or_rated(store):
+    p = record(store, [], kind="bonus", amount_cents=2500)
+    store.remove_payment(p.id)
+    with pytest.raises(SideWorkConflict):
+        store.edit_payment(p.id, includes_bonus=False, bonus_cents=None, notes="x")
+    with pytest.raises(SideWorkConflict):
+        store.set_payment_rate(p.id, Decimal("1.3"), date(2026, 3, 20))
+
+
+def test_unlink_returns_a_linked_payment_to_hand_typed(store):
+    e = entry(store)
+    p = record(store, [e])
+    store.link_deposit(p.id, make_deposit(store), company="platform_a")
+    assert store._get_payment(p.id).linked_by_import is True
+    back = store.unlink_deposit(p.id)
+    assert (back.deposit_id, back.linked_by_import, back.archived) == (None, False, False)
+
+
+def test_unlink_is_refused_for_a_payment_the_import_created(store):
+    p = record(store, [], kind="bonus", amount_cents=2500, deposit_id=make_deposit(store))
+    with pytest.raises(SideWorkConflict):
+        store.unlink_deposit(p.id)
