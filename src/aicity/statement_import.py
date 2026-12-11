@@ -506,3 +506,44 @@ def confirm_import(
         return with_transaction(conn, work, immediate=True)
     except SideWorkConflict as exc:
         raise ImportConflict(str(exc)) from None
+
+
+def undo_import(
+    conn: sqlite3.Connection, side: SideWorkStore, income: IncomeStore, import_id: int
+) -> dict:
+    """Take back the newest statement import, whole, in one transaction.
+
+    Pay the import created is removed; pay you typed in that it only confirmed goes back
+    to what you typed; its statement rows are freed so the file can be uploaded again.
+    """
+
+    def work() -> dict:
+        row = income.import_row(import_id)
+        if row is None:
+            raise ImportConflict("There is no such import.")
+        undone, undoable = row
+        if undone:
+            raise ImportConflict("That import was already undone.")
+        if not undoable:
+            raise ImportConflict("This import was made before undo existed.")
+        newest = income.imports()
+        if not newest or newest[0].id != import_id:
+            raise ImportConflict("Only the newest import can be undone.")
+        removed = 0
+        for deposit_id in income.deposit_ids_of_import(import_id):
+            for payment in side.payments_of_deposit(deposit_id):
+                if payment.linked_by_import:
+                    side.unlink_deposit(payment.id)
+                else:
+                    side.remove_payment(payment.id, from_import=True)
+                    removed += 1
+            for pay_id, was_typed in income.main_job_pays_of_deposit(deposit_id):
+                if was_typed:
+                    income.unlink_main_job_pay(pay_id)
+                else:
+                    income.remove_import_pay(pay_id)
+                    removed += 1
+        income.release_import(import_id)
+        return {"removed": removed}
+
+    return with_transaction(conn, work, immediate=True)

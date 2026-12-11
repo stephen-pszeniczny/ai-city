@@ -189,6 +189,15 @@ class SideWorkStore:
         ).fetchall()
         return [_payment(r) for r in rows]
 
+    def payments_of_deposit(self, deposit_id: int) -> list[Payment]:
+        """The live payments a statement deposit proved or confirmed."""
+        rows = self._conn.execute(
+            f"SELECT {_PAYMENT_COLUMNS} FROM side_work_payments "
+            "WHERE deposit_id = ? AND archived_at IS NULL ORDER BY id",
+            (deposit_id,),
+        ).fetchall()
+        return [_payment(r) for r in rows]
+
     def _get_entry(self, entry_id: int) -> Entry:
         row = self._conn.execute(
             f"SELECT {_ENTRY_COLUMNS} FROM side_work_entries WHERE id = ?", (entry_id,)

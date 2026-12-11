@@ -6,6 +6,7 @@ Only income from known sources is stored. Never: the statement file, spending
 rows, balances or descriptions. Nothing here is deleted.
 """
 
+import hashlib
 import sqlite3
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -74,6 +75,8 @@ class StatementImport:
     skipped: int
     spending: int
     created_at: str
+    # Only the newest import that isn't undone, and only if made after undo existed.
+    can_undo: bool = False
 
 
 def _stamp(moment: datetime) -> str:
@@ -137,12 +140,18 @@ class IncomeStore:
 
     def imports(self) -> list[StatementImport]:
         rows = self._conn.execute(
-            "SELECT id, first_day, last_day, kept, duplicates, skipped, spending, created_at "
-            "FROM statement_imports ORDER BY id DESC"
+            "SELECT id, first_day, last_day, kept, duplicates, skipped, spending, created_at, "
+            "undoable FROM statement_imports WHERE undone_at IS NULL ORDER BY id DESC"
         ).fetchall()
         return [
-            StatementImport(r[0], date.fromisoformat(r[1]), date.fromisoformat(r[2]), *r[3:7], r[7])
-            for r in rows
+            StatementImport(
+                r[0],
+                date.fromisoformat(r[1]),
+                date.fromisoformat(r[2]),
+                *r[3:8],
+                can_undo=i == 0 and bool(r[8]),
+            )
+            for i, r in enumerate(rows)
         ]
 
     def covers_month_before(self, today: date) -> bool:
@@ -167,7 +176,7 @@ class IncomeStore:
     ) -> int:
         return self._conn.execute(
             "INSERT INTO statement_imports (first_day, last_day, kept, duplicates, skipped, "
-            "spending, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            "spending, created_at, undoable) VALUES (?, ?, ?, ?, ?, ?, ?, 1)",
             (
                 first_day.isoformat(),
                 last_day.isoformat(),
@@ -300,12 +309,71 @@ class IncomeStore:
             if pay is None or pay.confirmed:
                 raise MainJobPayTaken("That pay is already confirmed.")
             self._conn.execute(
-                "UPDATE main_job_payments SET deposit_id = ?, net_cents = ? WHERE id = ?",
-                (deposit.id, deposit.amount_cents, pay_id),
+                "UPDATE main_job_payments SET deposit_id = ?, net_cents = ?, "
+                "typed_net_cents = ? WHERE id = ?",
+                (deposit.id, deposit.amount_cents, pay.net_cents, pay_id),
             )
 
         with_transaction(self._conn, work, immediate=True)
         return self._pay(pay_id)
+
+    # --- Undoing an import (callers run these inside one transaction) -----
+
+    def import_row(self, import_id: int) -> tuple[bool, bool] | None:
+        """(undone, undoable) for one import, or None when there is no such import."""
+        row = self._conn.execute(
+            "SELECT undone_at IS NOT NULL, undoable FROM statement_imports WHERE id = ?",
+            (import_id,),
+        ).fetchone()
+        return None if row is None else (bool(row[0]), bool(row[1]))
+
+    def deposit_ids_of_import(self, import_id: int) -> list[int]:
+        rows = self._conn.execute(
+            "SELECT id FROM deposits WHERE import_id = ? ORDER BY id", (import_id,)
+        ).fetchall()
+        return [r[0] for r in rows]
+
+    def main_job_pays_of_deposit(self, deposit_id: int) -> list[tuple[int, bool]]:
+        """(pay id, was typed in first) for each live main-job pay a deposit proved."""
+        rows = self._conn.execute(
+            "SELECT id, typed_net_cents IS NOT NULL FROM main_job_payments "
+            "WHERE deposit_id = ? AND archived_at IS NULL",
+            (deposit_id,),
+        ).fetchall()
+        return [(r[0], bool(r[1])) for r in rows]
+
+    def unlink_main_job_pay(self, pay_id: int) -> None:
+        """Put a typed-in pay back as typed: its own net, no deposit, unconfirmed."""
+        self._conn.execute(
+            "UPDATE main_job_payments SET deposit_id = NULL, net_cents = typed_net_cents, "
+            "typed_net_cents = NULL WHERE id = ? AND typed_net_cents IS NOT NULL",
+            (pay_id,),
+        )
+
+    def remove_import_pay(self, pay_id: int) -> None:
+        """Remove a pay that an undone import created (it stays on file, marked removed)."""
+        self._conn.execute(
+            "UPDATE main_job_payments SET archived_at = ? WHERE id = ?",
+            (_stamp(self._clock()), pay_id),
+        )
+
+    def release_import(self, import_id: int) -> None:
+        """Mark an import undone and free its statement rows so the file can be uploaded again.
+
+        Deposits are never deleted and their row keys are unique, so each key is swapped for
+        a placeholder no statement row can produce.
+        """
+        for deposit_id, key in self._conn.execute(
+            "SELECT id, row_key FROM deposits WHERE import_id = ?", (import_id,)
+        ).fetchall():
+            placeholder = hashlib.sha256(f"undone:{deposit_id}:{key}".encode()).hexdigest()
+            self._conn.execute(
+                "UPDATE deposits SET row_key = ? WHERE id = ?", (placeholder, deposit_id)
+            )
+        self._conn.execute(
+            "UPDATE statement_imports SET undone_at = ? WHERE id = ?",
+            (_stamp(self._clock()), import_id),
+        )
 
 
 def _clean_notes(notes: str | None) -> str | None:

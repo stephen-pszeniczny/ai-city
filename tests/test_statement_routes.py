@@ -634,3 +634,130 @@ def test_untimed_company_deposit_has_no_week(data_dir, client):
         },
     )
     assert r.status_code == 200, r.text
+
+
+# --- Taking back what was saved ----------------------------------------------------------
+
+
+def undo(client, import_id):
+    return client.post(f"/api/vault/statements/{import_id}/undo")
+
+
+def snapshot(client):
+    income = client.get("/api/vault/income").json()
+    side = client.get("/api/vault/side-work").json()
+    received = {k: v for k, v in side["summary"].items() if k.endswith("received_cad_cents")}
+    return income["month"], income["year"], income["months"], received, side["bonuses"]
+
+
+def test_undo_then_upload_again_imports_the_same_rows(app, client):
+    before = snapshot(client)
+    first = confirm(client, decisions(preview(client).json())).json()
+    assert snapshot(client) != before
+    r = undo(client, first["import_id"])
+    assert r.status_code == 200, r.text
+    assert snapshot(client) == before
+    assert client.get("/api/vault/statements").json() == []
+    again = preview(client).json()
+    assert again["already_imported"] == 0
+    second = confirm(client, decisions(again)).json()
+    assert {k: second[k] for k in ("kept", "skipped")} == {k: first[k] for k in ("kept", "skipped")}
+    assert snapshot(client) != before
+
+
+def test_undo_gives_a_typed_in_pay_its_typed_amount_back(client):
+    pay_id = type_pay(date(2026, 3, 20), 209900)
+    first = confirm(
+        client,
+        main_choices(preview(client, EARLY).json(), action="link", pay_id=pay_id),
+    ).json()
+    assert pays()[0].net_cents == 210000
+    assert undo(client, first["import_id"]).status_code == 200
+    [pay] = pays()
+    assert (pay.id, pay.net_cents, pay.deposit_id, pay.confirmed) == (pay_id, 209900, None, False)
+
+
+def test_undo_keeps_a_hand_typed_side_payment_but_unlinks_it(app, client):
+    pid = hand_pay_mar7_week(client)
+    body = statement("2026-03-22,Deposit,NIMBUS LABS PAYOUT,191.00,3257.90,CAD")
+    first = confirm(client, decisions(preview(client, body).json())).json()
+    assert undo(client, first["import_id"]).status_code == 200
+    again = preview(client, body).json()
+    assert [
+        (h["id"], r["proposal"]["kind"]) for h in again["hand_payments"] for r in again["platform"]
+    ] == [(pid, "link")]
+
+
+def test_undo_refuses_unknown_twice_and_not_the_newest(client):
+    assert undo(client, 999).status_code == 409
+    first = confirm(client, decisions(preview(client).json())).json()
+    other = statement("2026-04-02,Deposit,REFUND SHOP,5.00,1.00,CAD")
+    second = confirm(client, decisions(preview(client, other).json())).json()
+    r = undo(client, first["import_id"])
+    assert r.status_code == 409 and "newest" in r.json()["detail"]
+    assert undo(client, second["import_id"]).status_code == 200
+    assert undo(client, second["import_id"]).status_code == 409
+    flags = client.get("/api/vault/statements").json()
+    assert [(i["id"], i["can_undo"]) for i in flags] == [(first["import_id"], True)]
+
+
+def test_an_import_from_before_undo_existed_is_refused(app, client):
+    first = confirm(client, decisions(preview(client).json())).json()
+    conn = open_database(db_path(DbKind.PERSONAL), DbKind.PERSONAL)
+    conn.execute("UPDATE statement_imports SET undoable = 0")
+    conn.commit()
+    conn.close()
+    r = undo(client, first["import_id"])
+    assert r.status_code == 409 and "before undo" in r.json()["detail"]
+    assert client.get("/api/vault/statements").json()[0]["can_undo"] is False
+
+
+def test_remove_a_recorded_bonus_and_a_pay(client):
+    ids = [
+        e["id"] for g in client.get("/api/vault/side-work").json()["groups"] for e in g["entries"]
+    ]
+    pay = client.post(
+        "/api/vault/side-work/payments",
+        json={
+            "kind": "pay",
+            "company": "platform_a",
+            "received_on": "2026-03-23",
+            "amount": "150",
+            "currency": "CAD",
+            "entry_ids": ids,
+        },
+    ).json()
+    bonus = client.post(
+        "/api/vault/side-work/payments",
+        json={
+            "kind": "bonus",
+            "company": "platform_a",
+            "received_on": "2026-03-23",
+            "amount": "20",
+            "currency": "CAD",
+        },
+    ).json()
+    for p in (pay, bonus):
+        r = client.post(f"/api/vault/side-work/payments/{p['id']}/remove")
+        assert r.status_code == 200 and r.json()["removed"] is True
+    side = client.get("/api/vault/side-work").json()
+    assert side["bonuses"] == [] and side["summary"]["month_received_cad_cents"] == 0
+    assert client.post(f"/api/vault/side-work/payments/{pay['id']}/remove").status_code == 409
+    assert client.post("/api/vault/side-work/payments/999/remove").status_code == 404
+
+
+def test_a_payment_a_statement_proved_cannot_be_removed_alone(client):
+    first = confirm(client, decisions(preview(client).json())).json()
+    side = client.get("/api/vault/side-work").json()
+    proved = next(b for b in side["bonuses"])
+    r = client.post(f"/api/vault/side-work/payments/{proved['id']}/remove")
+    assert r.status_code == 409 and "import" in r.json()["detail"]
+    assert first["import_id"]
+
+
+@pytest.mark.parametrize(
+    "path", ["/api/vault/statements/1/undo", "/api/vault/side-work/payments/1/remove"]
+)
+def test_undo_and_remove_are_locked_without_the_key(client, path):
+    del client.headers["X-Vault-Key"]
+    assert client.post(path).status_code == 403
