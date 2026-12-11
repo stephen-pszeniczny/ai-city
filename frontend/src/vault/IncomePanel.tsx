@@ -14,7 +14,7 @@ import {
   type MainJobPay,
 } from "../api";
 import { Chip, GlassPanel, Hero, Skeleton, Tile } from "../ui/Kit";
-import { CountNumber, MaskedRow } from "../ui/KitMotion";
+import { CountNumber, MaskedRow, useUndoToast } from "../ui/KitMotion";
 import { formatMonth, heroProgress, payStatus } from "./income";
 import { MonthsChart } from "./MonthsChart";
 import { formatCad, formatDay } from "./sideWork";
@@ -124,6 +124,8 @@ function MainJobPays({ v }: { v: IncomeView }) {
   const [adding, setAdding] = useState(false);
   const [all, setAll] = useState(false);
   const rows = all ? v.main_job_pay : v.main_job_pay.slice(0, LATEST_PAYS);
+  const client = useQueryClient();
+  const undo = useUndoToast();
   return (
     <GlassPanel className="vincome__pay">
       <div className="vincome__h">
@@ -134,7 +136,17 @@ function MainJobPays({ v }: { v: IncomeView }) {
           </button>
         )}
       </div>
-      {adding && <AddPay onDone={() => setAdding(false)} />}
+      {adding && (
+        <AddPay
+          onDone={() => setAdding(false)}
+          onAdded={(pay) =>
+            undo.show("Pay added", () => {
+              void archiveMainJob(pay.id).then(() => client.invalidateQueries({ queryKey: KEY }));
+            })
+          }
+        />
+      )}
+      {undo.node}
       {v.main_job_pay.length === 0 ? (
         <Chip>No main-job pay yet</Chip>
       ) : (
@@ -246,7 +258,13 @@ function PayForm({
   );
 }
 
-function AddPay({ onDone }: { onDone: () => void }) {
+function AddPay({
+  onDone,
+  onAdded,
+}: {
+  onDone: () => void;
+  onAdded: (pay: MainJobPay) => void;
+}) {
   const client = useQueryClient();
   const add = useMutation({
     mutationFn: (v: PayValues) =>
@@ -258,8 +276,9 @@ function AddPay({ onDone }: { onDone: () => void }) {
         match: blankIsNull(v.match),
         notes: blankIsNull(v.notes),
       }),
-    onSuccess: async () => {
+    onSuccess: async (pay) => {
       await client.invalidateQueries({ queryKey: KEY });
+      onAdded(pay);
       onDone();
     },
   });

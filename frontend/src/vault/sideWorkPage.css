@@ -22,3 +22,4 @@
 .sidework__top .kit-tile .kit-chip { align-self: flex-start; }
 .sidework .sw-pay .sw-notes { grid-column: 1 / -1; }
 .sidework .sw-pay button { justify-self: start; }
+.sidework__actions { display: flex; align-items: center; gap: 12px; }

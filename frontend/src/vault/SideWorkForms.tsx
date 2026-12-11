@@ -5,6 +5,7 @@ import { useState, type FormEvent } from "react";
 
 import {
   addEntry,
+  archiveEntry,
   editPayment,
   recordPayment,
   setManualRate,
@@ -13,6 +14,7 @@ import {
   type SideWorkView,
 } from "../api";
 import { Chip, GlassPanel } from "../ui/Kit";
+import { useUndoToast } from "../ui/KitMotion";
 import { EMPTY_BONUS_NOTES, IncomeFields, bonusNotesBody, type BonusNotes } from "./IncomeFields";
 import { combineTime } from "./sideWork";
 import { errorText, todayIso } from "./VaultGate";
@@ -80,6 +82,7 @@ export function LogForm({ v }: { v: SideWorkView }) {
   const [role, setRole] = useState("");
   const time = combineTime(hours, minutes);
   const hoursError = time.problem;
+  const undo = useUndoToast();
 
   const add = useMutation({
     mutationFn: () =>
@@ -96,12 +99,24 @@ export function LogForm({ v }: { v: SideWorkView }) {
         rate: rate.trim() || null,
         currency,
       }),
-    onSuccess: () => {
+    onSuccess: (entry) => {
       setHours("");
       setMinutes("");
+      undo.show("Work logged", () => {
+        void archiveEntry(entry.id).then(() => client.invalidateQueries({ queryKey: KEY }));
+      });
       return client.invalidateQueries({ queryKey: KEY });
     },
   });
+
+  /** Cancel before saving: empty the form (it stays open). */
+  function clear() {
+    setHours("");
+    setMinutes("");
+    setRate("");
+    setRole("");
+    setOtherName("");
+  }
 
   function submit(e: FormEvent) {
     e.preventDefault();
@@ -192,9 +207,15 @@ export function LogForm({ v }: { v: SideWorkView }) {
           <input value={role} maxLength={80} onChange={(e) => setRole(e.target.value)} />
         </label>
       </div>
-      <button type="submit" disabled={add.isPending || hoursError !== null}>
-        Add
-      </button>
+      <div className="sidework__actions">
+        <button type="submit" disabled={add.isPending || hoursError !== null}>
+          Add
+        </button>
+        <button type="button" className="sw-link" onClick={clear}>
+          Clear
+        </button>
+      </div>
+      {undo.node}
       {hoursError && <span className="sw-error">{hoursError}</span>}
       {add.error && <span className="sw-error">{errorText(add.error)}</span>}
     </form>

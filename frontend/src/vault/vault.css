@@ -31,17 +31,7 @@
   font-size: 0.8rem;
 }
 
-.sw-chip {
-  margin-left: 0.4rem;
-  padding: 0.05rem 0.4rem;
-  border-radius: 999px;
-  font-size: 0.68rem;
-  color: var(--warn, #ffb340);
-  background: var(--warn-fill, rgba(255, 179, 64, 0.12));
-}
-
 .sw-rate,
-.sw-log,
 .sw-pay {
   display: flex;
   flex-wrap: wrap;
@@ -60,10 +50,6 @@
   flex-basis: 100%;
   margin: 0;
   font-size: 0.8rem;
-}
-
-.sw-log {
-  display: block;
 }
 
 .sw-fields {
@@ -113,41 +99,10 @@
   font-size: 0.8rem;
 }
 
-.sw-groups,
 .sw-entries {
   list-style: none;
   margin: 0;
   padding: 0;
-}
-
-.sw-groups {
-  display: grid;
-  gap: 0.6rem;
-}
-
-.sw-group {
-  padding: 0.7rem 0.85rem;
-  border-radius: 14px;
-  border: 1px solid var(--hairline, rgba(255, 255, 255, 0.1));
-  background: rgba(255, 255, 255, 0.03);
-}
-
-.sw-group--overdue {
-  border-color: rgba(255, 138, 122, 0.55);
-}
-
-.sw-group__head,
-.sw-group__foot {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0.35rem 0.7rem;
-}
-
-.sw-group__foot {
-  justify-content: space-between;
-  margin-top: 0.5rem;
-  font-size: 0.85rem;
 }
 
 .sw-entries li {
@@ -161,28 +116,6 @@
 
 .sw-amount {
   margin-left: auto;
-}
-
-.sw-pill {
-  padding: 0.05rem 0.5rem;
-  border-radius: 999px;
-  font-size: 0.72rem;
-  background: rgba(255, 255, 255, 0.08);
-}
-
-.sw-pill--overdue {
-  color: var(--short, #ff8a7a);
-  background: rgba(255, 138, 122, 0.14);
-}
-
-.sw-pill--paid {
-  color: var(--ok, #7fd8a4);
-  background: rgba(127, 216, 164, 0.12);
-}
-
-.sw-pill--waiting {
-  color: var(--gold, #e8c46a);
-  background: rgba(232, 196, 106, 0.12);
 }
 
 .sw-short {
@@ -230,42 +163,6 @@
 
 .sw-entries--stacked li {
   flex-wrap: wrap;
-}
-
-/* Statements app */
-.st-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.6rem;
-}
-
-.st-file {
-  display: inline-flex !important;
-  align-items: center;
-  padding: 0.4rem 0.85rem;
-  border-radius: 999px;
-  border: 1px solid rgba(232, 196, 106, 0.55);
-  background: rgba(232, 196, 106, 0.14);
-  color: inherit !important;
-  font-size: 0.92rem !important;
-  cursor: pointer;
-}
-
-.st-file input {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  opacity: 0;
-}
-
-.st-file:focus-within {
-  outline: 2px solid #8aa4ff;
-  outline-offset: 2px;
-}
-
-.st-done {
-  color: #7fd8a4;
 }
 
 /* Main-job pay typed in by hand, waiting for the statement to confirm it. */
