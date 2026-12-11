@@ -1059,6 +1059,8 @@ export type LogProposal = {
   category: number | null; // 1 to 7, for the colour
   source: string | null;
   quote_found: boolean | null; // null: no quote given
+  /** A point the owner added himself: it has no quote. */
+  own: boolean;
 } & (
   | { kind: "bullet"; payload: BulletPayload }
   | { kind: "example"; payload: ExamplePayload; competency_short: string }
@@ -1095,6 +1097,9 @@ export interface LogView {
 }
 
 export const getCareerLog = () => career<LogView>("GET", "/log");
+/** Add the owner's own point to the month under review: it joins the pending list. */
+export const addOwnPoint = (month: string, text: string, mode: Mode) =>
+  career<LogView>("POST", "/log/points", { month, text, mode });
 /** "mode" is the one the write-up was loaded in: the engine refuses it in the other. */
 export const saveCareerDraft = (month: string, text: string, mode: Mode) =>
   career<{ saved_at: string }>("PUT", "/log/draft", { month, text, mode });
@@ -1125,9 +1130,13 @@ export interface CompetencyView {
   total: number;
   drafts: number; // competencies (not examples) in progress
   limits: ExampleParts<number>;
+  /** The six months the per-category history covers, "2026-07" ... oldest first. */
+  history_months: string[];
   categories: {
     category: number; // 1 to 7
     name: string;
+    /** Competencies ready by the end of each of those months (an estimate). */
+    history: number[];
     competencies: {
       id: string; // "1.4"
       short: string;
@@ -1197,7 +1206,20 @@ export interface ResumeView {
   label: string | null; // the newest version, e.g. "v3 Nov 2026"
   versions: number;
   // The header (name and contact details) comes as "Name and contact" and a count only.
-  sections: { title: string; header: boolean; items: number; added: number }[];
+  sections: {
+    title: string;
+    header: boolean;
+    items: number;
+    added: number;
+    /** Each item with when and where it came from; empty for the header. */
+    items_detail: {
+      text: string;
+      added_version: string | null; // null: not in any version yet
+      added_month: string | null; // "2026-11"
+      source: "imported" | "log";
+    }[];
+  }[];
+  last_changed: string | null; // "2026-11-15"
   changed: { change: "add" | "replace" | "remove"; section: string; text: string }[];
   platforms_to_update: string[]; // names of platforms with another resume label
 }
