@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import {
   analyseLog,
   getCareerLog,
+  getArchiveMonth,
   getCareerOverview,
   getMode,
   saveCareerDraft,
@@ -15,8 +16,13 @@ import {
 import { setDirty as setLeaveDirty } from "../../leaveGuard";
 import { CareerGate } from "../CareerGate";
 import { replaceCached } from "../gateView";
-import { dueText, monthName } from "../web/panelRows";
-import { summaryChips } from "./logText";
+import { dueText, minutesText, monthName } from "../web/panelRows";
+import { bulletPreview } from "../archive/archiveView";
+import { useOpenApp } from "../../desktop/DesktopContext";
+import { Chip, GlassPanel, Skeleton, Tile } from "../../ui/Kit";
+import { CountNumber } from "../../ui/KitMotion";
+import { Stepper } from "../Stepper";
+import "../flightPage.css";
 import { ReviewView } from "./ReviewView";
 import {
   createSaveQueue,
@@ -62,10 +68,12 @@ function MonthlyLog() {
 
   if (mode.data === undefined || log.data === undefined) {
     const failed = mode.error ?? log.error;
-    return (
-      <p className="log__note" role="status">
-        {failed ? (failed instanceof Error ? failed.message : "Error.") : "Loading…"}
+    return failed ? (
+      <p className="log__error" role="alert">
+        {failed instanceof Error ? failed.message : "Error."}
       </p>
+    ) : (
+      <Skeleton lines={6} />
     );
   }
   // Held typing also keeps its own month on screen if the log moves to another.
@@ -74,7 +82,7 @@ function MonthlyLog() {
   const writing = view.status === null || view.status === "draft" || holding;
 
   return (
-    <div className="log">
+    <div className="sw fs-page log">
       {writing ? (
         <WriteUp
           key={`${mode.data}-${view.month}`}
@@ -211,32 +219,56 @@ function WriteUp({
 
   return (
     <>
-      <header className="log__top">
-        <h2>{monthName(view.month)} log</h2>
-        <span className={`log__chip${save.kind === "error" ? " is-warn" : ""}`} role="status">
-          {chip}
-        </span>
-      </header>
-      <ul className="log__rules" aria-label="Rules for the write-up">
-        {RULES.map((rule) => (
-          <li key={rule} className="log__chip">
-            {rule}
-          </li>
-        ))}
-      </ul>
-      <textarea
-        className="log__text"
-        aria-label={`What you did in ${monthName(view.month)}`}
-        placeholder="Rough notes are fine."
-        value={text}
-        readOnly={locked || done || monthChanged || analyse.isPending}
-        onChange={(e) => type(e.target.value)}
-        onBlur={() => void queue.current!.flush()}
-      />
+      <GlassPanel className="fs-hero">
+        <h1 className="kit-hero__title">{monthName(view.month)} log</h1>
+        <div className="fs-hero__mid">
+          <span className="fs-sub">Dump the month: your own notes, rough is fine.</span>
+        </div>
+        <Stepper status={view.status} />
+      </GlassPanel>
+      <div className="log__cols">
+        <GlassPanel className="log__paper">
+          <div className="log__tools">
+            {!locked &&
+              !monthChanged &&
+              !analyse.isPending &&
+              typeof navigator.clipboard?.readText === "function" && (
+                <button type="button" className="log__btn" onClick={() => void pasteNotes()}>
+                  ⎘ Paste iPad notes
+                </button>
+              )}
+            <span className={`log__chip${save.kind === "error" ? " is-warn" : " is-good"}`} role="status">
+              {chip}
+            </span>
+            <span className="log__spacer" />
+            <span className={`log__chip${length > view.draft_max ? " is-warn" : ""}`}>
+              {length.toLocaleString("en-US")} / {view.draft_max.toLocaleString("en-US")}
+            </span>
+          </div>
+          <textarea
+            className="log__text"
+            aria-label={`What you did in ${monthName(view.month)}`}
+            placeholder="Rough notes are fine."
+            value={text}
+            readOnly={locked || done || monthChanged || analyse.isPending}
+            onChange={(e) => type(e.target.value)}
+            onBlur={() => void queue.current!.flush()}
+          />
+        </GlassPanel>
+        <div className="log__side">
+          <Tile label="Keep it general">
+            <ul className="log__rules" aria-label="Rules for the write-up">
+              {RULES.map((rule) => (
+                <li key={rule} className="log__rule">
+                  <b>✓</b>
+                  {rule}
+                </li>
+              ))}
+            </ul>
+          </Tile>
+        </div>
+      </div>
       <footer className="log__foot">
-        <span className={`log__count${length > view.draft_max ? " is-over" : ""}`}>
-          {length.toLocaleString("en-US")} / {view.draft_max.toLocaleString("en-US")}
-        </span>
         {paste && <span className="log__chip is-warn">{paste}</span>}
         {((save.kind === "error" && save.locked) || monthChanged) && (
           <span className="log__chip is-warn">Copy anything you need first</span>
@@ -252,11 +284,6 @@ function WriteUp({
           </button>
         ) : (
           <>
-            {!analyse.isPending && typeof navigator.clipboard?.readText === "function" && (
-              <button type="button" className="log__btn" onClick={() => void pasteNotes()}>
-                Paste iPad notes
-              </button>
-            )}
             {ready ? (
               <span className="log__chip is-good">Run /flight-log in Claude Code</span>
             ) : (
@@ -286,30 +313,59 @@ function WriteUp({
 }
 
 function Done({ view, mode }: { view: LogView; mode: string }) {
+  const openApp = useOpenApp();
   const overview = useQuery({
     queryKey: ["career-overview", mode],
     queryFn: getCareerOverview,
     retry: false,
   });
+  const month = useQuery({
+    queryKey: ["career-archive-month", mode, view.month],
+    queryFn: () => getArchiveMonth(view.month),
+    retry: false,
+  });
   const due = overview.data?.next_log_due;
   const next = due ? dueText(due, new Date()) : null;
+  const s = view.summary;
+  const lines = month.data ? bulletPreview(month.data.bullet_texts) : null;
   return (
     <div className="log__done">
-      <h2>{monthName(view.month)} log · done</h2>
-      {view.summary && (
-        <ul className="log__summary" aria-label="This month">
-          {summaryChips(view.summary).map((chip) => (
-            <li key={chip} className="log__chip">
-              {chip}
-            </li>
+      <GlassPanel className="fs-hero">
+        <h1 className="kit-hero__title">{monthName(view.month)} log</h1>
+        <div className="fs-hero__mid">
+          <span className="fs-sub">Finished · saved to the Archive</span>
+        </div>
+        <Stepper status="done" />
+      </GlassPanel>
+      {s && (
+        <div className="log__stats" aria-label="This month">
+          <Tile label="Competencies ready" value={<CountNumber value={s.competencies_new} format={(n) => `+${Math.round(n)}`} />} />
+          <Tile label="Skill levels up" value={<CountNumber value={s.level_changes.length} />} />
+          <Tile label="Bullets" value={<CountNumber value={s.bullets} />} />
+          <Tile label="Study" value={minutesText(s.study_minutes)} />
+        </div>
+      )}
+      {lines && lines.shown.length > 0 && (
+        <GlassPanel className="log__lines">
+          <span className="fs-h">Highlights</span>
+          {lines.shown.map((text) => (
+            <div key={text} className="log__line">
+              {text}
+            </div>
           ))}
-        </ul>
+          {lines.more > 0 && (
+            <button type="button" className="sw-link" onClick={() => openApp("archive")}>
+              + {lines.more} more in the Archive →
+            </button>
+          )}
+        </GlassPanel>
       )}
-      {next && (
-        <span className="log__chip">
-          {next === "Due now" ? "Next log is due now" : `Next log opens ${next}`}
-        </span>
-      )}
+      <div className="fs-chips">
+        {next && (
+          <Chip>{next === "Due now" ? "Next log is due now" : `Next log opens ${next}`}</Chip>
+        )}
+        {s?.resume_label && <Chip>Resume {s.resume_label}</Chip>}
+      </div>
     </div>
   );
 }

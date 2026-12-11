@@ -1,0 +1,45 @@
+/* Flight School's pages in the stage 8 kit: violet glow, glass panels, big numbers.
+   Colours with transparency use commas on purpose (the secret scanner's SIN rule). */
+
+.fs-page { display: grid; gap: 14px; align-content: start; }
+.fs-page.sw { padding: 0; }
+.fs-hero { padding: 16px 24px; display: flex; align-items: center; gap: 26px; flex-wrap: wrap; }
+.fs-hero .kit-hero__title { flex: none; }
+.fs-hero__mid { flex: 1; min-width: 220px; display: grid; gap: 6px; }
+.fs-sub { opacity: 0.62; font-size: 13.5px; }
+.fs-big { font-size: 22px; font-weight: 700; color: #fff; }
+.fs-chips { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.fs-h { margin: 4px 4px 0; font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; opacity: 0.6; font-weight: 600; }
+.fs-spacer { flex: 1; }
+.window__pane .sw button.fs-primary:not(.x) { background: var(--page-accent, #9a86ff); color: #100a30; border: 0; font-weight: 700; box-shadow: 0 0 16px rgba(154, 134, 255, 0.4); }
+.window__pane .sw button.fs-primary:not(.x):hover:not(:disabled) { background: var(--page-accent, #9a86ff); filter: brightness(1.08); }
+.window__pane .sw button.fs-primary:disabled { opacity: 0.5; }
+.window__pane .sw button.fs-ghost:not(.x) { background: transparent; border: 1px solid rgba(255, 255, 255, 0.2); }
+
+/* Stepper */
+.fs-steps { display: flex; align-items: center; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.fs-step { display: flex; gap: 8px; align-items: center; font-size: 13px; opacity: 0.5; }
+.fs-step b { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: rgba(255, 255, 255, 0.1); font-size: 12px; }
+.fs-step.is-on { opacity: 1; }
+.fs-step.is-on b { background: var(--page-accent, #9a86ff); color: #100a30; box-shadow: 0 0 12px rgba(154, 134, 255, 0.6); }
+.fs-step.is-done { opacity: 0.85; }
+.fs-step.is-done b { background: rgba(127, 227, 180, 0.25); color: #7fe3b4; }
+.fs-step + .fs-step::before { content: ""; width: 34px; height: 2px; background: rgba(255, 255, 255, 0.15); margin-right: 2px; }
+
+/* Segment bar and sparkline (Competencies) */
+.fs-seg { display: flex; gap: 3px; width: 220px; }
+.fs-seg i { flex: 1; height: 10px; border-radius: 4px; background: rgba(255, 255, 255, 0.1); }
+.fs-seg i.is-ready { background: var(--k); box-shadow: 0 0 8px var(--k); }
+.fs-seg i.is-draft { background: repeating-linear-gradient(45deg, var(--k) 0 3px, transparent 3px 6px); opacity: 0.7; }
+.fs-spark { display: flex; align-items: flex-end; gap: 3px; height: 26px; }
+.fs-spark i { width: 7px; border-radius: 2px; background: var(--k); opacity: 0.55; }
+.fs-spark i:last-child { opacity: 1; box-shadow: 0 0 8px var(--k); }
+
+/* A glass row in a list */
+.fs-row { padding: 12px 18px; display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.fs-bar { display: flex; align-items: flex-end; gap: 16px; }
+.fs-bar__col { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 6px; height: 100%; }
+.fs-bar__col i { display: block; width: 100%; border-radius: 10px 10px 4px 4px; background: linear-gradient(#bda9ff, #6a58e0); box-shadow: 0 0 14px rgba(154, 134, 255, 0.3); }
+.fs-bar__col.is-now i { box-shadow: 0 0 0 2px #fff; }
+.fs-bar__col b { font: 700 13px -apple-system, system-ui; }
+.fs-bar__col span { font-size: 12.5px; opacity: 0.65; }
