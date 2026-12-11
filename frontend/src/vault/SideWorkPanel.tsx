@@ -15,7 +15,6 @@ import {
 } from "../api";
 import { Chip, GlassPanel, Hero, Skeleton, Tile } from "../ui/Kit";
 import { CountNumber } from "../ui/KitMotion";
-import { formatMonth } from "./income";
 import {
   formatCad,
   formatDay,
@@ -23,7 +22,6 @@ import {
   formatMoney,
   formatTime,
   formatWindow,
-  receivedShare,
   statusLabel,
   statusTone,
 } from "./sideWork";
@@ -34,7 +32,7 @@ import {
   PaymentForm,
   PaymentNote,
 } from "./SideWorkForms";
-import { errorText, todayIso, VaultGate } from "./VaultGate";
+import { errorText, VaultGate } from "./VaultGate";
 import "./sideWorkPage.css";
 
 export function SideWorkPanel() {
@@ -94,15 +92,12 @@ function groupKey(g: SideWorkGroup): string {
 
 function TopRow({ v, ratesOk }: { v: SideWorkView; ratesOk: boolean }) {
   const s = v.summary;
-  const share = receivedShare(s.month_received_cad_cents, s.still_expected_cad_cents);
   return (
     <section className="sidework__top" aria-label="Side work summary">
       <div className="sidework__hero">
         <Hero
           title="Side work"
-          date={formatMonth(todayIso().slice(0, 7))}
-          summary={`Received ${formatCad(s.month_received_cad_cents)} · expected ${formatCad(s.still_expected_cad_cents)}`}
-          progress={share ?? undefined}
+          summary={`Received this month ${formatCad(s.month_received_cad_cents)}`}
           days={[]}
         />
         {(s.rates_pending || !ratesOk) && <ManualRate />}
@@ -217,6 +212,7 @@ function Bonuses({ v }: { v: SideWorkView }) {
   const [adding, setAdding] = useState(false);
   const [company, setCompany] = useState(v.schedules[0]?.id ?? "");
   return (
+    <section aria-labelledby="sw-bonus-title">
     <GlassPanel className="sidework__bonus">
       <div className="sidework__h">
         <h3 id="sw-bonus-title">Bonuses and other income</h3>
@@ -267,5 +263,6 @@ function Bonuses({ v }: { v: SideWorkView }) {
         </>
       )}
     </GlassPanel>
+    </section>
   );
 }

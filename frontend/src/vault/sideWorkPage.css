@@ -15,8 +15,10 @@
 .sidework__head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .sidework__foot { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
 .sidework__group--overdue { border-color: rgba(255, 105, 97, 0.45); }
-.sidework__add { background: var(--bar-gold); color: #1a1204; border: 0; border-radius: 99px; padding: 5px 14px; font-weight: 700; cursor: pointer; }
+.window__pane .sw button.sidework__add:not(.x) { background: var(--bar-gold); color: #1a1204; border: 0; border-radius: 99px; padding: 5px 14px; font-weight: 700; cursor: pointer; }
 .sidework .sw-pay { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px 14px; align-items: end; }
 .sidework .sw-pay label { display: grid; gap: 4px; font-size: 12.5px; }
 @media (max-width: 900px) { .sidework__top { grid-template-columns: 1fr 1fr; } .sidework__hero { grid-column: 1 / -1; } }
 .sidework__top .kit-tile .kit-chip { align-self: flex-start; }
+.sidework .sw-pay .sw-notes { grid-column: 1 / -1; }
+.sidework .sw-pay button { justify-self: start; }

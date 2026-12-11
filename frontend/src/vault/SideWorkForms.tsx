@@ -38,7 +38,9 @@ export function ManualRate() {
         save.mutate();
       }}
     >
-      <Chip tone="warn">Rates pending</Chip>
+      <span title="The Bank of Canada couldn't be reached, or today's rate isn't out yet. They fill in on their own next time, or type one.">
+        <Chip tone="warn">Rates pending</Chip>
+      </span>
       <label>
         Day <input type="date" value={day} onChange={(e) => setDay(e.target.value)} required />
       </label>
@@ -108,9 +110,12 @@ export function LogForm({ v }: { v: SideWorkView }) {
 
   return (
     <GlassPanel className="sidework__log">
-    <form className="sidework__form" onSubmit={submit} aria-labelledby="sw-log-title">
-      <h3 id="sw-log-title" className="sidework__h">
-        Log work <Chip>Date only · no project details</Chip>
+    <form className="sidework__form" onSubmit={submit} aria-label="Log work">
+      <h3 className="sidework__h">
+        Log work{" "}
+        <span title="Only the date is needed. Never add project or task details.">
+          <Chip>Date only · no project details</Chip>
+        </span>
       </h3>
       <div className="sw-fields">
         <label>

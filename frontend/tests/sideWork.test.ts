@@ -90,27 +90,7 @@ test("saved hours read as hours and minutes", () => {
   assert.equal(formatTime(null), "time ?");
 });
 
-import { receivedShare, statusTone } from "../src/vault/sideWork.ts";
-
-test("received share: nothing expected or received means no bar", () => {
-  assert.equal(receivedShare(0, 0), null);
-});
-
-test("received share: the fraction of everything due that has arrived", () => {
-  assert.deepEqual(receivedShare(30000, 70000), {
-    value: 0.3,
-    label: "$300.00 of $1,000.00",
-    percentText: "30%",
-  });
-});
-
-test("received share: all received is a full bar", () => {
-  assert.deepEqual(receivedShare(50000, 0), {
-    value: 1,
-    label: "$500.00 of $500.00",
-    percentText: "100%",
-  });
-});
+import { statusTone } from "../src/vault/sideWork.ts";
 
 test("status tone: paid good, overdue warn, the rest plain", () => {
   assert.equal(statusTone("paid"), "good");
