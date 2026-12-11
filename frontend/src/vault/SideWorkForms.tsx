@@ -1,0 +1,316 @@
+// The Side work app's forms: manual exchange rate, log work, record a payment or bonus, and
+// the bonus and notes edit. Each opens in place on the page; behaviour is unchanged.
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useState, type FormEvent } from "react";
+
+import {
+  addEntry,
+  editPayment,
+  recordPayment,
+  setManualRate,
+  type Currency,
+  type SideWorkPayment,
+  type SideWorkView,
+} from "../api";
+import { Chip, GlassPanel } from "../ui/Kit";
+import { EMPTY_BONUS_NOTES, IncomeFields, bonusNotesBody, type BonusNotes } from "./IncomeFields";
+import { combineTime } from "./sideWork";
+import { errorText, todayIso } from "./VaultGate";
+
+export const KEY = ["sidework"];
+
+export function ManualRate() {
+  const client = useQueryClient();
+  const [day, setDay] = useState(todayIso());
+  const [rate, setRate] = useState("");
+  const save = useMutation({
+    mutationFn: () => setManualRate(day, rate.trim()),
+    onSuccess: () => {
+      setRate("");
+      return client.invalidateQueries({ queryKey: KEY });
+    },
+  });
+  return (
+    <form
+      className="sw-rate"
+      onSubmit={(e) => {
+        e.preventDefault();
+        save.mutate();
+      }}
+    >
+      <Chip tone="warn">Rates pending</Chip>
+      <label>
+        Day <input type="date" value={day} onChange={(e) => setDay(e.target.value)} required />
+      </label>
+      <label>
+        USD→CAD{" "}
+        <input
+          inputMode="decimal"
+          value={rate}
+          onChange={(e) => setRate(e.target.value)}
+          placeholder="1.37"
+          required
+        />
+      </label>
+      <button type="submit" disabled={save.isPending}>
+        Save rate
+      </button>
+      {save.error && <span className="sw-error">{errorText(save.error)}</span>}
+    </form>
+  );
+}
+
+// --- Logging work ---------------------------------------------------------------------------
+
+const OTHER = "__other__";
+// A platform with an active Opportunity Office project, offered by name.
+const PLATFORM = "platform:";
+
+export function LogForm({ v }: { v: SideWorkView }) {
+  const client = useQueryClient();
+  const [day, setDay] = useState(todayIso());
+  const [company, setCompany] = useState(v.schedules[0]?.id ?? OTHER);
+  const [otherName, setOtherName] = useState("");
+  const [hours, setHours] = useState("");
+  const [minutes, setMinutes] = useState("");
+  const [rate, setRate] = useState("");
+  const [currency, setCurrency] = useState<Currency>("USD");
+  const [role, setRole] = useState("");
+  const time = combineTime(hours, minutes);
+  const hoursError = time.problem;
+
+  const add = useMutation({
+    mutationFn: () =>
+      addEntry({
+        worked_on: day,
+        company:
+          company === OTHER
+            ? otherName.trim() || null
+            : company.startsWith(PLATFORM)
+              ? company.slice(PLATFORM.length)
+              : company,
+        role: role.trim() || null,
+        hours: time.value,
+        rate: rate.trim() || null,
+        currency,
+      }),
+    onSuccess: () => {
+      setHours("");
+      setMinutes("");
+      return client.invalidateQueries({ queryKey: KEY });
+    },
+  });
+
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    if (!hoursError) add.mutate();
+  }
+
+  return (
+    <GlassPanel className="sidework__log">
+    <form className="sidework__form" onSubmit={submit} aria-labelledby="sw-log-title">
+      <h3 id="sw-log-title" className="sidework__h">
+        Log work <Chip>Date only · no project details</Chip>
+      </h3>
+      <div className="sw-fields">
+        <label>
+          Date
+          <input type="date" value={day} onChange={(e) => setDay(e.target.value)} required />
+        </label>
+        <label>
+          Company
+          <select value={company} onChange={(e) => setCompany(e.target.value)}>
+            {v.schedules.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.name}
+              </option>
+            ))}
+            {v.active_platforms.map((name) => (
+              <option key={name} value={`${PLATFORM}${name}`}>
+                {name}
+              </option>
+            ))}
+            <option value={OTHER}>Other or blank</option>
+          </select>
+        </label>
+        {company === OTHER && (
+          <label>
+            Name (optional)
+            <input
+              value={otherName}
+              maxLength={80}
+              onChange={(e) => setOtherName(e.target.value)}
+            />
+          </label>
+        )}
+        <div className="sw-time" role="group" aria-labelledby="sw-time-label">
+          <span id="sw-time-label">Time</span>
+          <span className="sw-time__row">
+            <input
+              inputMode="numeric"
+              value={hours}
+              onChange={(e) => setHours(e.target.value)}
+              placeholder="0"
+              aria-label="Hours"
+              aria-invalid={hoursError !== null}
+            />
+            <span aria-hidden="true">h</span>
+            <input
+              inputMode="numeric"
+              value={minutes}
+              onChange={(e) => setMinutes(e.target.value)}
+              placeholder="45"
+              aria-label="Minutes"
+              aria-invalid={hoursError !== null}
+            />
+            <span aria-hidden="true">min</span>
+          </span>
+        </div>
+        <label>
+          Rate / hour
+          <input
+            inputMode="decimal"
+            value={rate}
+            onChange={(e) => setRate(e.target.value)}
+            placeholder="40"
+          />
+        </label>
+        <label>
+          Currency
+          <select value={currency} onChange={(e) => setCurrency(e.target.value as Currency)}>
+            <option value="USD">USD</option>
+            <option value="CAD">CAD</option>
+          </select>
+        </label>
+        <label>
+          Role (optional)
+          <input value={role} maxLength={80} onChange={(e) => setRole(e.target.value)} />
+        </label>
+      </div>
+      <button type="submit" disabled={add.isPending || hoursError !== null}>
+        Add
+      </button>
+      {hoursError && <span className="sw-error">{hoursError}</span>}
+      {add.error && <span className="sw-error">{errorText(add.error)}</span>}
+    </form>
+    </GlassPanel>
+  );
+}
+
+export function PaymentForm(props: {
+  kind: "pay" | "bonus" | "extra";
+  company: string | null;
+  entryIds: number[];
+  currency: Currency;
+  onDone: () => void;
+}) {
+  const client = useQueryClient();
+  const [day, setDay] = useState(todayIso());
+  const [amount, setAmount] = useState("");
+  const [currency, setCurrency] = useState<Currency>(props.currency);
+  const [extra, setExtra] = useState<BonusNotes>(EMPTY_BONUS_NOTES);
+  const save = useMutation({
+    mutationFn: () =>
+      recordPayment({
+        kind: props.kind,
+        company: props.company,
+        received_on: day,
+        amount: amount.trim(),
+        currency,
+        entry_ids: props.entryIds,
+        ...bonusNotesBody(extra),
+      }),
+    onSuccess: async () => {
+      await client.invalidateQueries({ queryKey: KEY });
+      props.onDone();
+    },
+  });
+  return (
+    <form
+      className="sw-pay"
+      onSubmit={(e) => {
+        e.preventDefault();
+        save.mutate();
+      }}
+    >
+      <label>
+        Arrived on
+        <input type="date" value={day} onChange={(e) => setDay(e.target.value)} required />
+      </label>
+      <label>
+        Amount
+        <input
+          inputMode="decimal"
+          value={amount}
+          onChange={(e) => setAmount(e.target.value)}
+          placeholder="0.00"
+          required
+        />
+      </label>
+      <label>
+        Currency
+        <select value={currency} onChange={(e) => setCurrency(e.target.value as Currency)}>
+          <option value="USD">USD</option>
+          <option value="CAD">CAD</option>
+        </select>
+      </label>
+      <IncomeFields value={extra} onChange={setExtra} bonus={props.kind === "pay"} />
+      <button type="submit" disabled={save.isPending}>
+        Save
+      </button>
+      <button type="button" className="sw-link" onClick={props.onDone}>
+        Cancel
+      </button>
+      {save.error && <span className="sw-error">{errorText(save.error)}</span>}
+    </form>
+  );
+}
+
+/** Change a recorded payment's bonus box and notes (never its amount). */
+function EditPaymentForm({ payment, onDone }: { payment: SideWorkPayment; onDone: () => void }) {
+  const client = useQueryClient();
+  const [value, setValue] = useState<BonusNotes>({
+    includesBonus: payment.includes_bonus,
+    bonus: payment.bonus_cents !== null ? (payment.bonus_cents / 100).toFixed(2) : "",
+    notes: payment.notes ?? "",
+  });
+  const save = useMutation({
+    mutationFn: () => editPayment(payment.id, bonusNotesBody(value)),
+    onSuccess: async () => {
+      await client.invalidateQueries({ queryKey: KEY });
+      onDone();
+    },
+  });
+  return (
+    <form
+      className="sw-pay"
+      onSubmit={(e) => {
+        e.preventDefault();
+        save.mutate();
+      }}
+    >
+      <IncomeFields value={value} onChange={setValue} bonus={payment.kind === "pay"} />
+      <button type="submit" disabled={save.isPending}>
+        Save
+      </button>
+      <button type="button" className="sw-link" onClick={onDone}>
+        Cancel
+      </button>
+      {save.error && <span className="sw-error">{errorText(save.error)}</span>}
+    </form>
+  );
+}
+
+export function PaymentNote({ payment }: { payment: SideWorkPayment }) {
+  const [editing, setEditing] = useState(false);
+  if (editing) return <EditPaymentForm payment={payment} onDone={() => setEditing(false)} />;
+  return (
+    <p className="sw-note-line">
+      {payment.notes && <span className="sw-dim">“{payment.notes}” </span>}
+      <button type="button" className="sw-link" onClick={() => setEditing(true)}>
+        {payment.notes || payment.includes_bonus ? "Edit bonus or notes" : "Add bonus or notes"}
+      </button>
+    </p>
+  );
+}
+

@@ -388,26 +388,6 @@
   gap: var(--kit-space-4);
 }
 
-.window__pane .sw-tile {
-  position: relative;
-  border: 1px solid var(--kit-line);
-  border-radius: var(--kit-radius-m);
-  background: var(--kit-glass);
-  backdrop-filter: blur(var(--kit-blur));
-  -webkit-backdrop-filter: blur(var(--kit-blur));
-  overflow: hidden;
-}
-
-.window__pane .sw-tile::before {
-  content: "";
-  position: absolute;
-  inset: 0 0 auto;
-  height: 2px;
-  background: var(--desk-accent, var(--kit-accent));
-  opacity: 0.7;
-}
-
-.window__pane .sw-tile__label,
 .window__pane .sw-note,
 .window__pane .sw-hint,
 .window__pane .sw-dim {
