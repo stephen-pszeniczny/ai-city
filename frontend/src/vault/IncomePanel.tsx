@@ -1,7 +1,7 @@
-// The Vault's Income app: this month against the goal (gross, with net beside
-// it), recent months stacked by source, side work by platform, the tax
-// set-aside, and main-job pay with its stub details. Main-job pay can be typed in
-// on payday ("not yet confirmed"); the month-end statement confirms it.
+// The Vault's Income app (layout B, months first): this month against the goal with net,
+// annual gross and the tax set-aside beside it, the last 6 months by source, side work by
+// platform, and main-job pay with its stub details. Main-job pay can be typed in on payday
+// ("not yet confirmed"); the month-end statement confirms it.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
@@ -13,12 +13,16 @@ import {
   type IncomeView,
   type MainJobPay,
 } from "../api";
-import { StackedMonths } from "./charts";
-import { goalProgress, payStatus } from "./income";
+import { Chip, GlassPanel, Hero, Skeleton, Tile } from "../ui/Kit";
+import { CountNumber, MaskedRow } from "../ui/KitMotion";
+import { goalProgress, formatMonth, payStatus } from "./income";
+import { MonthsChart } from "./MonthsChart";
 import { formatCad, formatDay } from "./sideWork";
 import { errorText, todayIso, VaultGate } from "./VaultGate";
+import "./incomePage.css";
 
 const KEY = ["income"];
+const LATEST_PAYS = 3;
 
 export function IncomePanel() {
   return (
@@ -30,91 +34,54 @@ export function IncomePanel() {
 
 function Income() {
   const view = useQuery({ queryKey: KEY, queryFn: getIncome, retry: false });
-  if (view.status === "pending") return <p className="sw-note">Loading…</p>;
+  if (view.status === "pending") return <Skeleton lines={6} />;
   if (view.status === "error") return <p className="sw-note">{errorText(view.error)}</p>;
   const v = view.data;
   return (
-    <div className="sw">
-      <ThisMonth v={v} />
-      <section aria-labelledby="in-months">
-        <h3 id="in-months" className="sw-h">
-          Last 6 months
-        </h3>
-        <StackedMonths months={v.months} goalCents={v.month.goal_cents} />
-      </section>
+    <div className="vincome">
+      <TopRow v={v} />
+      <GlassPanel className="vincome__chart">
+        <h3 className="vincome__h">Last 6 months</h3>
+        <MonthsChart months={v.months} goalCents={v.month.goal_cents} />
+      </GlassPanel>
       <Platforms v={v} />
       <MainJobPays v={v} />
     </div>
   );
 }
 
-function ThisMonth({ v }: { v: IncomeView }) {
+function TopRow({ v }: { v: IncomeView }) {
   const m = v.month;
   const progress = goalProgress(m.gross_cents, m.goal_cents);
   return (
-    <section className="sw-summary" aria-label="This month">
-      <div className="sw-tile in-goal">
-        <span className="sw-tile__label">Monthly Gross</span>
-        <strong>{formatCad(m.gross_cents)}</strong>
-        <div
-          className="in-bar"
-          role="meter"
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-valuenow={Math.min(100, progress.percent)}
-          aria-label={progress.label}
-        >
-          <span style={{ width: `${progress.fill * 100}%` }} />
-        </div>
-        <span className="sw-tile__label">
-          {progress.label} ({formatCad(m.goal_cents)})
-          {m.gross_missing && <span className="sw-chip">gross missing</span>}
-        </span>
-        <span className="sw-tile__label in-row">
-          <span>{m.main_job_label}</span>
-          <span>{formatCad(m.main_job_gross_cents)}</span>
-        </span>
-        <span className="sw-tile__label in-row">
-          <span>Side income</span>
-          <span>{formatCad(m.side_gross_cents)}</span>
-        </span>
+    <section className="vincome__top" aria-label="This month">
+      <div className="vincome__hero">
+        <Hero
+          title="Income"
+          date={formatMonth(m.month)}
+          summary={`${formatCad(m.gross_cents)} of ${formatCad(m.goal_cents)}`}
+          progress={{ value: progress.fill, label: progress.label }}
+          days={[]}
+        />
+        {m.gross_missing && <Chip tone="warn">gross missing</Chip>}
       </div>
-      <div className="sw-tile">
-        <span className="sw-tile__label" title="After the tax set-aside">
-          Monthly Net
-        </span>
-        <strong>{formatCad(m.net_cents)}</strong>
+      <Tile label="Monthly Net" value={<CountNumber value={m.net_cents} format={formatCad} />}>
         {m.employer_match_cents > 0 && (
-          <span className="sw-tile__label">
-            + {formatCad(m.employer_match_cents)} employer contributions (not in the goal)
-          </span>
+          <Chip>+ {formatCad(m.employer_match_cents)} employer, not in goal</Chip>
         )}
-      </div>
-      <div className="sw-tile">
-        <span className="sw-tile__label" title={`${v.year.year}, January 1 to today`}>
-          Annual Gross
-        </span>
-        <strong>{formatCad(v.year.gross_cents)}</strong>
-        <span className="sw-tile__label">net {formatCad(v.year.net_cents)}</span>
-        <span className="sw-tile__label">
-          {m.main_job_label} {formatCad(v.year.main_job_gross_cents)}
-        </span>
-        <span className="sw-tile__label">Side income {formatCad(v.year.side_gross_cents)}</span>
-      </div>
-      <div className="sw-tile">
-        <span
-          className="sw-tile__label"
-          title={`${v.set_aside.percent}% of this year's side income`}
-        >
-          Tax Set Aside
-        </span>
-        <strong>{formatCad(v.set_aside.cents)}</strong>
-        {v.set_aside.is_placeholder && (
-          <span className="sw-tile__label in-chipline">
-            <span className="sw-chip">placeholder</span>
-          </span>
-        )}
-      </div>
+      </Tile>
+      <Tile
+        label={`Annual Gross ${v.year.year}`}
+        value={<CountNumber value={v.year.gross_cents} format={formatCad} />}
+      >
+        <span className="vincome__sub">net {formatCad(v.year.net_cents)}</span>
+      </Tile>
+      <Tile
+        label="Tax Set Aside"
+        value={<CountNumber value={v.set_aside.cents} format={formatCad} />}
+      >
+        {v.set_aside.is_placeholder && <Chip>placeholder</Chip>}
+      </Tile>
     </section>
   );
 }
@@ -122,55 +89,55 @@ function ThisMonth({ v }: { v: IncomeView }) {
 function Platforms({ v }: { v: IncomeView }) {
   if (v.platforms.length === 0) return null;
   return (
-    <section aria-labelledby="in-platforms">
-      <h3 id="in-platforms" className="sw-h">
-        Side work, last 3 months
-      </h3>
-      <ul className="sw-entries">
+    <section aria-label="Side work, last 3 months">
+      <h3 className="vincome__h">Side work, last 3 months</h3>
+      <MaskedRow>
         {v.platforms.map((p) => (
-          <li key={p.id}>
-            <strong>{p.name}</strong>
-            <span>{p.hours} h</span>
-            <span>{formatCad(p.received_cad_cents)} received</span>
-            <span className="sw-amount">
+          <GlassPanel key={p.id} className="vincome__card">
+            <span className="vincome__sub">{p.name}</span>
+            <strong className="num">
               {p.rate_cad_cents !== null ? `${formatCad(p.rate_cad_cents)} / h` : "—"}
+            </strong>
+            <span className="vincome__sub num">
+              {p.hours} h · {formatCad(p.received_cad_cents)} received
             </span>
-          </li>
+          </GlassPanel>
         ))}
-      </ul>
+      </MaskedRow>
     </section>
   );
 }
 
 function MainJobPays({ v }: { v: IncomeView }) {
   const [adding, setAdding] = useState(false);
+  const [all, setAll] = useState(false);
+  const rows = all ? v.main_job_pay : v.main_job_pay.slice(0, LATEST_PAYS);
   return (
-    <section aria-labelledby="in-pay">
-      <h3 id="in-pay" className="sw-h">
+    <GlassPanel className="vincome__pay">
+      <h3 className="vincome__h">
         Main-job pay
+        {!adding && (
+          <button type="button" className="vincome__add" onClick={() => setAdding(true)}>
+            Add pay
+          </button>
+        )}
       </h3>
-      {adding ? (
-        <AddPay onDone={() => setAdding(false)} />
-      ) : (
-        <button type="button" onClick={() => setAdding(true)}>
-          Add pay
-        </button>
-      )}
+      {adding && <AddPay onDone={() => setAdding(false)} />}
       {v.main_job_pay.length === 0 ? (
-        <p
-          className="sw-note"
-          title="Add it on payday, or import a statement in the Statements app."
-        >
-          No main-job pay yet
-        </p>
+        <Chip>No main-job pay yet</Chip>
       ) : (
         <ul className="sw-entries sw-entries--stacked">
-          {v.main_job_pay.map((row) => (
+          {rows.map((row) => (
             <PayRow key={row.id} row={row} />
           ))}
         </ul>
       )}
-    </section>
+      {v.main_job_pay.length > LATEST_PAYS && (
+        <button type="button" className="sw-link" onClick={() => setAll(!all)}>
+          {all ? "Show fewer" : `Show all (${v.main_job_pay.length})`}
+        </button>
+      )}
+    </GlassPanel>
   );
 }
 

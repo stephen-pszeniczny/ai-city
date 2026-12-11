@@ -4,6 +4,8 @@
 import { useState } from "react";
 
 import { unlockVault } from "../api";
+import { Icon } from "../ui/icons";
+import { Chip, GlassPanel } from "../ui/Kit";
 
 export function VaultLockScreen({
   onUnlocked,
@@ -32,19 +34,22 @@ export function VaultLockScreen({
 
   return (
     <div className="sw-lock">
-      <span className="sw-lock__icon" aria-hidden="true">
-        🔒
-      </span>
-      <h2>{place} is locked</h2>
-      <p className="sw-chip sw-chip--plain">Opens until the app reloads</p>
-      <button type="button" onClick={unlock} disabled={waiting} autoFocus>
-        {waiting ? "Waiting for Touch ID…" : "Unlock with Touch ID"}
-      </button>
-      {error && (
-        <p className="sw-error" role="alert">
-          {error}
-        </p>
-      )}
+      <GlassPanel className="sw-lock__card">
+        <span className="sw-lock__icon" aria-hidden="true">
+          <Icon name="vault" size={34} />
+        </span>
+        <h2>{place} is locked</h2>
+        <Chip>Opens until the app reloads</Chip>
+        <button type="button" className="sw-lock__go" onClick={unlock} disabled={waiting} autoFocus>
+          {waiting ? "Waiting for Touch ID…" : "Unlock with Touch ID"}
+        </button>
+        <span className="sw-lock__alt">or use your Mac password</span>
+        {error && (
+          <p className="sw-error" role="alert">
+            {error}
+          </p>
+        )}
+      </GlassPanel>
     </div>
   );
 }

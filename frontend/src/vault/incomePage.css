@@ -1,0 +1,28 @@
+/* The Vault's Income page (months first): top row, big chart, side-work cards, pay. */
+.vincome { display: grid; gap: 14px; }
+.vincome__top { display: grid; grid-template-columns: 1.6fr repeat(3, 1fr); gap: 14px; align-items: stretch; }
+.vincome__hero { display: grid; gap: 8px; align-content: start; }
+.vincome__h { margin: 0 0 8px; font-size: 15px; display: flex; justify-content: space-between; align-items: center; }
+.vincome__sub { opacity: 0.62; font-size: 12.5px; }
+.vincome__chart { padding: 16px 18px; }
+.vincome__card { display: grid; gap: 4px; min-width: 200px; padding: 12px 16px; }
+.vincome__card strong { font-size: 22px; }
+.vincome__pay { padding: 14px 18px; display: grid; gap: 8px; }
+.vincome__add { background: var(--bar-gold); color: #1a1204; border: 0; border-radius: 99px; padding: 5px 14px; font-weight: 700; cursor: pointer; }
+@media (max-width: 900px) { .vincome__top { grid-template-columns: 1fr 1fr; } .vincome__hero { grid-column: 1 / -1; } }
+
+.vchart { margin: 0; }
+.vchart__plot { position: relative; display: flex; gap: 14px; align-items: flex-end; padding: 0 6px; }
+.vchart__bar { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 6px; height: 100%; }
+.vchart__total { font-size: 13px; font-weight: 600; }
+.vchart__stack { width: 100%; max-width: 74px; display: flex; flex-direction: column-reverse; border-radius: 12px; overflow: hidden; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1); }
+.vchart__stack i { display: block; box-shadow: inset 0 3px 0 rgba(255, 255, 255, 0.2); }
+.vchart__goal { position: absolute; left: 0; right: 0; border-top: 1.5px dashed rgba(227, 178, 60, 0.7); pointer-events: none; }
+.vchart__goal span { position: absolute; right: 0; top: -18px; font-size: 11px; color: #e3b23c; }
+.vchart__labels { display: flex; gap: 14px; padding: 8px 6px 0; }
+.vchart__label { flex: 1; display: flex; flex-direction: column; align-items: center; font-size: 12px; gap: 1px; }
+.vchart__label b { font-weight: 500; opacity: 0.65; }
+.vchart__label.is-current b { color: #e3b23c; opacity: 1; font-weight: 700; }
+.vchart__sum { opacity: 0.8; }
+.vchart__legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; opacity: 0.75; margin-top: 10px; }
+.vchart__legend i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; }
