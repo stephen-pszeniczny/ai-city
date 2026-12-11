@@ -8,7 +8,7 @@ import { openPlatform, undoCheck, type PlatformCard } from "../api";
 import { useUndoToast } from "../ui/KitMotion";
 import { runUndo } from "../vault/undo";
 
-const KEYS = ["jobs-platforms", "jobs-week", "jobs-badge"];
+const KEYS = ["jobs-platforms", "jobs-week", "jobs-badge", "jobs-projects", "sidework"];
 
 export function useOpenPlatform(): {
   open: (card: PlatformCard) => void;

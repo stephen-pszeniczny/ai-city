@@ -117,6 +117,7 @@ function ProjectRow({ project }: { project: ProjectView }) {
       setError(null);
       void client.invalidateQueries({ queryKey: ["jobs-projects"] });
       void client.invalidateQueries({ queryKey: ["sidework"] });
+      void client.invalidateQueries({ queryKey: ["jobs-platforms"] });
     },
     onError: (err: Error) => setError(err.message),
   });

@@ -165,7 +165,7 @@ def badge(request: Request) -> dict[str, str | None]:
     try:
         with _open(request) as (store, _settings_found, _rate_found):
             due = store.due_count()
-    except (NotSetUp, SettingsError, OSError):
+    except (NotSetUp, SettingsError, OSError, sqlite3.Error):
         return {"text": None}
     if not due:
         return {"text": None}
@@ -178,7 +178,7 @@ def week_counts(request: Request) -> dict[str, int | None]:
     try:
         with _open(request) as (store, _settings_found, _rate_found):
             week = store.week_summary()
-    except (NotSetUp, SettingsError, OSError):
+    except (NotSetUp, SettingsError, OSError, sqlite3.Error):
         return {"checked": None, "counted": None}
     return {"checked": week["checked"], "counted": week["counted"]}
 

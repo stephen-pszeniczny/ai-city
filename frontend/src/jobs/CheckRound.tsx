@@ -4,12 +4,12 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
-import { ApiError, getPlatforms } from "../api";
+import { ApiError, checkPlatform, getPlatforms, removeProject } from "../api";
+import { runUndo } from "../vault/undo";
 import { goalText } from "./jobs";
 import { JobsGate } from "./JobsGate";
 import { PlatformRow } from "./PlatformRow";
 import { ProjectForm } from "./ProjectForm";
-import { checkPlatform } from "../api";
 import { useOpenPlatform } from "./useOpenPlatform";
 import "./platformsPage.css";
 
@@ -43,17 +43,22 @@ function Round() {
     );
   }
   const { week, platforms } = list.data;
-  const due = platforms.filter((c) => c.counts && c.due);
+  // Every platform that counts, still-to-check first, so a platform opened a moment ago
+  // stays on screen and "Found something" is still there.
+  const rows = [
+    ...platforms.filter((c) => c.counts && c.due),
+    ...platforms.filter((c) => c.counts && !c.due),
+  ];
 
   return (
     <div className="sw checkround">
       {opener.node}
       <p className="plan__note">{goalText(week.checked, week.counted)} checked this week</p>
-      {due.length === 0 ? (
-        <p className="plan__note">All checked this week</p>
+      {rows.length === 0 ? (
+        <p className="plan__note">No platforms to check</p>
       ) : (
         <ul className="pf-list" aria-label="Platforms to check">
-          {due.map((card) => (
+          {rows.map((card) => (
             <PlatformRow
               key={card.id}
               card={card}
@@ -66,10 +71,19 @@ function Round() {
                   <ProjectForm
                     platforms={platforms}
                     platformId={card.id}
-                    onSaved={() => {
+                    onSaved={(project) => {
                       setFinding(null);
                       checkPlatform(card.id, "found")
                         .then(opener.refresh)
+                        .then(() => {
+                          opener.undo.show(`${project.title || "Project"} logged`, () => {
+                            void runUndo(
+                              () => removeProject(project.id),
+                              opener.refresh,
+                              (m) => opener.setError(m),
+                            );
+                          });
+                        })
                         .catch((err: Error) => opener.setError(err.message));
                     }}
                     onCancel={() => setFinding(null)}

@@ -4,7 +4,13 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
-import { checkPlatform, getPlatforms, setPlatformStatus, type PlatformCard } from "../api";
+import {
+  checkPlatform,
+  getPlatforms,
+  removeProject,
+  setPlatformStatus,
+  type PlatformCard,
+} from "../api";
 import { Skeleton } from "../ui/Kit";
 import { runUndo } from "../vault/undo";
 import { groupPlatforms, nextToOpen } from "./jobs";
@@ -66,11 +72,21 @@ function Platforms() {
           <ProjectForm
             platforms={platforms}
             platformId={card.id}
-            onSaved={() => {
+            onSaved={(project) => {
               setFinding(null);
               // Logging a find counts as this week's check (it upgrades the Open check).
               checkPlatform(card.id, "found")
                 .then(opener.refresh)
+                .then(() => {
+                  // Take back the project (only while still "found"); the check stays.
+                  opener.undo.show(`${project.title || "Project"} logged`, () => {
+                    void runUndo(
+                      () => removeProject(project.id),
+                      opener.refresh,
+                      (m) => opener.setError(m),
+                    );
+                  });
+                })
                 .catch((err: Error) => opener.setError(err.message));
             }}
             onCancel={() => setFinding(null)}

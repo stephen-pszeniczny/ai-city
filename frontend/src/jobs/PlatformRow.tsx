@@ -55,6 +55,7 @@ export function PlatformRow({
             type="button"
             className="sw-link pf-name"
             aria-expanded={editing}
+            aria-label={`${card.name} profile`}
             onClick={() => setEditing(!editing)}
           >
             {card.name}
@@ -104,7 +105,12 @@ export function PlatformRow({
                 </button>
               )
             ) : card.counts && card.due ? (
-              <button type="button" className="pf-primary" onClick={() => onOpen(card)}>
+              <button
+                type="button"
+                className="pf-primary"
+                aria-label={`Open ${card.name} (new tab)`}
+                onClick={() => onOpen(card)}
+              >
                 Open ↗
               </button>
             ) : (
@@ -115,7 +121,11 @@ export function PlatformRow({
                   </button>
                 )}
                 {card.status !== "rejected" && (
-                  <button type="button" onClick={() => onOpen(card)}>
+                  <button
+                    type="button"
+                    aria-label={`Open ${card.name} (new tab)`}
+                    onClick={() => onOpen(card)}
+                  >
                     {done ? "Open again" : "Open"}
                   </button>
                 )}

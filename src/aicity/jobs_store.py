@@ -160,7 +160,9 @@ class JobsStore:
         )
 
     def due(self) -> list[PlatformCard]:
-        return [c for c in self.platforms() if c.due]
+        """Platforms still to check this week. A paused one's monthly check is display
+        only (it never counts toward the weekly goal or the badge)."""
+        return [c for c in self.platforms() if c.counts and c.due]
 
     def due_count(self) -> int:
         return len(self.due())
@@ -230,12 +232,15 @@ class JobsStore:
 
         def work() -> str:
             row = self._conn.execute(
-                "SELECT platform_id, undone_at FROM platform_checks WHERE id = ?", (check_id,)
+                "SELECT platform_id, undone_at, outcome FROM platform_checks WHERE id = ?",
+                (check_id,),
             ).fetchone()
             if row is None:
                 raise JobsNotFound("No check with that ID.")
             if row[1] is not None:
                 raise JobsConflict("That check was already undone.")
+            if row[2] == "found":
+                raise JobsConflict("A check that found something can't be undone.")
             self._conn.execute(
                 "UPDATE platform_checks SET undone_at = ? WHERE id = ?", (self._stamp(), check_id)
             )

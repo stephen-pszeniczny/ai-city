@@ -7,7 +7,6 @@ import { useEffect, useState, type ReactNode } from "react";
 import { getMode, hasJobsKey, onJobsLocked, unlockJobs } from "../api";
 import { VaultLockScreen } from "../vault/VaultLockScreen";
 import "../vault/vault.css";
-import "./jobs.css";
 
 export function JobsGate({ children }: { children: ReactNode }) {
   const mode = useQuery({ queryKey: ["mode"], queryFn: getMode, retry: false });

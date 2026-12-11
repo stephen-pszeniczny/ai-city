@@ -612,3 +612,18 @@ def test_a_find_without_a_check_this_week_adds_a_found_check(store, conn):
     after = store.record_check("platform_a", "found")
     assert (after.checks_total, after.finds_total) == (1, 1)
     assert conn.execute("SELECT count(*) FROM platform_checks").fetchone()[0] == 1
+
+
+def test_due_count_ignores_a_paused_platform_that_is_due(store, clock):
+    store.set_status("platform_a", "paused")
+    clock.now = datetime(2026, 12, 30, 15, 0, tzinfo=UTC)  # long past its monthly check
+    assert card(store, "platform_a").due is True
+    assert "platform_a" not in [c.id for c in store.due()]
+    assert store.due_count() == len(store.due())
+
+
+def test_a_check_that_found_something_cannot_be_undone(store):
+    check_id = store.open_check("platform_a")[1]
+    store.record_check("platform_a", "found")
+    with pytest.raises(JobsConflict):
+        store.undo_check(check_id)
