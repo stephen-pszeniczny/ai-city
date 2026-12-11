@@ -222,9 +222,10 @@ def _finance(conn: sqlite3.Connection, tz: tzinfo | None) -> int:
         conn,
         "main_job_payments WHERE archived_at IS NULL "
         "AND (deposit_id IS NOT NULL OR hand_checked_at IS NOT NULL)",
-    ) + _count(conn, "side_work_payments WHERE deposit_id IS NOT NULL")
+    ) + _count(conn, "side_work_payments WHERE deposit_id IS NOT NULL AND archived_at IS NULL")
     statement_months = conn.execute(
-        "SELECT count(DISTINCT substr(last_day, 1, 7)) FROM statement_imports"
+        "SELECT count(DISTINCT substr(last_day, 1, 7)) FROM statement_imports "
+        "WHERE undone_at IS NULL"
     ).fetchone()[0]
     return (
         xp_rules.SIDE_WORK_ENTRY_XP * _count(conn, "side_work_entries WHERE archived = 0")

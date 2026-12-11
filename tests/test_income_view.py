@@ -12,7 +12,7 @@ from aicity.db import DbKind, open_database
 from aicity.income import IncomeStore
 from aicity.income_view import income_view, vault_badge
 from aicity.settings import IncomeSettings, PaySchedule
-from aicity.side_work import SideWorkStore
+from aicity.side_work import SideWorkStore, side_work_view
 
 NOW = datetime(2026, 3, 25, 12, 0, tzinfo=UTC)
 TODAY = date(2026, 3, 25)
@@ -310,3 +310,25 @@ def test_view_year_counts_only_this_calendar_year(conn, stores):
         "gross_cents": 555000,
         "net_cents": 210000 + 205000 + 50000 - 10000,  # side income less its 20% set-aside
     }
+
+
+def test_a_removed_payment_leaves_every_total(conn, stores):
+    side, income = stores
+    main_pay(income, date(2026, 3, 6), 210000, gross=300000)
+    before_income = view(conn, stores)
+    before_side = side_work_view(side, conn, SCHED, INCOME, TODAY)
+    paid = side_pay(side, date(2026, 3, 22), 20000, hundredths=500)
+    bonus = side_pay(side, date(2026, 3, 23), 5000)
+    assert view(conn, stores) != before_income
+    side.remove_payment(paid.id)
+    side.remove_payment(bonus.id)
+    # entries are unpaid again, so only the "still expected" part may differ
+    after = view(conn, stores)
+    assert after["month"] == before_income["month"]
+    assert after["year"] == before_income["year"]
+    assert after["months"] == before_income["months"]
+    assert after["set_aside"] == before_income["set_aside"]
+    now = side_work_view(side, conn, SCHED, INCOME, TODAY)
+    for key in ("month_received_cad_cents", "year_received_cad_cents", "set_aside_cad_cents"):
+        assert now["summary"][key] == before_side["summary"][key]
+    assert now["bonuses"] == before_side["bonuses"]

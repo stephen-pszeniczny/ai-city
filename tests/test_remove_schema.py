@@ -36,9 +36,10 @@ def _old_db(tmp_path):
 def test_old_rows_get_safe_defaults(tmp_path):
     c = _old_db(tmp_path)
     migrate(c, load_migrations()[:21])
-    assert c.execute(
-        "SELECT archived_at, linked_by_import FROM side_work_payments"
-    ).fetchone() == (None, 0)
+    assert c.execute("SELECT archived_at, linked_by_import FROM side_work_payments").fetchone() == (
+        None,
+        0,
+    )
     assert c.execute("SELECT undone_at, undoable FROM statement_imports").fetchone() == (None, 0)
     assert c.execute("SELECT typed_net_cents FROM main_job_payments").fetchone() == (None,)
     c.close()
