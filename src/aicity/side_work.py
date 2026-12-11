@@ -73,6 +73,8 @@ class Payment:
     bonus_cents: int | None = None
     notes: str | None = None
     deposit_id: int | None = None
+    archived: bool = False
+    linked_by_import: bool = False
 
 
 MAX_NOTES = 500
@@ -82,7 +84,7 @@ _ENTRY_COLUMNS = (
 )
 _PAYMENT_COLUMNS = (
     "id, kind, company, received_on, amount_cents, currency, rate, rate_date, created_at, "
-    "includes_bonus, bonus_cents, notes, deposit_id, is_extra"
+    "includes_bonus, bonus_cents, notes, deposit_id, is_extra, archived_at, linked_by_import"
 )
 _EDITABLE = {"worked_on", "company", "role", "hundredths", "rate_cents", "currency"}
 
@@ -140,6 +142,8 @@ def _payment(row) -> Payment:
         bonus_cents=row[10],
         notes=row[11],
         deposit_id=row[12],
+        archived=row[14] is not None,
+        linked_by_import=bool(row[15]),
     )
 
 
@@ -180,7 +184,8 @@ class SideWorkStore:
 
     def payments(self) -> list[Payment]:
         rows = self._conn.execute(
-            f"SELECT {_PAYMENT_COLUMNS} FROM side_work_payments ORDER BY received_on, id"
+            f"SELECT {_PAYMENT_COLUMNS} FROM side_work_payments WHERE archived_at IS NULL "
+            "ORDER BY received_on, id"
         ).fetchall()
         return [_payment(r) for r in rows]
 
@@ -340,7 +345,7 @@ class SideWorkStore:
 
     def set_payment_rate(self, payment_id: int, rate: Decimal, rate_date: date) -> Payment:
         def work() -> None:
-            self._get_payment(payment_id)
+            self._refuse_if_removed(self._get_payment(payment_id))
             self._conn.execute(
                 "UPDATE side_work_payments SET rate = ?, rate_date = ? WHERE id = ?",
                 (rate_text(rate), rate_date.isoformat(), payment_id),
@@ -362,6 +367,7 @@ class SideWorkStore:
 
         def work() -> None:
             current = self._get_payment(payment_id)
+            self._refuse_if_removed(current)
             _check_bonus(includes_bonus, bonus_cents, current.amount_cents)
             self._conn.execute(
                 "UPDATE side_work_payments SET includes_bonus = ?, bonus_cents = ?, notes = ? "
@@ -377,17 +383,67 @@ class SideWorkStore:
 
         def work() -> None:
             current = self._get_payment(payment_id)
+            self._refuse_if_removed(current)
             if current.company != company:
                 raise SideWorkError("That payment is from another company.")
             if current.deposit_id is not None:
                 raise SideWorkConflict("That payment is already linked to a deposit.")
             self._conn.execute(
-                "UPDATE side_work_payments SET deposit_id = ? WHERE id = ?",
+                "UPDATE side_work_payments SET deposit_id = ?, linked_by_import = 1 WHERE id = ?",
                 (deposit_id, payment_id),
             )
 
         with_transaction(self._conn, work, immediate=True)
         return self._get_payment(payment_id)
+
+    def unlink_deposit(self, payment_id: int) -> Payment:
+        """Undo link_deposit: a payment a statement only confirmed goes back to hand-typed."""
+
+        def work() -> None:
+            current = self._get_payment(payment_id)
+            if not current.linked_by_import:
+                raise SideWorkConflict("That payment wasn't confirmed by a statement.")
+            self._conn.execute(
+                "UPDATE side_work_payments SET deposit_id = NULL, linked_by_import = 0 "
+                "WHERE id = ?",
+                (payment_id,),
+            )
+
+        with_transaction(self._conn, work, immediate=True)
+        return self._get_payment(payment_id)
+
+    def remove_payment(self, payment_id: int, *, from_import: bool = False) -> Payment:
+        """Take back a recorded payment or bonus (a mistake or a duplicate).
+
+        The row stays, marked removed, and is left out of every list and total. A pay's
+        entries become unpaid again. A payment a statement deposit proved goes only with
+        its import (from_import=True is that undo).
+        """
+
+        def work() -> None:
+            current = self._get_payment(payment_id)
+            self._refuse_if_removed(current)
+            if current.deposit_id is not None and not from_import:
+                raise SideWorkConflict(
+                    "A statement confirmed this payment: undo the import instead."
+                )
+            stamp = _stamp(self._clock())
+            self._conn.execute(
+                "UPDATE side_work_payments SET archived_at = ? WHERE id = ?", (stamp, payment_id)
+            )
+            self._conn.execute(
+                "UPDATE side_work_entries SET payment_id = NULL, updated_at = ? "
+                "WHERE payment_id = ?",
+                (stamp, payment_id),
+            )
+
+        with_transaction(self._conn, work, immediate=True)
+        return self._get_payment(payment_id)
+
+    @staticmethod
+    def _refuse_if_removed(current: Payment) -> None:
+        if current.archived:
+            raise SideWorkConflict("That payment is already removed.")
 
     @staticmethod
     def _refuse_if_settled(current: Entry, action: str) -> None:
