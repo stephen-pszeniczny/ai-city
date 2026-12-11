@@ -351,6 +351,18 @@ def test_sample_income_is_seeded_once():
     assert income_view_now() == first
 
 
+def test_the_seeded_sample_import_cannot_be_undone():
+    from aicity.income import IncomeStore
+
+    seed_sample_database(clock=lambda: NOW)
+    conn = open_database(db_path(DbKind.SAMPLE), DbKind.SAMPLE)
+    try:
+        imports = IncomeStore(conn).imports()
+    finally:
+        conn.close()
+    assert imports and not any(i.can_undo for i in imports)
+
+
 def test_sample_has_one_unconfirmed_typed_pay():
     seed_sample_database(clock=lambda: NOW)
     today = NOW.astimezone().date()

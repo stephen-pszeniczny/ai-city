@@ -173,10 +173,11 @@ class IncomeStore:
         duplicates: int,
         skipped: int,
         spending: int,
+        undoable: bool = True,
     ) -> int:
         return self._conn.execute(
             "INSERT INTO statement_imports (first_day, last_day, kept, duplicates, skipped, "
-            "spending, created_at, undoable) VALUES (?, ?, ?, ?, ?, ?, ?, 1)",
+            "spending, created_at, undoable) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 first_day.isoformat(),
                 last_day.isoformat(),
@@ -185,6 +186,7 @@ class IncomeStore:
                 skipped,
                 spending,
                 _stamp(self._clock()),
+                int(undoable),
             ),
         ).lastrowid
 

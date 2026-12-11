@@ -1783,7 +1783,13 @@ def seed_income(conn: sqlite3.Connection, now: datetime) -> bool:
 
     def work() -> None:
         imp = income.record_import(
-            first_day=first, last_day=newest, kept=0, duplicates=0, skipped=0, spending=38
+            first_day=first,
+            last_day=newest,
+            kept=0,
+            duplicates=0,
+            skipped=0,
+            spending=38,
+            undoable=False,  # seeded history: undoing it would empty the demo data
         )
         for i, day in enumerate(sorted(paydays)):
             d = income.add_deposit(

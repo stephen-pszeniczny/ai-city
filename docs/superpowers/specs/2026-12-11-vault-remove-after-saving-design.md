@@ -25,7 +25,7 @@ Owner rule (2026-12-11): whenever a value is input there is always a way to canc
 ## Constraints
 - Migration 021: `side_work_payments.archived_at`; `main_job_payments.typed_net_cents` (set when a deposit confirms a typed-in pay, so undo can restore it) and `created_by_import` flags as the builder judges simplest to tell "created" from "linked"; `statement_imports.undone_at`.
 - Remove stays Vault-locked, Mac-only, counts-only badge unchanged; settings, Sample data and tests stay free of real names and amounts.
-- Existing data: old linked pays have no stored typed net, so undoing an import that linked one of them falls back to un-confirming it and keeping the statement amount (documented in the UI as "original amount not kept").
+- Existing data (ruling made while planning): only imports made after the migration can be undone (`undoable`). Older imports can't tell pay the import created from pay it only confirmed, so they show no Undo. The seeded Sample import is also not undoable.
 
 ## Approaches
 1. **Mark and free (chosen):** soft `archived_at` / `undone_at` columns plus a placeholder row key. Keeps the never-delete rule and the audit trail; needs one migration and filters in the views.
