@@ -243,6 +243,7 @@ SEND = "/api/career/recommendations/{}/send"
 LOG = "/api/career/log"
 LOG_DRAFT = "/api/career/log/draft"
 DECIDE = "/api/career/log/proposals/{}"
+LOG_POINTS = "/api/career/log/points"
 ANALYSE = "/api/career/log/analyse"
 COMPETENCY_LIST = "/api/career/competencies"
 EXAMPLE = "/api/career/examples/{}"
@@ -264,6 +265,7 @@ KEYED_ROUTES = {
     ("PUT", EXAMPLE.format("{example_id}")),
     ("POST", EXAMPLE_STATUS.format("{example_id}")),
     ("POST", ANALYSE),
+    ("POST", LOG_POINTS),
     ("GET", LOG),
     ("PUT", LOG_DRAFT),
     ("POST", DECIDE.format("{proposal_id}")),
@@ -1835,3 +1837,40 @@ def test_study_for_a_skill_with_a_broken_character_is_422(personal_client):
     )
     assert response.status_code == 422
     assert _study_rows() == [[], []]
+
+
+# --- Your own points --------------------------------------------------------------------
+
+
+def _point(client, text="Wrote a short guide for a tool", month="2026-10", mode="personal"):
+    return client.post(LOG_POINTS, json={"month": month, "text": text, "mode": mode})
+
+
+def test_post_own_point_returns_the_log_with_it_pending(personal_client):
+    c = _keyed(personal_client)
+    _propose(QUOTED)
+    response = _point(c)
+    assert response.status_code == 200
+    cards = response.json()["pending"]
+    own = [p for p in cards if p.get("own")]
+    assert len(own) == 1
+    assert own[0]["payload"]["text"] == "Wrote a short guide for a tool"
+    assert own[0]["source"] is None and own[0]["quote_found"] is None
+
+
+def test_post_own_point_on_a_draft_month_is_409(personal_client):
+    c = _keyed(personal_client)
+    assert _put_draft(c, "Some notes").status_code == 200
+    assert _point(c).status_code == 409
+
+
+def test_post_own_point_with_empty_text_is_400(personal_client):
+    c = _keyed(personal_client)
+    _propose(QUOTED)
+    assert _point(c, text="  ").status_code == 400
+
+
+def test_post_own_point_wrong_mode_is_refused(personal_client):
+    c = _keyed(personal_client)
+    _propose(QUOTED)
+    assert _point(c, mode="sample").status_code in (409, 422)

@@ -701,3 +701,48 @@ def test_two_overlapping_sends_make_one_todo(store, conn, tmp_path, monkeypatch)
     assert conn.execute(
         "SELECT status, task_id FROM fs_recommendations WHERE id = ?", (rec_id,)
     ).fetchone() == ("sent", task_id)
+
+
+# --- Your own points during the review ------------------------------------------------------
+
+
+def test_add_own_point_makes_a_pending_bullet(store):
+    store.add_proposals("2026-11", [BULLET])
+    pid = store.add_own_point("2026-11", "  Wrote a short guide for a tool  ")
+    pending = {p["id"]: p for p in store.pending("2026-11")}
+    assert pending[pid]["kind"] == "bullet"
+    assert pending[pid]["payload"] == {
+        "text": "Wrote a short guide for a tool",
+        "skills": [],
+        "competencies": [],
+        "source": flight_store.OWN_SOURCE,
+    }
+    assert store.month_status("2026-11")["status"] == "proposed"
+
+
+@pytest.mark.parametrize("setup", ["none", "draft", "done"])
+def test_add_own_point_refused_unless_month_is_proposed(store, setup):
+    if setup == "draft":
+        store.save_draft("2026-11", "Did a load review.")
+    elif setup == "done":
+        [pid] = store.add_proposals("2026-11", [BULLET])
+        store.decide(pid, "accept")
+        assert store.month_status("2026-11")["status"] == "done"
+    with pytest.raises(FlightConflict):
+        store.add_own_point("2026-11", "Something I did")
+
+
+@pytest.mark.parametrize("text", ["", "   ", "x" * 301, "half \ud800 pair"])
+def test_add_own_point_validates_text(store, text):
+    store.add_proposals("2026-11", [BULLET])
+    with pytest.raises(FlightError):
+        store.add_own_point("2026-11", text)
+
+
+def test_an_own_point_can_be_accepted_into_the_archive(store, conn):
+    store.add_proposals("2026-11", [BULLET])
+    pid = store.add_own_point("2026-11", "Wrote a short guide for a tool")
+    store.decide(pid, "accept")
+    assert conn.execute("SELECT text FROM fs_bullets WHERE proposal_id = ?", (pid,)).fetchone() == (
+        "Wrote a short guide for a tool",
+    )

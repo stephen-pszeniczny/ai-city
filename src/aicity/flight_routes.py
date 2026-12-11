@@ -254,6 +254,12 @@ class DecisionIn(_StrictBody):
     mode: Literal["personal", "sample"]
 
 
+class PointIn(_StrictBody):
+    month: str
+    text: str
+    mode: Literal["personal", "sample"]
+
+
 class SendIn(_StrictBody):
     mode: Literal["personal", "sample"]
 
@@ -440,6 +446,16 @@ def decide_proposal(proposal_id: int, body: DecisionIn, request: Request) -> dic
             payload = _with_stored_quote(store, proposal_id, payload)
         with _engine_errors():
             store.decide(proposal_id, body.action, payload)
+        return _log(request, store)
+
+
+@router.post("/log/points")
+def add_own_point(body: PointIn, request: Request) -> dict:
+    """Add the owner's own point to the month under review (decided like any proposal)."""
+    _check_mode(request, body.mode)
+    with _open(request) as store:
+        with _engine_errors():
+            store.add_own_point(body.month, body.text)
         return _log(request, store)
 
 

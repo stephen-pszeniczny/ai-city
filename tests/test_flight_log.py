@@ -159,7 +159,7 @@ def test_extra_fields_are_only_on_their_own_kind(store):
         [EXAMPLE, level_change("DESIGN review", to=4), level_change("Nope"), bullet()],
     )
     example, change, unknown, other = log_view(store, TODAY)["pending"]
-    base = {"id", "kind", "payload", "category", "source", "quote_found"}
+    base = {"id", "kind", "payload", "category", "source", "quote_found", "own"}
     assert set(example) == base | {"competency_short"}
     assert example["competency_short"] == "Written communication"
     assert set(change) == base | {"current_level"}
@@ -292,3 +292,12 @@ def test_finishing_the_old_months_returns_to_last_month(store):
     store.decide(october, "reject")
     view = log_view(store, TODAY)
     assert (view["month"], view["status"], view["pending"]) == ("2026-11", None, [])
+
+
+def test_an_own_point_is_marked_and_has_no_quote(store):
+    store.add_proposals("2026-11", [bullet()])
+    store.add_own_point("2026-11", "Wrote a short guide for a tool")
+    first, own = log_view(store, TODAY)["pending"]
+    assert (first["own"], own["own"]) == (False, True)
+    assert own["source"] is None and own["quote_found"] is None
+    assert "source" not in own["payload"]

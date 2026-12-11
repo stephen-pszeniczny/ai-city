@@ -15,7 +15,7 @@ from datetime import date, timedelta
 from aicity.competencies import LIMITS, competency
 from aicity.db import with_transaction
 from aicity.flight_proposals import KINDS
-from aicity.flight_store import DRAFT_MAX, FlightStore
+from aicity.flight_store import DRAFT_MAX, OWN_SOURCE, FlightStore
 
 _DECIDED = ("accepted", "edited", "rejected")
 
@@ -89,6 +89,9 @@ def _card(
     # The quote travels beside the payload, so an edit of the payload can't change it.
     payload = dict(proposal["payload"])
     source = payload.pop("source", None)
+    own = source == OWN_SOURCE  # a point the owner added himself: no quote to look up
+    if own:
+        source = None
     card = {
         "id": proposal["id"],
         "kind": kind,
@@ -96,6 +99,7 @@ def _card(
         "category": _category(kind, payload, skills),
         "source": source,
         "quote_found": None if source is None else quote_found(source, draft),
+        "own": own,
     }
     if kind == "example":
         card["competency_short"] = competency(payload["competency"]).short
