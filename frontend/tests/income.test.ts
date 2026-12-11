@@ -129,3 +129,14 @@ test("monthLines adds a total only for two or more sources", () => {
     [{ key: "main_job", text: "$5,000" }],
   );
 });
+
+import { heroProgress } from "../src/vault/income.ts";
+
+test("hero progress shows the real percent beside the label, even over goal", () => {
+  assert.deepEqual(heroProgress(900000, 750000), { value: 1, label: "120% of goal", percentText: "120%" });
+  assert.deepEqual(heroProgress(375000, 750000), { value: 0.5, label: "50% of goal", percentText: "50%" });
+});
+
+test("hero progress is hidden when no goal is set", () => {
+  assert.equal(heroProgress(1000, 0), null);
+});

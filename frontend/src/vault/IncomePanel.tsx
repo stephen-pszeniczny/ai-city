@@ -15,7 +15,7 @@ import {
 } from "../api";
 import { Chip, GlassPanel, Hero, Skeleton, Tile } from "../ui/Kit";
 import { CountNumber, MaskedRow } from "../ui/KitMotion";
-import { goalProgress, formatMonth, payStatus } from "./income";
+import { formatMonth, heroProgress, payStatus } from "./income";
 import { MonthsChart } from "./MonthsChart";
 import { formatCad, formatDay } from "./sideWork";
 import { errorText, todayIso, VaultGate } from "./VaultGate";
@@ -38,7 +38,7 @@ function Income() {
   if (view.status === "error") return <p className="sw-note">{errorText(view.error)}</p>;
   const v = view.data;
   return (
-    <div className="vincome">
+    <div className="vincome sw">
       <TopRow v={v} />
       <GlassPanel className="vincome__chart">
         <h3 className="vincome__h">Last 6 months</h3>
@@ -52,18 +52,26 @@ function Income() {
 
 function TopRow({ v }: { v: IncomeView }) {
   const m = v.month;
-  const progress = goalProgress(m.gross_cents, m.goal_cents);
+  const progress = heroProgress(m.gross_cents, m.goal_cents);
   return (
     <section className="vincome__top" aria-label="This month">
       <div className="vincome__hero">
         <Hero
           title="Income"
           date={formatMonth(m.month)}
-          summary={`${formatCad(m.gross_cents)} of ${formatCad(m.goal_cents)}`}
-          progress={{ value: progress.fill, label: progress.label }}
+          summary={
+            progress ? `${formatCad(m.gross_cents)} of ${formatCad(m.goal_cents)}` : formatCad(m.gross_cents)
+          }
+          progress={progress ?? undefined}
           days={[]}
         />
-        {m.gross_missing && <Chip tone="warn">gross missing</Chip>}
+        <div className="vincome__chips">
+          <Chip>
+            {m.main_job_label} {formatCad(m.main_job_gross_cents)}
+          </Chip>
+          <Chip>Side income {formatCad(m.side_gross_cents)}</Chip>
+          {m.gross_missing && <Chip tone="warn">gross missing</Chip>}
+        </div>
       </div>
       <Tile label="Monthly Net" value={<CountNumber value={m.net_cents} format={formatCad} />}>
         {m.employer_match_cents > 0 && (
@@ -74,12 +82,16 @@ function TopRow({ v }: { v: IncomeView }) {
         label={`Annual Gross ${v.year.year}`}
         value={<CountNumber value={v.year.gross_cents} format={formatCad} />}
       >
-        <span className="vincome__sub">net {formatCad(v.year.net_cents)}</span>
+        <span className="vincome__sub" title={`${v.year.year}, January 1 to today`}>
+          net {formatCad(v.year.net_cents)} · {m.main_job_label} {formatCad(v.year.main_job_gross_cents)}{" "}
+          · side {formatCad(v.year.side_gross_cents)}
+        </span>
       </Tile>
       <Tile
         label="Tax Set Aside"
         value={<CountNumber value={v.set_aside.cents} format={formatCad} />}
       >
+        <span className="vincome__sub">{v.set_aside.percent}% of this year's side income</span>
         {v.set_aside.is_placeholder && <Chip>placeholder</Chip>}
       </Tile>
     </section>
@@ -114,14 +126,14 @@ function MainJobPays({ v }: { v: IncomeView }) {
   const rows = all ? v.main_job_pay : v.main_job_pay.slice(0, LATEST_PAYS);
   return (
     <GlassPanel className="vincome__pay">
-      <h3 className="vincome__h">
-        Main-job pay
+      <div className="vincome__h">
+        <h3>Main-job pay</h3>
         {!adding && (
           <button type="button" className="vincome__add" onClick={() => setAdding(true)}>
             Add pay
           </button>
         )}
-      </h3>
+      </div>
       {adding && <AddPay onDone={() => setAdding(false)} />}
       {v.main_job_pay.length === 0 ? (
         <Chip>No main-job pay yet</Chip>

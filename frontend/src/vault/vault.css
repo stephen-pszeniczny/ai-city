@@ -126,8 +126,6 @@
   border-color: var(--short);
 }
 
-.sw button,
-
 .sw button:disabled {
   opacity: 0.5;
   cursor: default;
@@ -336,3 +334,5 @@
 .sw-lock__go { background: var(--bar-gold); color: #1a1204; border: 0; border-radius: 14px; padding: 10px 22px; font-weight: 700; cursor: pointer; }
 .sw-lock__go:disabled { opacity: 0.7; cursor: progress; }
 .sw-lock__alt { opacity: 0.55; font-size: 12px; }
+
+.sw-lock__card .sw-error { margin: 0; }

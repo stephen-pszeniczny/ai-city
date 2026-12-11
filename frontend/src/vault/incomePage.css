@@ -1,7 +1,10 @@
 /* The Vault's Income page (months first): top row, big chart, side-work cards, pay. */
 .vincome { display: grid; gap: 14px; }
+.vincome.sw { padding: 0; }
+.vincome__chips { display: flex; gap: 8px; flex-wrap: wrap; }
 .vincome__top { display: grid; grid-template-columns: 1.6fr repeat(3, 1fr); gap: 14px; align-items: stretch; }
 .vincome__hero { display: grid; gap: 8px; align-content: start; }
+.vincome__h h3 { margin: 0; font-size: 15px; }
 .vincome__h { margin: 0 0 8px; font-size: 15px; display: flex; justify-content: space-between; align-items: center; }
 .vincome__sub { opacity: 0.62; font-size: 12.5px; }
 .vincome__chart { padding: 16px 18px; }
@@ -12,7 +15,7 @@
 @media (max-width: 900px) { .vincome__top { grid-template-columns: 1fr 1fr; } .vincome__hero { grid-column: 1 / -1; } }
 
 .vchart { margin: 0; }
-.vchart__plot { position: relative; display: flex; gap: 14px; align-items: flex-end; padding: 0 6px; }
+.vchart__plot { position: relative; margin-top: 26px; display: flex; gap: 14px; align-items: flex-end; padding: 0 6px; }
 .vchart__bar { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 6px; height: 100%; }
 .vchart__total { font-size: 13px; font-weight: 600; }
 .vchart__stack { width: 100%; max-width: 74px; display: flex; flex-direction: column-reverse; border-radius: 12px; overflow: hidden; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1); }

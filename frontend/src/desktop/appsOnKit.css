@@ -424,8 +424,7 @@
   border-color: rgba(255, 105, 97, 0.5);
 }
 
-.window__pane .sw button:not(.sw-link),
-.window__pane .sw-lock button {
+.window__pane .sw button:not(.sw-link) {
   min-height: 34px;
   padding: 0 var(--kit-space-4);
   border: 1px solid var(--kit-line);
@@ -435,8 +434,7 @@
   font-weight: 600;
 }
 
-.window__pane .sw button[type="submit"],
-.window__pane .sw-lock button {
+.window__pane .sw button[type="submit"] {
   border-color: rgba(120, 160, 255, 0.55);
   background: linear-gradient(135deg, rgba(61, 109, 242, 0.85), rgba(61, 109, 242, 0.6));
 }

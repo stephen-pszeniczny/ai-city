@@ -134,7 +134,7 @@ export function Hero({
   title: string;
   date?: string;
   summary?: string;
-  progress?: { value: number; label: string };
+  progress?: { value: number; label: string; percentText?: string };
   days?: WeekDay[];
 }) {
   return (
@@ -149,7 +149,7 @@ export function Hero({
           <CapsuleBar value={progress.value} label={progress.label} />
           <div className="kit-hero__weekline num">
             <span>{progress.label}</span>
-            <span>{progressPercent(progress.value)}</span>
+            <span>{progress.percentText ?? progressPercent(progress.value)}</span>
           </div>
         </div>
       )}
