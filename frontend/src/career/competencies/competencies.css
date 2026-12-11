@@ -35,18 +35,6 @@
   color: #8d97ab;
 }
 
-.comps__top {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.comps__top h2 {
-  margin: 0 auto 0 0;
-  font-size: 14px;
-  font-weight: 600;
-}
-
 .comps__chip {
   display: inline-flex;
   align-items: center;
@@ -71,141 +59,6 @@
   border-color: rgba(255, 179, 64, 0.5);
   color: #ffcb7d;
 }
-
-.comps__coverage {
-  height: 6px;
-  overflow: hidden;
-  border-radius: 3px;
-  background: rgba(255, 255, 255, 0.08);
-}
-
-.comps__coverage i {
-  display: block;
-  height: 100%;
-  border-radius: 3px;
-  background: #3d6df2;
-}
-
-/* ── The seven rows ─────────────────────────────────────── */
-
-.comps__row {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 4px;
-  border-top: 1px solid rgba(255, 255, 255, 0.05);
-  font-size: 11.5px;
-}
-
-.comps__row:hover,
-.comps__row.is-on {
-  background: rgba(120, 140, 180, 0.1);
-}
-
-.comps__name {
-  flex: none;
-  width: 190px;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-/* The whole row clicks as its name; the dots sit above this. */
-.comps__name::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-}
-
-.comps__name:focus-visible {
-  outline: none;
-}
-
-.comps__name:focus-visible::after,
-.comps__dot:focus-visible {
-  outline: 2px solid #3d6df2;
-  outline-offset: 1px;
-}
-
-.comps__dots {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-
-.comps__dot {
-  position: relative;
-  z-index: 1;
-  width: 14px;
-  height: 14px;
-  padding: 0;
-  border: 1.5px dashed #5a6376;
-  border-radius: 50%;
-  background: transparent;
-  cursor: pointer;
-}
-
-.comps__dot.is-ready {
-  border: 0;
-  background: var(--c);
-  box-shadow: 0 0 8px var(--c);
-}
-
-.comps__dot.is-draft {
-  border: 1.5px solid var(--c);
-}
-
-.comps__dot.is-on {
-  outline: 1.5px solid #e9eef8;
-  outline-offset: 2px;
-}
-
-/* Selected and focused: the selection's ring inside, the focus ring still outside. */
-.comps__dot.is-on:focus-visible {
-  outline: 2px solid #3d6df2;
-  outline-offset: 3px;
-  box-shadow: 0 0 0 2px #e9eef8;
-}
-
-.comps__dot.is-ready.is-on:focus-visible {
-  box-shadow:
-    0 0 0 2px #e9eef8,
-    0 0 8px var(--c);
-}
-
-.comps__tip {
-  position: absolute;
-  bottom: calc(100% + 6px);
-  left: 50%;
-  z-index: 2;
-  visibility: hidden;
-  padding: 3px 8px;
-  transform: translateX(-50%);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: 7px;
-  background: rgba(14, 19, 32, 0.95);
-  color: #e9eef8;
-  font-size: 10.5px;
-  white-space: nowrap;
-  pointer-events: none;
-}
-
-.comps__dot:hover,
-.comps__dot:focus-visible {
-  z-index: 2;
-}
-
-.comps__dot:hover .comps__tip,
-.comps__dot:focus-visible .comps__tip {
-  visibility: visible;
-}
-
-/* ── Example cards ──────────────────────────────────────── */
 
 .comps__cards {
   display: flex;
@@ -452,3 +305,22 @@
     transform: translateY(8px);
   }
 }
+
+/* ── Competencies in the stage 8 kit: named tiles by category, with progress ── */
+.cx { display: grid; gap: 14px; align-content: start; }
+.cx__cat { padding: 14px 20px; display: grid; gap: 10px; }
+.cx__head { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.cx__dot { width: 12px; height: 12px; border-radius: 50%; background: var(--k); box-shadow: 0 0 10px var(--k); }
+.window__pane .sw button.cx__name:not(.x) { min-height: 0; padding: 0; border: 0; background: none; font-size: 16px; font-weight: 700; text-align: left; }
+.cx__prog { display: flex; align-items: center; gap: 14px; margin-left: auto; flex-wrap: wrap; }
+.cx__pc { font: 700 22px -apple-system, system-ui; color: var(--k); min-width: 3.2ch; text-align: right; }
+.cx__ct { font-size: 13px; opacity: 0.75; }
+.cx__tiles { display: flex; gap: 8px; flex-wrap: wrap; }
+.window__pane .sw button.cx__tile:not(.x) { display: inline-flex; gap: 8px; align-items: center; min-height: 36px; padding: 0 14px 0 8px; border-radius: 12px; font-size: 13.5px; font-weight: 500; border: 1px solid rgba(255, 255, 255, 0.12); background: rgba(255, 255, 255, 0.04); }
+.cx__tile i { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font: 700 11px -apple-system, system-ui; font-style: normal; border: 1.5px dashed rgba(255, 255, 255, 0.3); color: rgba(255, 255, 255, 0.55); }
+.window__pane .sw button.cx__tile.is-ready:not(.x) { border-color: var(--k); background: rgba(255, 255, 255, 0.06); }
+.cx__tile.is-ready i { background: var(--k); border: 0; color: #08090f; box-shadow: 0 0 10px var(--k); }
+.window__pane .sw button.cx__tile.is-draft:not(.x) { border-color: var(--k); }
+.cx__tile.is-draft i { border: 1.5px solid var(--k); color: var(--k); }
+.window__pane .sw button.cx__tile.is-on:not(.x) { outline: 2px solid #fff; outline-offset: 1px; }
+.cx__legend { display: flex; gap: 8px; flex-wrap: wrap; }

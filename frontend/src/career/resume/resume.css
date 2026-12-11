@@ -1,117 +1,17 @@
-/* Resume: panel 4 of the approved mockup, in the design kit. Colours with
-   transparency use commas (the secret scanner's SIN rule). */
-
-.resume {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  height: 100%;
-  min-height: 0;
-  overflow-y: auto;
-  /* Room for focus rings, which the scrolling box would otherwise clip. */
-  margin: -3px;
-  padding: 3px;
-}
-
-.resume > * {
-  flex: none;
-}
-
-.resume p,
-.resume ul {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.resume__note {
-  color: #8d97ab;
-}
-
-.resume__top,
-.resume__platforms {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.resume__top h2 {
-  margin: 0 auto 0 0;
-  font-size: 14px;
-  font-weight: 600;
-}
-
-.resume__chip {
-  display: inline-flex;
-  align-items: center;
-  padding: 4px 9px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 999px;
-  background: rgba(120, 140, 180, 0.12);
-  color: #d6dcea;
-  font-size: 10.5px;
-  overflow-wrap: anywhere;
-}
-
-.resume__chip.is-good {
-  border-color: rgba(52, 199, 89, 0.4);
-}
-
-.resume__chip.is-warn {
-  align-self: flex-start;
-  border-color: rgba(255, 179, 64, 0.5);
-  color: #ffcb7d;
-}
-
-.resume .resume__sections {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.resume__section {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  padding: 8px 10px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 10px;
-  background: rgba(120, 140, 180, 0.12);
-  font-size: 11.5px;
-}
-
-.resume__section b {
-  margin-right: auto;
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-
-.resume__heading {
-  margin: 0;
-  color: #8d97ab;
-  font-size: 11px;
-  font-weight: 400;
-}
-
-.resume .resume__changes {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.resume__changes li {
-  padding: 7px 10px;
-  border-left: 2px solid #34c759;
-  border-radius: 9px;
-  background: rgba(52, 199, 89, 0.08);
-  font-size: 11px;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-/* At the foot of the window when there's room to spare. */
-.resume > .resume__platforms {
-  margin-top: auto;
-}
+/* The Resume in the stage 8 kit. Colours with transparency use commas on purpose. */
+.resume__sections, .resume__items, .resume__changes { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.resume__section { padding: 0; overflow: hidden; }
+.window__pane .sw button.resume__head:not(.x) { width: 100%; min-height: 54px; padding: 0 20px; display: flex; align-items: center; gap: 10px; border: 0; border-radius: 0; background: none; font-size: 16px; text-align: left; }
+.resume__items { padding: 0 20px 14px; gap: 8px; }
+.resume__item { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; padding: 10px 14px; border-radius: 12px; background: rgba(255, 255, 255, 0.05); font-size: 14px; }
+.resume__item.is-new { border-left: 3px solid #7fe3b4; }
+.resume__text { flex: 1; min-width: 220px; overflow-wrap: anywhere; }
+.resume__facts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; padding: 0 20px 16px; }
+.resume__facts div { padding: 12px 14px; border-radius: 12px; background: rgba(0, 0, 0, 0.25); display: grid; gap: 2px; font-size: 13px; }
+.resume__facts span { opacity: 0.6; font-size: 12px; }
+.resume__facts b { font-size: 20px; }
+.resume__note { margin: 0; padding: 0 20px 16px; opacity: 0.7; }
+.resume__changed { padding: 16px 20px; display: grid; gap: 10px; }
+.resume__changes li { padding: 9px 12px; border-radius: 12px; background: rgba(52, 199, 89, 0.1); border-left: 3px solid #34c759; font-size: 14px; overflow-wrap: anywhere; }
+.resume__chip { display: inline-flex; padding: 4px 11px; border-radius: 99px; background: rgba(255, 255, 255, 0.08); font-size: 12px; }
+.resume__chip.is-warn { background: rgba(240, 179, 90, 0.18); color: #f0b35a; }

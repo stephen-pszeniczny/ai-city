@@ -1,6 +1,8 @@
-// Flight School's Resume: the version, a card per section with counts, what changed in
-// this version, the platforms still on another version, and the Word export. Only the
-// changed lines show resume text. Behind Flight School's lock.
+// Flight School's Resume: the version, a card per section that opens to its lines (when and
+// where each came from), what changed in this version, the platforms still on another
+// version, and the Word export. Only the
+// lines in an open section and the changed lines show resume text; the name and contact
+// details never come here. Behind Flight School's lock.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 
@@ -14,6 +16,10 @@ import {
   type ResumeView,
 } from "../../api";
 import { CareerGate } from "../CareerGate";
+import { Chip, GlassPanel, Skeleton } from "../../ui/Kit";
+import { addedChip, sourceChip } from "../flightKit";
+import { visibleText } from "../log/visible";
+import "../flightPage.css";
 import {
   changedTitle,
   changeLine,
@@ -47,11 +53,13 @@ function Resume() {
 
   const failed = mode.error ?? resume.error;
   return (
-    <div className="resume">
+    <div className="sw fs-page resume">
       {mode.data === undefined || resume.data === undefined ? (
-        <p className="resume__note" role="status">
-          {failed ? failed.message : "Loading…"}
-        </p>
+        failed ? (
+          <Problem message={failed.message} />
+        ) : (
+          <Skeleton lines={6} />
+        )
       ) : (
         <>
           {resume.error && <Problem message={resume.error.message} />}
@@ -75,56 +83,125 @@ function Sheet({ view, mode }: { view: ResumeView; mode: Mode }) {
   const changed = changedTitle(view);
   const platforms = platformChips(view.platforms_to_update);
   const download = useExport(mode);
+  const [open, setOpen] = useState<number | null>(null);
 
   return (
     <>
-      <header className="resume__top">
-        <h2>{headerText(view)}</h2>
-        {versions && <span className="resume__chip">{versions}</span>}
-        {!view.imported && <span className="resume__chip">Import your resume first</span>}
-        <button
-          type="button"
-          className="btn"
-          disabled={!view.imported || download.busy}
-          onClick={() => void download.start()}
-        >
-          {download.busy ? "Exporting…" : "Export Word file"}
-        </button>
-      </header>
+      <GlassPanel className="fs-hero">
+        <h1 className="kit-hero__title">Resume</h1>
+        <div className="fs-hero__mid">
+          <span className="fs-sub">{headerText(view)}</span>
+        </div>
+        <div className="fs-chips">
+          {versions && <Chip>{versions}</Chip>}
+          {!view.imported && <Chip tone="warn">Import your resume first</Chip>}
+          <button
+            type="button"
+            className="fs-primary"
+            disabled={!view.imported || download.busy}
+            onClick={() => void download.start()}
+          >
+            {download.busy ? "Exporting…" : "Export Word file"}
+          </button>
+        </div>
+      </GlassPanel>
       {download.problem && <Problem message={download.problem} />}
       {view.sections.length > 0 && (
         <ul className="resume__sections" aria-label="Sections">
-          {view.sections.map((section, i) => (
-            <li key={i} className="resume__section">
-              <b>{sectionTitle(section)}</b>
-              {sectionChips(section).map((chip, j) => (
-                <span key={chip} className={`resume__chip${j > 0 ? " is-good" : ""}`}>
-                  {chip}
-                </span>
-              ))}
-            </li>
-          ))}
+          {view.sections.map((section, i) => {
+            const isOpen = open === i;
+            const chips = sectionChips(section);
+            return (
+              <li key={i}>
+                <GlassPanel className={`resume__section${isOpen ? " is-open" : ""}`}>
+                  <button
+                    type="button"
+                    className="resume__head"
+                    aria-expanded={isOpen}
+                    onClick={() => setOpen(isOpen ? null : i)}
+                  >
+                    <b>{sectionTitle(section)}</b>
+                    <span className="fs-spacer" />
+                    {chips.map((chip, j) => (
+                      <Chip key={chip} tone={j > 0 ? "good" : "default"}>
+                        {chip}
+                      </Chip>
+                    ))}
+                    <span aria-hidden="true">{isOpen ? "▾" : "▸"}</span>
+                  </button>
+                  {isOpen && (
+                    <SectionBody section={section} label={view.label} last={view.last_changed} />
+                  )}
+                </GlassPanel>
+              </li>
+            );
+          })}
         </ul>
       )}
       {changed && (
-        <>
-          <h3 className="resume__heading">{changed}</h3>
+        <GlassPanel className="resume__changed">
+          <span className="fs-h">{changed}</span>
           <ul className="resume__changes" aria-label={changed}>
             {view.changed.map((line, i) => (
               <li key={i}>{changeLine(line)}</li>
             ))}
           </ul>
-        </>
+        </GlassPanel>
       )}
       {platforms.length > 0 && (
-        <p className="resume__platforms">
+        <GlassPanel className="fs-row">
           {platforms.map((chip, i) => (
-            <span key={i} className="resume__chip">
+            <Chip key={i} tone={i === 0 ? "warn" : "default"}>
               {chip}
-            </span>
+            </Chip>
           ))}
-        </p>
+        </GlassPanel>
       )}
+    </>
+  );
+}
+
+/** One open section: its lines with when and where each came from, then a facts row. */
+function SectionBody({
+  section,
+  label,
+  last,
+}: {
+  section: ResumeView["sections"][number];
+  label: string | null;
+  last: string | null;
+}) {
+  if (section.header) {
+    return <p className="resume__note">Your name and contact details stay private.</p>;
+  }
+  return (
+    <>
+      <ul className="resume__items">
+        {section.items_detail.map((item, i) => {
+          const fresh = label !== null && item.added_version === label;
+          return (
+            <li key={i} className={`resume__item${fresh ? " is-new" : ""}`}>
+              <span className="resume__text">{visibleText(item.text)}</span>
+              <Chip tone={fresh ? "good" : "default"}>{addedChip(item)}</Chip>
+              <Chip>{sourceChip(item.source, item.added_month)}</Chip>
+            </li>
+          );
+        })}
+      </ul>
+      <div className="resume__facts">
+        <div>
+          <span>Lines</span>
+          <b className="num">{section.items}</b>
+        </div>
+        <div>
+          <span>Added in this version</span>
+          <b className="num">{section.added}</b>
+        </div>
+        <div>
+          <span>Resume last changed</span>
+          <b>{last ?? "–"}</b>
+        </div>
+      </div>
     </>
   );
 }
