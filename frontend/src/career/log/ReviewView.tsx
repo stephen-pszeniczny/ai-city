@@ -131,11 +131,6 @@ export function ReviewView({ view, mode }: { view: LogView; mode: Mode }) {
                     Cancel
                   </button>
                 </div>
-                {addError && (
-                  <p className="log__error" role="alert">
-                    {addError}
-                  </p>
-                )}
               </form>
             ) : (
               <>
@@ -146,6 +141,11 @@ export function ReviewView({ view, mode }: { view: LogView; mode: Mode }) {
               </>
             )}
           </div>
+          {addError && (
+            <p className="log__error" role="alert">
+              {addError}
+            </p>
+          )}
         </div>
       </div>
     </>

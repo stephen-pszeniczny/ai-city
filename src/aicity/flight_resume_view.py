@@ -14,6 +14,7 @@ replaces in item order, then removes.
 
 import json
 import sqlite3
+from datetime import datetime
 
 from aicity.db import with_transaction
 from aicity.flight_resume import resume_imported, resume_sections
@@ -59,6 +60,15 @@ def _read(conn: sqlite3.Connection, platforms_to_update: list[str]) -> dict:
     }
 
 
+def _label_month(label: str, created_at: str) -> str:
+    """The log month a version's label names ("v2 Nov 2026" is 2026-11): a month's log is
+    finished the month after, so the day it was saved would name the wrong one."""
+    try:
+        return datetime.strptime(label.split(" ", 1)[1], "%b %Y").strftime("%Y-%m")
+    except (IndexError, ValueError):
+        return created_at[:7]
+
+
 def _first_seen(conn: sqlite3.Connection) -> tuple[dict[int, tuple[str, str, bool]], str | None]:
     """Per item id: the first version holding it, that version's month and whether it is the
     first version (the Word import). Also the newest version's date."""
@@ -73,7 +83,7 @@ def _first_seen(conn: sqlite3.Connection) -> tuple[dict[int, tuple[str, str, boo
             if section["header"]:
                 continue
             for item in section["items"]:
-                seen.setdefault(item["id"], (label, created_at[:7], n == 0))
+                seen.setdefault(item["id"], (label, _label_month(label, created_at), n == 0))
     return seen, stamp[:10] if stamp else None
 
 

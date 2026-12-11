@@ -31,6 +31,7 @@ import hashlib
 import json
 import re
 import sqlite3
+import unicodedata
 from collections.abc import Callable
 from datetime import UTC, date, datetime
 
@@ -182,6 +183,8 @@ class FlightStore:
         Archive unseen. Only a month still being reviewed ('proposed') takes one.
         """
         check_month(month)
+        if any(unicodedata.category(ch) in ("Cc", "Cf") for ch in text):
+            raise FlightError("A point is one line of plain text: no control characters.")
         payload = validate_payload(
             "bullet", {"text": text, "skills": [], "competencies": [], "source": OWN_SOURCE}
         )

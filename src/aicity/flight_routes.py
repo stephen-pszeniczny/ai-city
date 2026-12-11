@@ -454,7 +454,7 @@ def add_own_point(body: PointIn, request: Request) -> dict:
     """Add the owner's own point to the month under review (decided like any proposal)."""
     _check_mode(request, body.mode)
     with _open(request) as store:
-        with _engine_errors():
+        with _engine_errors(refused=422):
             store.add_own_point(body.month, body.text)
         return _log(request, store)
 

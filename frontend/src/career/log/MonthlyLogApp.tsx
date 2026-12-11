@@ -21,6 +21,7 @@ import { bulletPreview } from "../archive/archiveView";
 import { useOpenApp } from "../../desktop/DesktopContext";
 import { Chip, GlassPanel, Skeleton, Tile } from "../../ui/Kit";
 import { CountNumber } from "../../ui/KitMotion";
+import { visibleText } from "./visible";
 import { Stepper } from "../Stepper";
 import "../flightPage.css";
 import { ReviewView } from "./ReviewView";
@@ -348,9 +349,9 @@ function Done({ view, mode }: { view: LogView; mode: string }) {
       {lines && lines.shown.length > 0 && (
         <GlassPanel className="log__lines">
           <span className="fs-h">Highlights</span>
-          {lines.shown.map((text) => (
-            <div key={text} className="log__line">
-              {text}
+          {lines.shown.map((text, i) => (
+            <div key={i} className="log__line">
+              {visibleText(text)}
             </div>
           ))}
           {lines.more > 0 && (

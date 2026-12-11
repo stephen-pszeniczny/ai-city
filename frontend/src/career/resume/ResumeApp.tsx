@@ -130,7 +130,12 @@ function Sheet({ view, mode }: { view: ResumeView; mode: Mode }) {
                     <span aria-hidden="true">{isOpen ? "▾" : "▸"}</span>
                   </button>
                   {isOpen && (
-                    <SectionBody section={section} label={view.label} last={view.last_changed} />
+                    <SectionBody
+                      section={section}
+                      label={view.label}
+                      versions={view.versions}
+                      last={view.last_changed}
+                    />
                   )}
                 </GlassPanel>
               </li>
@@ -165,10 +170,12 @@ function Sheet({ view, mode }: { view: ResumeView; mode: Mode }) {
 function SectionBody({
   section,
   label,
+  versions,
   last,
 }: {
   section: ResumeView["sections"][number];
   label: string | null;
+  versions: number;
   last: string | null;
 }) {
   if (section.header) {
@@ -178,7 +185,7 @@ function SectionBody({
     <>
       <ul className="resume__items">
         {section.items_detail.map((item, i) => {
-          const fresh = label !== null && item.added_version === label;
+          const fresh = versions > 1 && label !== null && item.added_version === label;
           return (
             <li key={i} className={`resume__item${fresh ? " is-new" : ""}`}>
               <span className="resume__text">{visibleText(item.text)}</span>

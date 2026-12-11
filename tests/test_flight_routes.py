@@ -1864,13 +1864,20 @@ def test_post_own_point_on_a_draft_month_is_409(personal_client):
     assert _point(c).status_code == 409
 
 
-def test_post_own_point_with_empty_text_is_400(personal_client):
+def test_post_own_point_with_empty_text_is_422(personal_client):
     c = _keyed(personal_client)
     _propose(QUOTED)
-    assert _point(c, text="  ").status_code == 400
+    assert _point(c, text="  ").status_code == 422
+
+
+@pytest.mark.parametrize("text", ["a\x07b", "two\nlines", "flip \u202e this", "x" * 301])
+def test_post_own_point_with_odd_text_is_422(personal_client, text):
+    c = _keyed(personal_client)
+    _propose(QUOTED)
+    assert _point(c, text=text).status_code == 422
 
 
 def test_post_own_point_wrong_mode_is_refused(personal_client):
     c = _keyed(personal_client)
     _propose(QUOTED)
-    assert _point(c, mode="sample").status_code in (409, 422)
+    assert _point(c, mode="sample").status_code == 409

@@ -204,7 +204,7 @@ def test_a_later_item_is_from_the_log_of_its_version(conn):
     new = next(i for i in items if i["text"] == "Timed example runs")
     assert (new["added_version"], new["added_month"], new["source"]) == (
         "v2 Dec 2026",
-        "2026-11",  # when the version was saved (NOW); its label names the log month
+        "2026-12",  # the log month its label names, not the day it was saved (NOW)
         "log",
     )
     assert next(i for i in items if i["text"] == "Sorted made-up parts")["source"] == "imported"
