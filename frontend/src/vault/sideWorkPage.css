@@ -19,3 +19,4 @@
 .sidework .sw-pay { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 10px 14px; align-items: end; }
 .sidework .sw-pay label { display: grid; gap: 4px; font-size: 12.5px; }
 @media (max-width: 900px) { .sidework__top { grid-template-columns: 1fr 1fr; } .sidework__hero { grid-column: 1 / -1; } }
+.sidework__top .kit-tile .kit-chip { align-self: flex-start; }
