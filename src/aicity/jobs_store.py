@@ -185,6 +185,46 @@ class JobsStore:
         )
         return self._card(platform)
 
+    def open_check(self, platform_id: str) -> tuple[PlatformCard, int | None]:
+        """Opening a platform is the check: a "nothing new" check, once per platform a week.
+
+        Returns the card and the new check's id, or None when nothing was recorded (the
+        platform does not count, or already has a live check this week).
+        """
+        platform = self._platform(platform_id)
+
+        def work() -> int | None:
+            current = self._card(platform)
+            if not current.counts or current.checked_this_week:
+                return None
+            return self._conn.execute(
+                "INSERT INTO platform_checks (platform_id, outcome, checked_at) "
+                "VALUES (?, 'nothing', ?)",
+                (platform_id, self._stamp()),
+            ).lastrowid
+
+        check_id = with_transaction(self._conn, work, immediate=True)
+        return self._card(platform), check_id
+
+    def undo_check(self, check_id: int) -> PlatformCard:
+        """Take back a check (Open pressed by mistake). The row stays, marked undone."""
+
+        def work() -> str:
+            row = self._conn.execute(
+                "SELECT platform_id, undone_at FROM platform_checks WHERE id = ?", (check_id,)
+            ).fetchone()
+            if row is None:
+                raise JobsNotFound("No check with that ID.")
+            if row[1] is not None:
+                raise JobsConflict("That check was already undone.")
+            self._conn.execute(
+                "UPDATE platform_checks SET undone_at = ? WHERE id = ?", (self._stamp(), check_id)
+            )
+            return row[0]
+
+        platform_id = with_transaction(self._conn, work, immediate=True)
+        return self._card(self._platform(platform_id))
+
     def set_profile(self, platform_id: str, **fields) -> PlatformCard:
         platform = self._platform(platform_id)
         unknown = set(fields) - _PROFILE_FIELDS
@@ -225,7 +265,9 @@ class JobsStore:
     # --- Opportunity log --------------------------------------------------------
 
     def projects(self) -> list[ProjectView]:
-        rows = self._conn.execute(f"SELECT {_PROJECT_COLUMNS} FROM job_projects").fetchall()
+        rows = self._conn.execute(
+            f"SELECT {_PROJECT_COLUMNS} FROM job_projects WHERE archived_at IS NULL"
+        ).fetchall()
         views = [self._project_view(r) for r in rows]
         return sorted(
             views, key=lambda v: (v.status in _FINAL, PROJECT_STATUSES.index(v.status), -v.id)
@@ -265,6 +307,20 @@ class JobsStore:
 
         project_id = with_transaction(self._conn, work, immediate=True)
         return self._project(project_id)
+
+    def remove_project(self, project_id: int) -> None:
+        """Take back a project logged by mistake, while it is still "found". Row stays."""
+
+        def work() -> None:
+            current = self._project(project_id)
+            if current.status != "found":
+                raise JobsConflict("Only a project still marked Found can be removed.")
+            self._conn.execute(
+                "UPDATE job_projects SET archived_at = ? WHERE id = ?",
+                (self._stamp(), project_id),
+            )
+
+        with_transaction(self._conn, work, immediate=True)
 
     def edit_project(self, project_id: int, **fields) -> ProjectView:
         unknown = set(fields) - _PROJECT_FIELDS
@@ -308,7 +364,8 @@ class JobsStore:
 
     def active_platform_names(self) -> list[str]:
         rows = self._conn.execute(
-            "SELECT DISTINCT platform_id FROM job_projects WHERE status = 'active'"
+            "SELECT DISTINCT platform_id FROM job_projects "
+            "WHERE status = 'active' AND archived_at IS NULL"
         ).fetchall()
         active = {r[0] for r in rows}
         return [p.name for p in self._settings.platforms if p.id in active]
@@ -456,7 +513,8 @@ class JobsStore:
 
     def _project(self, project_id: int) -> ProjectView:
         row = self._conn.execute(
-            f"SELECT {_PROJECT_COLUMNS} FROM job_projects WHERE id = ?", (project_id,)
+            f"SELECT {_PROJECT_COLUMNS} FROM job_projects WHERE id = ? AND archived_at IS NULL",
+            (project_id,),
         ).fetchone()
         if row is None:
             raise JobsNotFound("No project with that ID.")

@@ -518,3 +518,84 @@ def test_old_check_days_settings_still_work(conn, clock):
     s.record_check("platform_a", "nothing")
     clock.now += timedelta(days=3)  # Wednesday of the next week: a new week, due again
     assert next(c for c in s.platforms() if c.id == "platform_a").due is True
+
+
+# --- Open is the check, undo, remove a just-logged project -------------------------------
+
+
+def test_open_checks_once_a_week(store, conn):
+    after, check_id = store.open_check("platform_a")
+    assert check_id is not None and after.checked_this_week and after.due is False
+    again, second = store.open_check("platform_a")
+    assert second is None and again.checks_total == 1
+    assert conn.execute("SELECT count(*) FROM platform_checks").fetchone()[0] == 1
+
+
+def test_open_does_not_check_a_platform_that_does_not_count(store):
+    card_c, check_id = store.open_check("platform_c")  # not applied
+    assert check_id is None and card_c.checks_total == 0
+    store.set_status("platform_a", "paused")
+    _card, paused_id = store.open_check("platform_a")
+    assert paused_id is None
+
+
+def test_open_unknown_platform(store):
+    with pytest.raises(JobsNotFound):
+        store.open_check("nope")
+
+
+def test_undo_puts_the_platform_back_to_check_and_open_records_again(store):
+    _card, check_id = store.open_check("platform_a")
+    undone = store.undo_check(check_id)
+    assert (undone.checked_this_week, undone.due, undone.checks_total) == (False, True, 0)
+    assert undone.week_days == [False] * 7 and undone.last_checked_at is None
+    assert store.week_summary()["checked"] == 0
+    _card, again = store.open_check("platform_a")
+    assert again is not None and again != check_id
+
+
+def test_undo_leaves_the_hit_rate(store):
+    store.record_check("platform_a", "found")
+    _card, check_id = store.open_check("platform_b")
+    store.undo_check(check_id)
+    c = card(store, "platform_a")
+    assert (c.checks_total, c.finds_total) == (1, 1)
+
+
+def test_undo_twice_or_unknown_is_refused(store):
+    _card, check_id = store.open_check("platform_a")
+    store.undo_check(check_id)
+    with pytest.raises(JobsConflict):
+        store.undo_check(check_id)
+    with pytest.raises(JobsNotFound):
+        store.undo_check(999)
+
+
+def project(store, **overrides):
+    values = {
+        "platform_id": "platform_a",
+        "title": "Example project",
+        "pay_cents": None,
+        "currency": None,
+        "hours_per_week": None,
+    }
+    values.update(overrides)
+    return store.add_project(**values)
+
+
+def test_remove_a_just_logged_project(store):
+    p = project(store)
+    store.remove_project(p.id)
+    assert store.projects() == []
+    with pytest.raises(JobsNotFound):  # a removed project is gone as far as the app can tell
+        store.remove_project(p.id)
+
+
+def test_only_a_found_project_can_be_removed(store):
+    p = project(store)
+    store.set_project_status(p.id, "applied")
+    with pytest.raises(JobsConflict):
+        store.remove_project(p.id)
+    with pytest.raises(JobsNotFound):
+        store.remove_project(999)
+    assert [x.id for x in store.projects()] == [p.id]
