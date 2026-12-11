@@ -39,3 +39,5 @@
 .pf-tags__list input { width: 9rem; }
 .pf-found { border-top: 1px solid rgba(255, 255, 255, 0.1); padding-top: 12px; }
 @media (max-width: 900px) { .pf-hero { grid-template-columns: 1fr; } .pf-hero__side { justify-items: start; } }
+.checkround.sw { padding: 0; gap: 10px; }
+.checkround .plan__note { margin: 0; }

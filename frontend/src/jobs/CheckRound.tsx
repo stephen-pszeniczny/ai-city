@@ -46,7 +46,7 @@ function Round() {
   const due = platforms.filter((c) => c.counts && c.due);
 
   return (
-    <div className="sw">
+    <div className="sw checkround">
       {opener.node}
       <p className="plan__note">{goalText(week.checked, week.counted)} checked this week</p>
       {due.length === 0 ? (
