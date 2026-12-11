@@ -34,3 +34,4 @@
 .plan-page__side .plan__actions { flex-wrap: wrap; margin-left: 0; }
 .tl__block { min-height: 24px; }
 .plan-page__title { margin: 0; font-size: 18px; }
+.plan-page__goal { display: grid; grid-template-columns: auto 1fr; gap: 16px; align-items: center; padding: 12px 22px; font-size: 13.5px; }

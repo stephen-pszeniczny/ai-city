@@ -1,14 +1,17 @@
-// The Opportunity Office check round, inside the Sunday check-in: only the platforms
-// due for a check, each with Open (its login page), Nothing new (stamps the date) and
-// Found something (log the project; saving it also counts as the check). Hidden when
-// Opportunity Office isn't set up.
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+// The Opportunity Office check round, inside the Sunday check-in: the platforms still to
+// check this week, as the same rows as the Platforms page. Opening one is the check (with
+// Undo). Hidden detail: "Not set up" when Opportunity Office has no [jobs] settings.
+import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
-import { ApiError, checkPlatform, getPlatforms, type PlatformCard } from "../api";
+import { ApiError, checkPlatform, getPlatforms, removeProject } from "../api";
+import { runUndo } from "../vault/undo";
+import { goalText } from "./jobs";
 import { JobsGate } from "./JobsGate";
-import { PLATFORM_STATUS } from "./labels";
+import { PlatformRow } from "./PlatformRow";
 import { ProjectForm } from "./ProjectForm";
+import { useOpenPlatform } from "./useOpenPlatform";
+import "./platformsPage.css";
 
 export function CheckRound() {
   return (
@@ -24,21 +27,9 @@ export function CheckRound() {
 }
 
 function Round() {
-  const client = useQueryClient();
-  const [finding, setFinding] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const list = useQuery({ queryKey: ["jobs-platforms"], queryFn: getPlatforms, retry: false });
-  const check = useMutation({
-    mutationFn: ({ id, outcome }: { id: string; outcome: "nothing" | "found" }) =>
-      checkPlatform(id, outcome),
-    onSuccess: () => {
-      setError(null);
-      setFinding(null);
-      void client.invalidateQueries({ queryKey: ["jobs-platforms"] });
-      void client.invalidateQueries({ queryKey: ["jobs-badge"] });
-    },
-    onError: (err: Error) => setError(err.message),
-  });
+  const opener = useOpenPlatform();
+  const [finding, setFinding] = useState<string | null>(null);
 
   if (list.isPending) return <p className="plan__note">Loading…</p>;
   if (list.isError) {
@@ -46,54 +37,63 @@ function Round() {
       return <p className="plan__note">Not set up</p>;
     }
     return (
-      <p className="form-error" role="alert">
+      <p className="sw-error" role="alert">
         {list.error.message}
       </p>
     );
   }
-  const due = list.data.due;
-  if (due.length === 0) return <p className="plan__note">No platforms due</p>;
+  const { week, platforms } = list.data;
+  // Every platform that counts, still-to-check first, so a platform opened a moment ago
+  // stays on screen and "Found something" is still there.
+  const rows = [
+    ...platforms.filter((c) => c.counts && c.due),
+    ...platforms.filter((c) => c.counts && !c.due),
+  ];
 
   return (
-    <ul className="jobs__cards" aria-label="Platforms to check">
-      {due.map((card: PlatformCard) => (
-        <li key={card.id} className="jobs-card">
-          <div className="jobs-card__head">
-            <strong className="jobs-card__name">{card.name}</strong>
-            <span className="jobs__chip">{PLATFORM_STATUS[card.status]}</span>
-          </div>
-          {finding === card.id ? (
-            <ProjectForm
-              platforms={list.data.platforms}
-              platformId={card.id}
-              onSaved={() => check.mutate({ id: card.id, outcome: "found" })}
-              onCancel={() => setFinding(null)}
-            />
-          ) : (
-            <div className="jobs-card__actions">
-              <a className="btn" href={card.url} target="_blank" rel="noreferrer">
-                Open
-              </a>
-              <button
-                type="button"
-                className="btn btn--quiet"
-                disabled={check.isPending}
-                onClick={() => check.mutate({ id: card.id, outcome: "nothing" })}
-              >
-                Nothing new
-              </button>
-              <button type="button" className="btn btn--quiet" onClick={() => setFinding(card.id)}>
-                Found something
-              </button>
-            </div>
-          )}
-        </li>
-      ))}
-      {error && (
-        <p className="form-error" role="alert">
-          {error}
-        </p>
+    <div className="sw checkround">
+      {opener.node}
+      <p className="plan__note">{goalText(week.checked, week.counted)} checked this week</p>
+      {rows.length === 0 ? (
+        <p className="plan__note">No platforms to check</p>
+      ) : (
+        <ul className="pf-list" aria-label="Platforms to check">
+          {rows.map((card) => (
+            <PlatformRow
+              key={card.id}
+              card={card}
+              onOpen={opener.open}
+              onFound={(c) => setFinding(c.id)}
+              showStrip={false}
+            >
+              {finding === card.id && (
+                <div className="pf-found">
+                  <ProjectForm
+                    platforms={platforms}
+                    platformId={card.id}
+                    onSaved={(project) => {
+                      setFinding(null);
+                      checkPlatform(card.id, "found")
+                        .then(opener.refresh)
+                        .then(() => {
+                          opener.undo.show(`${project.title || "Project"} logged`, () => {
+                            void runUndo(
+                              () => removeProject(project.id),
+                              opener.refresh,
+                              (m) => opener.setError(m),
+                            );
+                          });
+                        })
+                        .catch((err: Error) => opener.setError(err.message));
+                    }}
+                    onCancel={() => setFinding(null)}
+                  />
+                </div>
+              )}
+            </PlatformRow>
+          ))}
+        </ul>
       )}
-    </ul>
+    </div>
   );
 }

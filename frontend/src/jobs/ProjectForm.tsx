@@ -59,9 +59,8 @@ export function ProjectForm({
   }
 
   return (
-    <form className="jobs-form" onSubmit={submit} aria-label="Log a project">
+    <form className="jobs-form sw-fields" onSubmit={submit} aria-label="Log a project">
       <select
-        className="field"
         aria-label="Platform"
         value={platform}
         onChange={(e) => setPlatform(e.target.value)}
@@ -74,7 +73,7 @@ export function ProjectForm({
         ))}
       </select>
       <input
-        className="field jobs-form__title"
+        className="jobs-form__title"
         aria-label="Title (your own words)"
         placeholder="Title (your own words)"
         maxLength={80}
@@ -83,7 +82,7 @@ export function ProjectForm({
         autoFocus
       />
       <input
-        className="field jobs-form__num"
+        className="jobs-form__num"
         aria-label="Pay per hour"
         placeholder="$/hr"
         inputMode="decimal"
@@ -91,7 +90,7 @@ export function ProjectForm({
         onChange={(e) => setPay(e.target.value)}
       />
       <select
-        className="field jobs-form__num"
+        className="jobs-form__num"
         aria-label="Currency"
         value={currency}
         onChange={(e) => setCurrency(e.target.value as "USD" | "CAD")}
@@ -100,21 +99,21 @@ export function ProjectForm({
         <option value="CAD">CAD</option>
       </select>
       <input
-        className="field jobs-form__num"
+        className="jobs-form__num"
         aria-label="Hours a week"
         placeholder="hrs/wk"
         inputMode="numeric"
         value={hours}
         onChange={(e) => setHours(e.target.value)}
       />
-      <button type="submit" className="btn" disabled={save.isPending || !title.trim()}>
+      <button type="submit" disabled={save.isPending || !title.trim()}>
         Save
       </button>
-      <button type="button" className="btn btn--quiet" onClick={onCancel}>
+      <button type="button" className="sw-link" onClick={onCancel}>
         Cancel
       </button>
       {error && (
-        <p className="form-error" role="alert">
+        <p className="sw-error" role="alert">
           {error}
         </p>
       )}

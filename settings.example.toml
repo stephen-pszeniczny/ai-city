@@ -140,12 +140,10 @@ tax_set_aside_is_placeholder = true
 # pay_preferred_usd = "40"              # default
 # master_resume_label = "v1 Nov 2026"   # optional; Flight School's newest version wins
 #
-# [jobs.check_days]                     # optional; these are the defaults
-# active = 3
-# applied = 7
-# assessment = 7
-# onboarding = 7
-# paused = 30
+# [jobs.check_days]                     # optional. Applied, assessment, onboarding and active
+# paused = 30                           # platforms are checked once a week (Monday to Sunday);
+#                                       # only paused still uses days. Older active/applied/
+#                                       # assessment/onboarding values here are accepted but ignored.
 #
 # [[jobs.platforms]]
 # id = "platform_a"

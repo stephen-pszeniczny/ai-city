@@ -5,6 +5,7 @@ Each test gets a temporary data folder with the example settings (plus the examp
 platform_a (active) and platform_b (not applied).
 """
 
+import re
 import shutil
 from datetime import UTC, datetime
 from pathlib import Path
@@ -86,6 +87,9 @@ LOCKED = [
     ("post", "/api/jobs/projects", {"platform_id": "platform_a", "title": "X"}),
     ("put", "/api/jobs/projects/1", {"title": "Y"}),
     ("post", "/api/jobs/projects/1/status", {"status": "applied"}),
+    ("post", "/api/jobs/platforms/platform_a/open", None),
+    ("post", "/api/jobs/checks/1/undo", None),
+    ("post", "/api/jobs/projects/1/remove", None),
 ]
 
 
@@ -103,17 +107,22 @@ def test_every_locked_route_needs_the_key(app, method, url, body):
 
 def test_all_locked_routes_are_listed(app):
     """A new /api/jobs route must be added to LOCKED (or be unlock/badge)."""
-    listed = {
-        (m, u.replace("/1", "/{project_id}").replace("platform_a", "{platform_id}"))
-        for m, u, _ in LOCKED
-    }
+
+    def shape(path: str) -> str:
+        return re.sub(r"\{[a-z_]+\}", "{id}", path.replace("platform_a", "{id}"))
+
+    listed = {(m, shape(re.sub(r"/\d+(?=/|$)", "/{id}", u))) for m, u, _ in LOCKED}
     found = {
-        (method, path)
+        (method, shape(path))
         for path, ops in app.openapi()["paths"].items()
         if path.startswith("/api/jobs")
         for method in ops
     }
-    assert found - listed == {("post", "/api/jobs/unlock"), ("get", "/api/jobs/badge")}
+    assert found - listed == {
+        ("post", "/api/jobs/unlock"),
+        ("get", "/api/jobs/badge"),
+        ("get", "/api/jobs/week"),
+    }
 
 
 def test_vault_key_doesnt_open_jobs(app):
@@ -154,9 +163,11 @@ def test_badge_plural_and_none_due(tmp_path, monkeypatch):
     assert c.get("/api/jobs/badge").json() == {"text": None}
 
 
-def test_a_status_change_starts_the_check_clock(client):
+def test_moving_to_applied_makes_a_platform_due_this_week(client):
+    before = [c["id"] for c in client.get("/api/jobs/platforms").json()["due"]]
     client.put("/api/jobs/platforms/platform_b/status", json={"status": "applied"})
-    assert [c["id"] for c in client.get("/api/jobs/platforms").json()["due"]] == ["platform_a"]
+    after = [c["id"] for c in client.get("/api/jobs/platforms").json()["due"]]
+    assert "platform_b" in after and "platform_b" not in before
 
 
 def test_badge_null_without_jobs(tmp_path, monkeypatch):
@@ -271,3 +282,49 @@ def test_rate_comes_from_the_bank_of_canada_table(client):
     assert p["pay_usd_cents"] == 3214
     body = client.get("/api/jobs/projects").json()
     assert body["rate"] == {"value": "1.4000", "date": "2026-11-27"}
+
+
+# --- Weekly check: Open is the check ------------------------------------------------------
+
+
+def test_open_checks_a_platform_once_and_undo_takes_it_back(client):
+    first = client.post("/api/jobs/platforms/platform_a/open").json()
+    assert first["check_id"] is not None and first["platform"]["checked_this_week"] is True
+    again = client.post("/api/jobs/platforms/platform_a/open").json()
+    assert again["check_id"] is None
+    undone = client.post(f"/api/jobs/checks/{first['check_id']}/undo")
+    assert undone.status_code == 200 and undone.json()["checked_this_week"] is False
+    assert client.post(f"/api/jobs/checks/{first['check_id']}/undo").status_code == 409
+    assert client.post("/api/jobs/checks/999/undo").status_code == 404
+    assert client.post("/api/jobs/platforms/nope/open").status_code == 404
+
+
+def test_platforms_carry_the_week_summary(client):
+    body = client.get("/api/jobs/platforms").json()
+    assert set(body["week"]) == {"week_start", "counted", "checked", "history"}
+    assert body["week"]["counted"] == 1  # platform_a is active; platform_b is not applied
+    client.post("/api/jobs/platforms/platform_a/open")
+    assert client.get("/api/jobs/platforms").json()["week"]["checked"] == 1
+
+
+def test_week_counts_need_no_key_and_carry_no_names(app, client):
+    client.post("/api/jobs/platforms/platform_a/open")
+    anonymous = _client(app).get("/api/jobs/week")
+    assert anonymous.status_code == 200
+    assert anonymous.json() == {"checked": 1, "counted": 1}
+
+
+def test_week_counts_are_null_when_not_set_up(tmp_path, monkeypatch):
+    app = _app(tmp_path, monkeypatch, with_jobs=False)
+    assert _client(app).get("/api/jobs/week").json() == {"checked": None, "counted": None}
+
+
+def test_remove_a_project_only_while_found(client):
+    p = add_project(client)
+    removed = client.post(f"/api/jobs/projects/{p['id']}/remove")
+    assert removed.status_code == 200 and removed.json() == {"removed": True}
+    assert client.get("/api/jobs/projects").json()["projects"] == []
+    q = add_project(client)
+    client.post(f"/api/jobs/projects/{q['id']}/status", json={"status": "applied"})
+    assert client.post(f"/api/jobs/projects/{q['id']}/remove").status_code == 409
+    assert client.post("/api/jobs/projects/999/remove").status_code == 404

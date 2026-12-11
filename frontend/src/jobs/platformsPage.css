@@ -1,0 +1,43 @@
+/* Opportunity Office's Platforms page: weekly goal header, then the check list. */
+.platforms { display: grid; gap: 14px; }
+.platforms.sw { padding: 0; }
+.pf-hero { padding: 18px 24px; display: grid; grid-template-columns: auto minmax(220px, 1fr) auto auto; gap: 14px 26px; align-items: center; }
+.pf-goal { display: grid; gap: 8px; }
+.pf-goal__n { font-size: 22px; color: #fff; }
+.pf-weeks { display: grid; gap: 4px; justify-items: center; }
+.pf-weeks__label { font-size: 11px; opacity: 0.6; }
+.pf-weeks__bars { display: flex; align-items: flex-end; gap: 5px; height: 34px; }
+.pf-weeks__bars i { display: block; width: 12px; border-radius: 4px 4px 2px 2px; background: var(--bar-blue, linear-gradient(90deg, #3d6df2, #cfe0ff)); opacity: 0.75; }
+.pf-weeks__bars i.is-now { opacity: 1; box-shadow: 0 0 0 1.5px #fff; }
+.pf-hero__side { display: grid; gap: 8px; justify-items: end; }
+.pf-hero__chips { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+.pf-h { margin: 6px 4px 8px; font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; opacity: 0.6; font-weight: 600; }
+.pf-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.pf-row { padding: 12px 18px; display: grid; gap: 10px; }
+.pf-row.is-done { opacity: 0.85; border-color: rgba(127, 227, 180, 0.28); }
+.pf-row.is-skip { opacity: 0.5; }
+.pf-row__line { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.pf-row .sw-link.pf-name { color: inherit; font-size: 15px; font-weight: 600; width: 130px; text-align: left; cursor: pointer; }
+.pf-mid { flex: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 7px; min-width: 220px; }
+.pf-status { display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; }
+.pf-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--s); display: inline-block; }
+.pf-strip { display: flex; gap: 5px; }
+.pf-strip i { width: 20px; height: 20px; border-radius: 7px; display: grid; place-items: center; font: 600 10px var(--font-ui, inherit); font-style: normal; background: rgba(255, 255, 255, 0.08); color: rgba(255, 255, 255, 0.45); }
+.pf-strip i.is-y { background: rgba(65, 201, 214, 0.3); border: 1px solid rgba(65, 201, 214, 0.7); color: #d4fbff; }
+.pf-strip i.is-today { outline: 1.5px solid #fff; outline-offset: 1px; }
+.pf-act { display: flex; gap: 8px; align-items: center; }
+.window__pane .sw button.pf-primary:not(.x) { background: var(--page-accent, #41c9d6); color: #04181c; border: 0; font-weight: 700; box-shadow: 0 0 16px rgba(65, 201, 214, 0.38); }
+.window__pane .sw button.pf-primary:not(.x):hover:not(:disabled) { background: var(--page-accent, #41c9d6); filter: brightness(1.08); }
+.window__pane .sw button.pf-primary--big:not(.x) { min-height: 42px; padding: 0 22px; font-size: 0.95rem; }
+.pf-edit { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px 14px; align-items: end; border-top: 1px solid rgba(255, 255, 255, 0.1); padding-top: 12px; }
+.pf-edit label { display: grid; gap: 4px; font-size: 12.5px; }
+.pf-edit .pf-tags, .pf-edit__actions, .pf-edit .sw-error { grid-column: 1 / -1; }
+.pf-edit__actions { display: flex; gap: 14px; align-items: center; }
+.pf-tags { display: grid; gap: 6px; }
+.pf-tags__label { font-size: 12.5px; }
+.pf-tags__list { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.pf-tags__list input { width: 9rem; }
+.pf-found { border-top: 1px solid rgba(255, 255, 255, 0.1); padding-top: 12px; }
+@media (max-width: 900px) { .pf-hero { grid-template-columns: 1fr; } .pf-hero__side { justify-items: start; } }
+.checkround.sw { padding: 0; gap: 10px; }
+.checkround .plan__note { margin: 0; }

@@ -78,8 +78,8 @@ def test_start_status_from_settings_with_no_rows(store):
 
 def test_new_platform_is_due_today_if_it_has_an_interval(store):
     a, b = card(store, "platform_a"), card(store, "platform_b")
-    assert (a.due, a.next_check_on) == (True, "2026-11-29")
-    assert (b.due, b.next_check_on) == (True, "2026-11-29")
+    assert (a.due, a.next_check_on) == (True, "2026-11-23")  # this week's Monday
+    assert (b.due, b.next_check_on) == (True, "2026-11-23")
     assert [c.id for c in store.due()] == ["platform_a", "platform_b"]
     assert store.due_count() == 2
 
@@ -102,9 +102,9 @@ def test_platform_removed_from_settings_is_not_shown(conn, clock):
 
 def test_a_check_moves_the_next_check_on(store, clock):
     after = store.record_check("platform_a", "nothing")
-    assert (after.due, after.next_check_on) == (False, "2026-12-02")  # active: 3 days
+    assert (after.due, after.next_check_on) == (False, "2026-11-30")  # next Monday
     assert after.last_checked_at == "2026-11-29T15:00:00Z"
-    clock.now += timedelta(days=3)
+    clock.now += timedelta(days=1)  # Monday: a new week
     assert card(store, "platform_a").due is True
 
 
@@ -119,10 +119,10 @@ def test_status_change_resets_the_check_clock(store, clock):
 
 def test_record_check_appends_a_row(store, conn):
     store.record_check("platform_a", "nothing")
-    store.record_check("platform_a", "found")
+    store.record_check("platform_a", "nothing")
     assert conn.execute("SELECT outcome FROM platform_checks ORDER BY id").fetchall() == [
         ("nothing",),
-        ("found",),
+        ("nothing",),
     ]
 
 
@@ -418,3 +418,212 @@ def test_no_label_anywhere_means_no_label_nudge(conn, clock):
     assert bare.current_resume_label() is None
     bare.set_profile("platform_a", resume_label="anything", profile_updated_on="2026-11-29")
     assert card(bare, "platform_a").refresh_due is False
+
+
+# --- The weekly rule --------------------------------------------------------------------
+# NOW is Sunday 2026-11-29; that week runs Monday 2026-11-23 to Sunday 2026-11-29.
+
+
+def test_one_check_a_week_is_enough_for_every_counted_status(store, clock):
+    for status in ("applied", "assessment", "onboarding", "active"):
+        store.set_status("platform_a", status)
+        c = card(store, "platform_a")
+        assert (c.counts, c.due, c.checked_this_week) == (True, True, False)
+        store.record_check("platform_a", "nothing")
+        c = card(store, "platform_a")
+        assert (c.due, c.checked_this_week) == (False, True)
+        clock.now += timedelta(days=7)  # next week: due again
+
+
+def test_a_sunday_check_counts_for_that_week_and_monday_starts_fresh(store, clock):
+    store.record_check("platform_a", "nothing")
+    assert card(store, "platform_a").due is False
+    clock.now = datetime(2026, 11, 30, 15, 0, tzinfo=UTC)  # Monday: a new week
+    assert card(store, "platform_a").due is True
+
+
+def test_only_counted_statuses_count(store):
+    store.set_status("platform_a", "paused")
+    store.record_check("platform_a", "nothing")
+    store.set_status("platform_b", "rejected")
+    flags = {c.id: (c.counts, c.due) for c in store.platforms()}
+    assert flags == {
+        "platform_a": (False, False),
+        "platform_b": (False, False),
+        "platform_c": (False, False),
+    }
+    assert store.due_count() == 0
+
+
+def test_paused_stays_a_monthly_check(store, clock):
+    store.set_status("platform_a", "paused")
+    assert card(store, "platform_a").due is False
+    clock.now += timedelta(days=29)
+    assert card(store, "platform_a").due is False
+    clock.now += timedelta(days=1)
+    assert card(store, "platform_a").due is True
+
+
+def test_moving_to_applied_mid_week_joins_the_goal_at_once(store):
+    c = store.set_status("platform_c", "applied")
+    assert (c.counts, c.due) == (True, True)
+    assert store.week_summary()["counted"] == 3
+
+
+def test_week_days_mark_the_days_checked(store, clock):
+    clock.now = datetime(2026, 11, 24, 15, 0, tzinfo=UTC)  # Tuesday
+    store.record_check("platform_a", "found")
+    clock.now = datetime(2026, 11, 27, 15, 0, tzinfo=UTC)  # Friday
+    store.record_check("platform_a", "nothing")
+    c = card(store, "platform_a")
+    assert c.week_days == [False, True, False, False, True, False, False]
+    assert (c.checks_total, c.finds_total) == (2, 1)
+
+
+def test_active_projects_are_counted_per_platform(store):
+    p = store.add_project(
+        platform_id="platform_a", title="One", pay_cents=None, currency=None, hours_per_week=None
+    )
+    store.set_project_status(p.id, "active")
+    store.add_project(
+        platform_id="platform_a", title="Two", pay_cents=None, currency=None, hours_per_week=None
+    )
+    assert card(store, "platform_a").active_projects == 1
+    assert card(store, "platform_b").active_projects == 0
+
+
+def test_week_summary_counts_and_six_week_history(store, clock):
+    summary = store.week_summary()
+    assert (summary["week_start"], summary["counted"], summary["checked"]) == ("2026-11-23", 2, 0)
+    assert len(summary["history"]) == 6 and summary["history"][-1]["week_start"] == "2026-11-23"
+    store.record_check("platform_a", "nothing")  # this week
+    clock.now = datetime(2026, 11, 17, 15, 0, tzinfo=UTC)  # two weeks earlier
+    store.record_check("platform_a", "nothing")
+    store.record_check("platform_b", "nothing")
+    clock.now = NOW
+    h = store.week_summary()["history"]
+    assert [(w["week_start"], w["checked"]) for w in h[-3:]] == [
+        ("2026-11-09", 0),
+        ("2026-11-16", 2),
+        ("2026-11-23", 1),
+    ]
+    assert all(w["checked"] <= w["counted"] for w in h)
+
+
+def test_old_check_days_settings_still_work(conn, clock):
+    old = JobsSettings(
+        **{**SETTINGS.__dict__, "check_days": {**DEFAULT_CHECK_DAYS, "active": 3, "applied": 3}}
+    )
+    s = JobsStore(conn, old, clock=clock)
+    s.record_check("platform_a", "nothing")
+    clock.now += timedelta(days=3)  # Wednesday of the next week: a new week, due again
+    assert next(c for c in s.platforms() if c.id == "platform_a").due is True
+
+
+# --- Open is the check, undo, remove a just-logged project -------------------------------
+
+
+def test_open_checks_once_a_week(store, conn):
+    after, check_id = store.open_check("platform_a")
+    assert check_id is not None and after.checked_this_week and after.due is False
+    again, second = store.open_check("platform_a")
+    assert second is None and again.checks_total == 1
+    assert conn.execute("SELECT count(*) FROM platform_checks").fetchone()[0] == 1
+
+
+def test_open_does_not_check_a_platform_that_does_not_count(store):
+    card_c, check_id = store.open_check("platform_c")  # not applied
+    assert check_id is None and card_c.checks_total == 0
+    store.set_status("platform_a", "paused")
+    _card, paused_id = store.open_check("platform_a")
+    assert paused_id is None
+
+
+def test_open_unknown_platform(store):
+    with pytest.raises(JobsNotFound):
+        store.open_check("nope")
+
+
+def test_undo_puts_the_platform_back_to_check_and_open_records_again(store):
+    _card, check_id = store.open_check("platform_a")
+    undone = store.undo_check(check_id)
+    assert (undone.checked_this_week, undone.due, undone.checks_total) == (False, True, 0)
+    assert undone.week_days == [False] * 7 and undone.last_checked_at is None
+    assert store.week_summary()["checked"] == 0
+    _card, again = store.open_check("platform_a")
+    assert again is not None and again != check_id
+
+
+def test_undo_leaves_the_hit_rate(store):
+    store.record_check("platform_a", "found")
+    _card, check_id = store.open_check("platform_b")
+    store.undo_check(check_id)
+    c = card(store, "platform_a")
+    assert (c.checks_total, c.finds_total) == (1, 1)
+
+
+def test_undo_twice_or_unknown_is_refused(store):
+    _card, check_id = store.open_check("platform_a")
+    store.undo_check(check_id)
+    with pytest.raises(JobsConflict):
+        store.undo_check(check_id)
+    with pytest.raises(JobsNotFound):
+        store.undo_check(999)
+
+
+def project(store, **overrides):
+    values = {
+        "platform_id": "platform_a",
+        "title": "Example project",
+        "pay_cents": None,
+        "currency": None,
+        "hours_per_week": None,
+    }
+    values.update(overrides)
+    return store.add_project(**values)
+
+
+def test_remove_a_just_logged_project(store):
+    p = project(store)
+    store.remove_project(p.id)
+    assert store.projects() == []
+    with pytest.raises(JobsNotFound):  # a removed project is gone as far as the app can tell
+        store.remove_project(p.id)
+
+
+def test_only_a_found_project_can_be_removed(store):
+    p = project(store)
+    store.set_project_status(p.id, "applied")
+    with pytest.raises(JobsConflict):
+        store.remove_project(p.id)
+    with pytest.raises(JobsNotFound):
+        store.remove_project(999)
+    assert [x.id for x in store.projects()] == [p.id]
+
+
+def test_a_find_after_open_upgrades_that_weeks_check(store, conn):
+    store.open_check("platform_a")
+    after = store.record_check("platform_a", "found")
+    assert (after.checks_total, after.finds_total) == (1, 1)
+    assert conn.execute("SELECT outcome FROM platform_checks").fetchall() == [("found",)]
+
+
+def test_a_find_without_a_check_this_week_adds_a_found_check(store, conn):
+    after = store.record_check("platform_a", "found")
+    assert (after.checks_total, after.finds_total) == (1, 1)
+    assert conn.execute("SELECT count(*) FROM platform_checks").fetchone()[0] == 1
+
+
+def test_due_count_ignores_a_paused_platform_that_is_due(store, clock):
+    store.set_status("platform_a", "paused")
+    clock.now = datetime(2026, 12, 30, 15, 0, tzinfo=UTC)  # long past its monthly check
+    assert card(store, "platform_a").due is True
+    assert "platform_a" not in [c.id for c in store.due()]
+    assert store.due_count() == len(store.due())
+
+
+def test_a_check_that_found_something_cannot_be_undone(store):
+    check_id = store.open_check("platform_a")[1]
+    store.record_check("platform_a", "found")
+    with pytest.raises(JobsConflict):
+        store.undo_check(check_id)

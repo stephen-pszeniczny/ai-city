@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Stage 8 · Opportunity Office: Platforms</title>
+<link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=satoshi@400,500,700&f[]=tanker@400&display=swap">
+<style>
+:root{--c:#41c9d6;--bg:#07080c;--mute:#8a91a6;--fill:linear-gradient(90deg,#1c7f93,#41c9d6 60%,#d4fbff);--ok:#7fe3b4;--warn:#f0b35a}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#e9ecf3;font:15px/1.45 Satoshi,system-ui,sans-serif;padding:28px 44px 100px}
+h2{font-size:26px;margin:36px 0 4px}.lede{color:var(--mute);margin:0 0 16px;max-width:900px}
+.tog{display:flex;gap:8px;margin-bottom:12px}.tog button{background:#141824;color:#e9ecf3;border:1px solid #262c40;border-radius:99px;padding:7px 14px;font:600 13px Satoshi;cursor:pointer}.tog button.on{background:var(--c);border-color:var(--c);color:#04181c}
+.opt{display:none}.opt.on{display:block}.num{font-family:-apple-system,system-ui;font-variant-numeric:tabular-nums}
+.aur{background:radial-gradient(55% 70% at 12% 8%,#0e5a66 0,transparent 60%),radial-gradient(45% 60% at 92% 92%,#2a2a6a 0,transparent 60%),radial-gradient(35% 40% at 72% 18%,#17566a 0,transparent 55%),#0a0a14}
+.glass{background:rgba(255,255,255,.065);border:1px solid rgba(255,255,255,.13);backdrop-filter:blur(18px);border-radius:20px}
+.app{height:760px;border-radius:18px;overflow:hidden;color:#eef6f7;border:1px solid #1d3036;padding:22px;display:flex;flex-direction:column;gap:14px;position:relative}
+.hero{padding:16px 24px;display:flex;align-items:center;gap:26px}.hero h1{margin:0;font-family:Tanker;font-weight:400;font-size:46px;line-height:.95}
+.sub{opacity:.62;font-size:13.5px}.cap{height:12px;border-radius:99px;background:rgba(255,255,255,.08);overflow:hidden;margin-top:10px;position:relative}.cap i{display:block;height:100%;background:var(--fill);box-shadow:inset 0 3px 0 rgba(255,255,255,.28);border-radius:99px}
+.chip{padding:4px 11px;border-radius:99px;background:rgba(255,255,255,.08);font-size:12px;border:1px solid rgba(255,255,255,.1);white-space:nowrap}.chip.warn{background:rgba(240,179,90,.18);border-color:rgba(240,179,90,.5);color:#ffd9a0}.chip.good{background:rgba(127,227,180,.16);border-color:rgba(127,227,180,.45);color:var(--ok)}
+.btn{background:var(--c);color:#04181c;border-radius:12px;padding:8px 16px;font-weight:700;font-size:13.5px;box-shadow:0 0 16px rgba(65,201,214,.38);display:inline-block}
+.ghost{border:1px solid rgba(255,255,255,.2);border-radius:12px;padding:7px 14px;font-weight:600;font-size:13px;display:inline-block}
+.dot{width:10px;height:10px;border-radius:50%;display:inline-block;background:var(--s)}
+.st{display:inline-flex;gap:7px;align-items:center;font-size:12.5px}
+.toast{position:absolute;left:50%;transform:translateX(-50%);bottom:18px;background:rgba(10,14,22,.92);border:1px solid rgba(255,255,255,.18);border-radius:99px;padding:8px 10px 8px 22px;display:flex;gap:16px;align-items:center;box-shadow:0 8px 30px rgba(0,0,0,.5)}
+.toast b{background:#3b6df0;border-radius:99px;padding:7px 18px}
+.sec{font-size:12px;letter-spacing:.08em;text-transform:uppercase;opacity:.55;margin:4px 4px 0;display:flex;gap:8px;align-items:center}
+.ring{--p:50;width:92px;height:92px;border-radius:50%;background:conic-gradient(var(--c) calc(var(--p)*1%),rgba(255,255,255,.1) 0);display:grid;place-items:center;flex:none}.ring div{width:72px;height:72px;border-radius:50%;background:#0c1319;display:grid;place-items:center;font:700 22px -apple-system}
+.note{font-size:12px;opacity:.55;margin-top:8px}
+/* list rows (A) */
+.rows{display:flex;flex-direction:column;gap:8px}.r{display:flex;align-items:center;gap:14px;padding:12px 18px}.r .nm{width:150px;font-weight:600}.r .mid{flex:1;display:flex;gap:8px;flex-wrap:wrap;align-items:center}.r .act{display:flex;gap:8px;align-items:center}
+.r.done{opacity:.8}.r.skip{opacity:.5}
+/* cards (B) */
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}.cd{padding:16px 18px;display:flex;flex-direction:column;gap:11px}.cd h3{margin:0;display:flex;justify-content:space-between;align-items:center;font-size:16px}
+.cd .chips{display:flex;gap:7px;flex-wrap:wrap}.cd .foot{display:flex;gap:8px;align-items:center;margin-top:auto}.cd.done{border-color:rgba(127,227,180,.35)}.cd.skip{opacity:.5}
+/* board (C) */
+.board{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;flex:1;min-height:0}.colm{display:flex;flex-direction:column;gap:10px}.colm h4{margin:0 4px;font-size:12px;letter-spacing:.08em;text-transform:uppercase;opacity:.65;display:flex;justify-content:space-between}
+.mini{padding:12px 14px;display:flex;flex-direction:column;gap:8px}.mini b{font-size:14px}.mini.done{border-color:rgba(127,227,180,.35)}
+.tick{color:var(--ok);font-weight:700}
+.mc{display:flex;gap:14px;align-items:center;padding:14px 20px}
+.mcrow{display:flex;gap:12px;align-items:center;padding:10px 14px;border-radius:14px;background:rgba(255,255,255,.05)}
+
+.strip{display:flex;gap:5px;align-items:center}.strip i{width:20px;height:20px;border-radius:7px;background:rgba(255,255,255,.08);display:grid;place-items:center;font:600 10px Satoshi;font-style:normal;color:rgba(255,255,255,.45)}.strip i.y{background:rgba(65,201,214,.3);border:1px solid rgba(65,201,214,.7);color:#d4fbff}.strip i.t{outline:1.5px solid #fff;outline-offset:1px}
+.wk{display:flex;gap:5px;align-items:flex-end;height:34px}.wk i{width:12px;border-radius:4px 4px 2px 2px;background:var(--fill);display:block}.wk i.cur{box-shadow:0 0 0 1.5px #fff}
+.big{padding:11px 22px;font-size:15px}
+</style></head><body>
+<h1 style="font-size:30px;margin:0 0 6px">Opportunity Office · Platforms, option A with extras</h1>
+<p class="lede">Same list as option A, plus four additions: an <b>Open next</b> button, a <b>Mon–Sun dot strip</b> per platform (today outlined), a <b>hit rate</b> chip, and <b>last 6 weeks</b> mini-bars next to the weekly goal. Made-up data; today is Thursday.</p>
+<div class="app aur" style="height:800px">
+<div class="glass hero"><h1>Platforms</h1>
+<div style="flex:1"><div class="sub"><b class="num" style="font-size:22px;color:#fff">2 of 4</b> checked this week · Mon–Sun</div><div class="cap"><i style="width:50%"></i></div></div>
+<div><div class="sub" style="margin-bottom:4px">last 6 weeks</div><div class="wk"><i style="height:100%"></i><i style="height:75%"></i><i style="height:100%"></i><i style="height:50%"></i><i style="height:100%"></i><i class="cur" style="height:50%"></i></div></div>
+<div style="display:flex;flex-direction:column;gap:8px;align-items:flex-end"><span class="btn big">Open next · Platform B ↗</span><span class="chip warn">2 to check</span></div></div>
+<div class="sec">To check</div>
+<div class="rows">
+<div class="glass r "><span class="nm" style="width:130px">Platform B</span><div class="mid"><span class="st" style="--s:#3fd0a0"><i class="dot"></i>Active</span><span class="chip warn">⏱ due 2 days ago</span><span class="chip">found 3 in 12 checks</span></div><div class="strip"><i class="y">M</i><i class="">T</i><i class="">W</i><i class=" t">T</i><i class="">F</i><i class="">S</i><i class="">S</i></div><div class="act"><span class="btn">Open ↗</span></div></div>
+<div class="glass r "><span class="nm" style="width:130px">Platform C</span><div class="mid"><span class="st" style="--s:#5b8bff"><i class="dot"></i>Applied</span><span class="chip warn">⏱ due today</span><span class="chip">no finds yet</span></div><div class="strip"><i class="">M</i><i class="">T</i><i class="">W</i><i class=" t">T</i><i class="">F</i><i class="">S</i><i class="">S</i></div><div class="act"><span class="btn">Open ↗</span></div></div></div>
+<div class="sec">Checked this week</div>
+<div class="rows">
+<div class="glass r done"><span class="nm" style="width:130px">Platform A</span><div class="mid"><span class="st" style="--s:#3fd0a0"><i class="dot"></i>Active</span><span class="chip good">✓ Checked today</span><span class="chip">found 5 in 14</span><span class="chip">1 active project</span></div><div class="strip"><i class="y">M</i><i class="">T</i><i class="">W</i><i class="y t">T</i><i class="">F</i><i class="">S</i><i class="">S</i></div><div class="act"><span class="ghost">Found something</span><span class="ghost">Open again</span></div></div>
+<div class="glass r done"><span class="nm" style="width:130px">Platform D</span><div class="mid"><span class="st" style="--s:#c58aff"><i class="dot"></i>Assessment</span><span class="chip good">✓ Checked Tue</span><span class="chip">found 1 in 6</span><span class="chip warn">Refresh profile</span></div><div class="strip"><i class="">M</i><i class="y">T</i><i class="">W</i><i class=" t">T</i><i class="">F</i><i class="">S</i><i class="">S</i></div><div class="act"><span class="ghost">Found something</span><span class="ghost">Open again</span></div></div></div>
+<div class="sec">Not counted <span class="chip">paused · not applied</span></div>
+<div class="rows">
+<div class="glass r skip"><span class="nm" style="width:130px">Platform E</span><div class="mid"><span class="st" style="--s:#8a91a6"><i class="dot"></i>Paused</span><span class="chip">monthly check</span></div><div class="act"><span class="ghost">Open</span></div></div>
+<div class="glass r skip"><span class="nm" style="width:130px">Platform F</span><div class="mid"><span class="st" style="--s:#8a91a6"><i class="dot"></i>Not applied</span></div><div class="act"><span class="ghost">Mark applied</span></div></div></div>
+<div class="toast"><span>Platform A checked · nothing new</span><b>Undo</b></div>
+</div>
+<p class="note">Open next jumps to the first platform due and checks it off, so a whole round is: tap, look, tap, look. The dot strip fills as you check; the hit rate counts checks where you tapped Found something. Weekly bars: full bar = every counted platform checked that week.</p>
+</body></html>

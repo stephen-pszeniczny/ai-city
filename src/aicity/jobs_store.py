@@ -1,9 +1,11 @@
 """Opportunity Office: the platform roster, check rounds, profiles and the opportunity log.
 
 A platform's status is its latest status event, or the settings' start_status when it
-has none. Each status (except not_applied and rejected) has a check interval in days
-(settings check_days). The next check is due that many days after the later of its
-last check and its last status change; a platform with no history is due today.
+has none. Platforms that count (applied, assessment, onboarding, active) are due once per
+Monday-to-Sunday week: one live check in the week is enough. Paused platforms keep a
+monthly check (settings check_days["paused"], counted from the later of the last live
+check and the last status change) and do not count; not_applied and rejected are never
+due. A check the owner undid (undone_at) is ignored everywhere.
 
 A profile refresh is due for a platform that has applied or gone further (not
 rejected) when its profile date is missing or 90+ days old, or its resume label
@@ -37,6 +39,8 @@ PROJECT_STATUSES = ("found", "applied", "assessment", "accepted", "rejected", "a
 _FORWARD = ("found", "applied", "assessment", "accepted", "active", "ended")
 _FINAL = ("rejected", "ended")
 _CHECK_OUTCOMES = ("nothing", "found")
+COUNTED = ("applied", "assessment", "onboarding", "active")
+HISTORY_WEEKS = 6
 REFRESH_DAYS = 90
 TITLE_MAX = 80
 LABEL_MAX = 40
@@ -82,6 +86,12 @@ class PlatformCard:
     last_checked_at: str | None
     next_check_on: str | None
     due: bool
+    counts: bool
+    checked_this_week: bool
+    week_days: list[bool]  # Monday first: True on a day with a live check
+    checks_total: int
+    finds_total: int
+    active_projects: int
     pay_low_cents: int | None
     pay_high_cents: int | None
     pay_currency: str | None
@@ -150,7 +160,9 @@ class JobsStore:
         )
 
     def due(self) -> list[PlatformCard]:
-        return [c for c in self.platforms() if c.due]
+        """Platforms still to check this week. A paused one's monthly check is display
+        only (it never counts toward the weekly goal or the badge)."""
+        return [c for c in self.platforms() if c.counts and c.due]
 
     def due_count(self) -> int:
         return len(self.due())
@@ -169,11 +181,73 @@ class JobsStore:
         platform = self._platform(platform_id)
         if outcome not in _CHECK_OUTCOMES:
             raise JobsError("A check is either 'nothing' or 'found'.")
-        self._write(
-            "INSERT INTO platform_checks (platform_id, outcome, checked_at) VALUES (?, ?, ?)",
-            (platform_id, outcome, self._stamp()),
-        )
+
+        def work() -> None:
+            if outcome == "found":
+                # Opening already recorded this week's visit; a find upgrades it instead
+                # of counting a second check for the same visit.
+                monday = _week_start(self._today())
+                for check_id, stamp in self._conn.execute(
+                    "SELECT id, checked_at FROM platform_checks WHERE platform_id = ? "
+                    "AND outcome = 'nothing' AND undone_at IS NULL ORDER BY id DESC",
+                    (platform_id,),
+                ).fetchall():
+                    if _week_start(_local_date(stamp)) == monday:
+                        self._conn.execute(
+                            "UPDATE platform_checks SET outcome = 'found' WHERE id = ?",
+                            (check_id,),
+                        )
+                        return
+            self._conn.execute(
+                "INSERT INTO platform_checks (platform_id, outcome, checked_at) VALUES (?, ?, ?)",
+                (platform_id, outcome, self._stamp()),
+            )
+
+        with_transaction(self._conn, work, immediate=True)
         return self._card(platform)
+
+    def open_check(self, platform_id: str) -> tuple[PlatformCard, int | None]:
+        """Opening a platform is the check: a "nothing new" check, once per platform a week.
+
+        Returns the card and the new check's id, or None when nothing was recorded (the
+        platform does not count, or already has a live check this week).
+        """
+        platform = self._platform(platform_id)
+
+        def work() -> int | None:
+            current = self._card(platform)
+            if not current.counts or current.checked_this_week:
+                return None
+            return self._conn.execute(
+                "INSERT INTO platform_checks (platform_id, outcome, checked_at) "
+                "VALUES (?, 'nothing', ?)",
+                (platform_id, self._stamp()),
+            ).lastrowid
+
+        check_id = with_transaction(self._conn, work, immediate=True)
+        return self._card(platform), check_id
+
+    def undo_check(self, check_id: int) -> PlatformCard:
+        """Take back a check (Open pressed by mistake). The row stays, marked undone."""
+
+        def work() -> str:
+            row = self._conn.execute(
+                "SELECT platform_id, undone_at, outcome FROM platform_checks WHERE id = ?",
+                (check_id,),
+            ).fetchone()
+            if row is None:
+                raise JobsNotFound("No check with that ID.")
+            if row[1] is not None:
+                raise JobsConflict("That check was already undone.")
+            if row[2] == "found":
+                raise JobsConflict("A check that found something can't be undone.")
+            self._conn.execute(
+                "UPDATE platform_checks SET undone_at = ? WHERE id = ?", (self._stamp(), check_id)
+            )
+            return row[0]
+
+        platform_id = with_transaction(self._conn, work, immediate=True)
+        return self._card(self._platform(platform_id))
 
     def set_profile(self, platform_id: str, **fields) -> PlatformCard:
         platform = self._platform(platform_id)
@@ -215,7 +289,9 @@ class JobsStore:
     # --- Opportunity log --------------------------------------------------------
 
     def projects(self) -> list[ProjectView]:
-        rows = self._conn.execute(f"SELECT {_PROJECT_COLUMNS} FROM job_projects").fetchall()
+        rows = self._conn.execute(
+            f"SELECT {_PROJECT_COLUMNS} FROM job_projects WHERE archived_at IS NULL"
+        ).fetchall()
         views = [self._project_view(r) for r in rows]
         return sorted(
             views, key=lambda v: (v.status in _FINAL, PROJECT_STATUSES.index(v.status), -v.id)
@@ -255,6 +331,20 @@ class JobsStore:
 
         project_id = with_transaction(self._conn, work, immediate=True)
         return self._project(project_id)
+
+    def remove_project(self, project_id: int) -> None:
+        """Take back a project logged by mistake, while it is still "found". Row stays."""
+
+        def work() -> None:
+            current = self._project(project_id)
+            if current.status != "found":
+                raise JobsConflict("Only a project still marked Found can be removed.")
+            self._conn.execute(
+                "UPDATE job_projects SET archived_at = ? WHERE id = ?",
+                (self._stamp(), project_id),
+            )
+
+        with_transaction(self._conn, work, immediate=True)
 
     def edit_project(self, project_id: int, **fields) -> ProjectView:
         unknown = set(fields) - _PROJECT_FIELDS
@@ -298,7 +388,8 @@ class JobsStore:
 
     def active_platform_names(self) -> list[str]:
         rows = self._conn.execute(
-            "SELECT DISTINCT platform_id FROM job_projects WHERE status = 'active'"
+            "SELECT DISTINCT platform_id FROM job_projects "
+            "WHERE status = 'active' AND archived_at IS NULL"
         ).fetchall()
         active = {r[0] for r in rows}
         return [p.name for p in self._settings.platforms if p.id in active]
@@ -318,11 +409,28 @@ class JobsStore:
             (platform.id,),
         ).fetchone()
         status, status_at = status_row if status_row else (platform.start_status, None)
-        checked = self._conn.execute(
-            "SELECT max(checked_at) FROM platform_checks WHERE platform_id = ?", (platform.id,)
-        ).fetchone()[0]
+        checked, checks_total, finds_total = self._conn.execute(
+            "SELECT max(checked_at), count(*), coalesce(sum(outcome = 'found'), 0) "
+            "FROM platform_checks WHERE platform_id = ? AND undone_at IS NULL",
+            (platform.id,),
+        ).fetchone()
         today = self._today()
-        next_on = self._next_check_on(status, status_at, checked)
+        monday = _week_start(today)
+        days = {_local_date(stamp) for stamp in self._live_check_stamps(platform.id)}
+        week_days = [monday + timedelta(days=i) in days for i in range(7)]
+        counts = status in COUNTED
+        done = any(week_days)
+        if counts:
+            next_on = monday + timedelta(days=7 if done else 0)
+            due = not done
+        else:
+            next_on = self._paused_next_check_on(status, status_at, checked)
+            due = next_on is not None and today >= next_on
+        active = self._conn.execute(
+            "SELECT count(*) FROM job_projects "
+            "WHERE platform_id = ? AND status = 'active' AND archived_at IS NULL",
+            (platform.id,),
+        ).fetchone()[0]
         profile = self._profile(platform.id)
         return PlatformCard(
             id=platform.id,
@@ -332,7 +440,13 @@ class JobsStore:
             status_at=status_at,
             last_checked_at=checked,
             next_check_on=None if next_on is None else next_on.isoformat(),
-            due=next_on is not None and today >= next_on,
+            due=due,
+            counts=counts,
+            checked_this_week=done,
+            week_days=week_days,
+            checks_total=checks_total,
+            finds_total=finds_total,
+            active_projects=active,
             pay_low_cents=profile["pay_low_cents"],
             pay_high_cents=profile["pay_high_cents"],
             pay_currency=profile["pay_currency"],
@@ -343,9 +457,44 @@ class JobsStore:
             refresh_due=self._refresh_due(status, profile, today),
         )
 
-    def _next_check_on(
+    def _live_check_stamps(self, platform_id: str) -> list[str]:
+        rows = self._conn.execute(
+            "SELECT checked_at FROM platform_checks WHERE platform_id = ? AND undone_at IS NULL",
+            (platform_id,),
+        ).fetchall()
+        return [r[0] for r in rows]
+
+    def week_summary(self) -> dict:
+        """How many of the platforms that count were checked this week, and the last 6 weeks.
+
+        Every past week is measured against today's counted platforms (an approximation:
+        a platform's earlier statuses are not replayed).
+        """
+        monday = _week_start(self._today())
+        counted = [c.id for c in self.platforms() if c.counts]
+        weeks = [monday - timedelta(days=7 * i) for i in range(HISTORY_WEEKS - 1, -1, -1)]
+        seen: dict[date, set[str]] = {w: set() for w in weeks}
+        for platform_id in counted:
+            for stamp in self._live_check_stamps(platform_id):
+                week = _week_start(_local_date(stamp))
+                if week in seen:
+                    seen[week].add(platform_id)
+        history = [
+            {"week_start": w.isoformat(), "counted": len(counted), "checked": len(seen[w])}
+            for w in weeks
+        ]
+        return {
+            "week_start": monday.isoformat(),
+            "counted": len(counted),
+            "checked": history[-1]["checked"],
+            "history": history,
+        }
+
+    def _paused_next_check_on(
         self, status: str, status_at: str | None, checked: str | None
     ) -> date | None:
+        if status != "paused":
+            return None
         days = self._settings.check_days.get(status)
         if days is None:
             return None
@@ -388,7 +537,8 @@ class JobsStore:
 
     def _project(self, project_id: int) -> ProjectView:
         row = self._conn.execute(
-            f"SELECT {_PROJECT_COLUMNS} FROM job_projects WHERE id = ?", (project_id,)
+            f"SELECT {_PROJECT_COLUMNS} FROM job_projects WHERE id = ? AND archived_at IS NULL",
+            (project_id,),
         ).fetchone()
         if row is None:
             raise JobsNotFound("No project with that ID.")
@@ -522,6 +672,11 @@ def _tags(values, what: str) -> list[str]:
             f"of 1 to {TAG_MAX} characters."
         )
     return [t.strip() for t in values]
+
+
+def _week_start(day: date) -> date:
+    """The Monday of day's week (weeks run Monday to Sunday, like the plan)."""
+    return day - timedelta(days=day.weekday())
 
 
 def _local_date(stamp: str) -> date:
