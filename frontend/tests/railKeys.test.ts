@@ -1,6 +1,7 @@
 // Tests for the computer page's rail rules. Run: npm test.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { readFileSync } from "node:fs";
 
 import { appsFor } from "../src/desktop/apps.ts";
 import { mayLeaveApp } from "../src/desktop/openApp.ts";
@@ -46,4 +47,23 @@ test("rail switching asks before leaving unsaved changes", () => {
 test("the Desk view button sits just right of the rail, open or closed", () => {
   assert.equal(deskViewLeft(false), 96);
   assert.equal(deskViewLeft(true), 280);
+});
+
+const css = (name: string) => readFileSync(new URL(`../src/desktop/${name}`, import.meta.url), "utf8");
+/** The first block of CSS rules for a selector written at the start of a line. */
+const rule = (sheet: string, selector: string) =>
+  sheet.split(`\n${selector} {`)[1]!.split("}")[0]!;
+
+test("the snow scene passes behind the Desk view button", () => {
+  const z = (text: string) => Number(/z-index:\s*(\d+)/.exec(text)![1]);
+  const button = z(rule(css("screenPage.css"), ".page__deskview"));
+  const snow = [...css("snow/snow.css").matchAll(/z-index:\s*(\d+)/g)];
+  const snowman = [...css("snow/snowman.css").matchAll(/z-index:\s*(\d+)/g)];
+  for (const [, other] of [...snow, ...snowman]) assert.ok(button > Number(other), `over ${other}`);
+});
+
+test("the Desk view button slides in step with the rail", () => {
+  const curve = /cubic-bezier\([^)]*\)/;
+  const rail = curve.exec(rule(css("rail.css"), ".rail"))![0];
+  assert.equal(curve.exec(rule(css("screenPage.css"), ".page__deskview"))?.[0], rail);
 });
