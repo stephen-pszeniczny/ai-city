@@ -29,4 +29,29 @@
   backdrop-filter: blur(18px) saturate(1.2);
   -webkit-backdrop-filter: blur(18px) saturate(1.2);
 }
+/* Top left, in the headroom above the panels; it moves with the rail. */
+.page__deskview {
+  position: absolute;
+  top: 24px;
+  z-index: 9; /* above the snow scene (up to 8), which passes behind it */
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 16px 8px 12px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.065);
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  backdrop-filter: blur(18px) saturate(1.2);
+  -webkit-backdrop-filter: blur(18px) saturate(1.2);
+  color: #eef2ff;
+  font: inherit;
+  font-weight: 500;
+  font-size: 14px;
+  cursor: pointer;
+  transition-property: left, background-color;
+  transition-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1); /* the rail's curve */
+}
+.page__deskview:hover { background: rgba(255, 255, 255, 0.14); }
+.page__deskview:focus-visible { outline: 2px solid var(--page-accent); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .page__deskview { transition-duration: 0.01s !important; } }
 .page .desktop__note { z-index: 3; position: absolute; }

@@ -115,13 +115,14 @@ export const LOOK = {
     toAsteroidSeconds: 3,
     /**
      * Belt → Mission Control or the Vault, flying time only: the hatch hold (and,
-     * the first time, the vault door greeting) come on top. Long enough to stay
-     * within the smoothness limits below; a view far from the hatch side gets a
-     * little more (and any flight gets what it needs to stay within them).
+     * the first time, the vault door greeting) come on top. A target: a flight gets
+     * whatever more it needs to stay within the smoothness limits and ease in and
+     * out, so from the home view it takes about 6.8 s with the hold.
      */
-    toStationSeconds: 8.5,
-    /** Mission Control or the Vault → belt (no stop: the hatch door is already open). */
-    fromStationSeconds: 9.2,
+    toStationSeconds: 4.9,
+    /** Mission Control or the Vault → belt (no stop: the hatch door is already open).
+     * A target too: from the home view it takes about 5.7 s. */
+    fromStationSeconds: 4.4,
     /** Mission Control ↔ the Vault, through the hallways and hub (long enough for the limits below). */
     roomToRoomSeconds: 5.3,
     /** How far ahead along a station route the camera looks (station units). */
@@ -152,14 +153,19 @@ export const LOOK = {
      * quicker (owner's choice). Outside the hull the limits hold as they are.
      */
     insideBoost: 1.15,
+    /** Seconds over which every push and brake builds up, so none starts with a jolt. */
+    easeSeconds: 0.4,
+    /** Inside the station on the way in: how far the speed may climb back after a dip
+     * (1 = not at all). */
+    insideSurge: 1.15,
     /** Smoothness limits every station flight stays under (routes are planned to them; tests check them). */
     limits: {
       /** Hardest push or brake, units per second squared: stops the camera lurching. */
-      maxSpeedChange: 18,
+      maxSpeedChange: 72,
       /** Fastest the view may turn, radians per second: stops whipping and sickness. */
-      maxTurnRate: 0.9,
+      maxTurnRate: 1.8,
       /** Hardest start or stop of a turn, radians per second squared: stops jerky turns. */
-      maxTurnRateChange: 2.5,
+      maxTurnRateChange: 10,
     },
   },
 

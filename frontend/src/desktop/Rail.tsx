@@ -13,7 +13,6 @@ type Props = {
   apps: readonly App[];
   openApp: string;
   onPick: (app: App) => void;
-  onBack: () => void;
   /** Counts only, per app id. */
   badges: Partial<Record<string, number>>;
   sample: boolean;
@@ -32,7 +31,6 @@ export function Rail({
   apps,
   openApp,
   onPick,
-  onBack,
   badges,
   sample,
   dateLabel,
@@ -121,13 +119,6 @@ export function Rail({
           <span className="rail__lbl rail__fade">
             Snow: {snowMode === "auto" ? "Auto" : snowMode === "on" ? "On" : "Off"}
           </span>
-        </button>
-        <button type="button" className="rail__row" onClick={onBack}>
-          <span className="rail__ico">
-            <Icon name="back" />
-          </span>
-          <span className="rail__lbl rail__fade">Back to the room</span>
-          <kbd className="rail__kbd rail__fade">Esc</kbd>
         </button>
       </div>
     </nav>

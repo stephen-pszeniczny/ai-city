@@ -102,6 +102,10 @@ const AT_DOCK = 2.5;
 const DOCK_ROUNDING = 0.3;
 /** A flight is flown at most this many times slower than its quickest. */
 const MAX_STRETCH = 1.6;
+/** Samples per second of the eased distance-over-time table. */
+const EASE_HZ = 240;
+/** Speed (units per second) below which a dip is left alone, so no flight crawls to even one out. */
+const MIN_CRUISE = 2;
 /** A camera this close to the dock (or past it toward the hatch) counts as at the dock. */
 const DOCK_TOLERANCE = 0.05;
 /** A flight out counts as passing the dock if it comes this close to it. */
@@ -478,12 +482,43 @@ function planRaw(points: THREE.Vector3[], start: Pose, end: Pose, opts: PlanOpti
     return k > 1e-9 ? Math.min(aMax, (alMax + dkappa[i]! * v2) / k) : aMax;
   };
   const v2 = new Float64Array(N + 1);
-  for (let i = 0; i < N; i++)
-    v2[i + 1] = Math.max(0, Math.min(vCap[i + 1]! ** 2, v2[i]! + 2 * pushMax(i, v2[i]!) * ds));
-  v2[N] = 0;
-  for (let i = N - 1; i >= 0; i--)
-    v2[i] = Math.min(v2[i]!, Math.max(0, v2[i + 1]! + 2 * brakeMax(i + 1, v2[i + 1]!) * ds));
-  v2[0] = 0;
+  const passes = () => {
+    v2[0] = 0;
+    for (let i = 0; i < N; i++)
+      v2[i + 1] = Math.max(0, Math.min(vCap[i + 1]! ** 2, v2[i]! + 2 * pushMax(i, v2[i]!) * ds));
+    v2[N] = 0;
+    for (let i = N - 1; i >= 0; i--)
+      v2[i] = Math.min(v2[i]!, Math.max(0, v2[i + 1]! + 2 * brakeMax(i + 1, v2[i + 1]!) * ds));
+    v2[0] = 0;
+  };
+  passes();
+  // No surging: speed rises once and falls once. Where it would dip and pick up
+  // again, everything on the slower side of the dip is held near the dip's speed.
+  for (let round = 0; opts.inside && round < 4; round++) {
+    const sp = v2.map(Math.sqrt);
+    let top = 0;
+    sp.forEach((x, i) => {
+      if (x > sp[top]!) top = i;
+    });
+    let changed = false;
+    for (const [from, step] of [
+      [0, 1],
+      [N, -1],
+    ] as const) {
+      // Walking from an end toward the fastest point, the speed should only rise.
+      let ceiling = Infinity;
+      for (let i = top; i !== from - step; i -= step) {
+        ceiling = Math.min(ceiling, Math.max(sp[i]!, MIN_CRUISE) * LOOK.flights.insideSurge);
+        if (Math.abs(i - from) < N * 0.04) break;
+        if (vCap[i]! > ceiling) {
+          vCap[i] = ceiling;
+          changed = true;
+        }
+      }
+    }
+    if (!changed) break;
+    passes();
+  }
   const vel = v2.map(Math.sqrt);
   // Time at each point (constant push between neighbouring points).
   const T = new Float64Array(N + 1);
@@ -491,33 +526,52 @@ function planRaw(points: THREE.Vector3[], start: Pose, end: Pose, opts: PlanOpti
   const quickest = T[N]!;
   const startDist = start.position.distanceTo(start.target);
   const endDist = end.position.distanceTo(end.target);
+  /** Distance travelled (in grid steps) at time tau of the quickest flight. */
+  const stepsAt = (tau: number) => {
+    let lo = 0;
+    let hi = N;
+    while (hi - lo > 1) {
+      const m = (lo + hi) >> 1;
+      if (T[m]! <= tau) lo = m;
+      else hi = m;
+    }
+    const dt = tau - T[lo]!;
+    const push = (vel[lo + 1]! ** 2 - vel[lo]! ** 2) / (2 * ds);
+    return lo + clamp01((vel[lo]! * dt + 0.5 * push * dt * dt) / ds);
+  };
   return {
-    minSeconds: quickest,
-    leg: (duration) => ({
-      duration,
-      sample(t) {
-        const k = clamp01(t / duration);
-        if (k <= 0) return { position: start.position.clone(), target: start.target.clone() };
-        if (k >= 1) return { position: end.position.clone(), target: end.target.clone() };
-        const tau = k * quickest;
-        let lo = 0;
-        let hi = N;
-        while (hi - lo > 1) {
-          const m = (lo + hi) >> 1;
-          if (T[m]! <= tau) lo = m;
-          else hi = m;
-        }
-        const dt = tau - T[lo]!;
-        const push = (vel[lo + 1]! ** 2 - vel[lo]! ** 2) / (2 * ds);
-        const f = clamp01((vel[lo]! * dt + 0.5 * push * dt * dt) / ds);
-        const position = P[lo]!.clone().lerp(P[lo + 1]!, f);
-        const dir = H[lo]!.clone()
-          .lerp(H[lo + 1]!, f)
-          .normalize();
-        const dist = THREE.MathUtils.lerp(startDist, endDist, (lo + f) / N);
-        return { position, target: position.clone().addScaledVector(dir, dist) };
-      },
-    }),
+    minSeconds: quickest + LOOK.flights.easeSeconds,
+    leg: (duration) => {
+      // Distance over time, averaged twice over a short stretch: the same path
+      // and the same rest at both ends, but push and brake build up gradually.
+      const move = duration - LOOK.flights.easeSeconds;
+      const n = Math.ceil(duration * EASE_HZ);
+      const raw = new Float64Array(n + 1);
+      for (let i = 0; i <= n; i++) {
+        const t = (i / n) * duration - LOOK.flights.easeSeconds / 2;
+        raw[i] = stepsAt(clamp01(t / move) * quickest);
+      }
+      const reach = Math.max(1, Math.round((LOOK.flights.easeSeconds * n) / duration / 4));
+      const eased = boxAverage(raw, reach, 2);
+      return {
+        duration,
+        sample(t) {
+          const k = clamp01(t / duration);
+          if (k <= 0) return { position: start.position.clone(), target: start.target.clone() };
+          if (k >= 1) return { position: end.position.clone(), target: end.target.clone() };
+          const i = Math.min(n - 1, Math.floor(k * n));
+          const at = THREE.MathUtils.lerp(eased[i]!, eased[i + 1]!, k * n - i);
+          const lo = Math.min(N - 1, Math.floor(at));
+          const f = clamp01(at - lo);
+          const position = P[lo]!.clone().lerp(P[lo + 1]!, f);
+          const dir = H[lo]!.clone()
+            .lerp(H[lo + 1]!, f)
+            .normalize();
+          const dist = THREE.MathUtils.lerp(startDist, endDist, (lo + f) / N);
+          return { position, target: position.clone().addScaledVector(dir, dist) };
+        },
+      };
+    },
   };
 }
 
@@ -557,6 +611,8 @@ function fitted(plans: Plan[], seconds: number): Leg[] {
 }
 /** One leg flown in `seconds`, or its quickest time if that's too short. */
 const flown = (plan: Plan, seconds: number) => fitted([plan], seconds)[0]!;
+/** One leg flown in exactly `seconds` (or its quickest), however slow that is for it. */
+const atLeast = (plan: Plan, seconds: number): Leg => plan.leg(Math.max(plan.minSeconds, seconds));
 
 /** A leg flown backwards (for flights out, which retrace the way in). */
 function reversed(leg: Leg): Leg {
@@ -731,7 +787,7 @@ function legsToRoom(
     inside,
   });
   // After the door opens, glide in with the robot, arriving as it sits down.
-  const glide = flown(
+  const glide = atLeast(
     planLeg([path.stop, ...path.toRoom], atDoor, end, { turnEvenly: true }),
     VAULT_GREETING.seated - VAULT_GREETING.swing,
   );
@@ -901,6 +957,7 @@ export function routeBetween(
   const inHall = hatchToRoom(toRoom).toHallway.at(-1)!;
   const first = fromPartway(from.position, [roomPose(fromRoom).position, ...out, ...hub, inHall]);
   const { plan, glide } = legsToRoom(toRoom, [from.position.clone(), ...first], from, door, false);
-  const leg = flown(plan, LOOK.flights.roomToRoomSeconds);
+  // Room to room keeps its own time (only the flights in and out got quicker).
+  const leg = atLeast(plan, LOOK.flights.roomToRoomSeconds);
   return glide ? route([leg, glide], [VAULT_HOLD]) : route([leg], []);
 }

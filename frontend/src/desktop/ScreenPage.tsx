@@ -19,6 +19,7 @@ import { Flakes } from "./snow/Flakes";
 import { SnowLayer } from "./snow/SnowLayer";
 import { nextSnowMode, parseSnowMode, snowActive, type SnowMode } from "./snowSeason";
 import { appForKey } from "./railKeys";
+import { DeskViewButton } from "./DeskViewButton";
 import "./desktop.css";
 import "./appsOnKit.css";
 import "../ui/kitPage.css";
@@ -154,7 +155,6 @@ export function ScreenPage({
         apps={apps}
         openApp={openApp}
         onPick={launch}
-        onBack={onBack}
         badges={badges}
         sample={sample}
         dateLabel={dateLabel()}
@@ -164,6 +164,7 @@ export function ScreenPage({
         snowMode={snowMode}
         onSnowMode={cycleSnow}
       />
+      <DeskViewButton open={railOpen} onBack={onBack} />
       <OpenAppContext.Provider value={openById}>
         {/* Rebuilt on a mode change too: nothing typed, uploaded or kept on screen in one
             mode stays in the other. */}
