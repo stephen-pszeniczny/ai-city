@@ -29,3 +29,9 @@ export function appForKey(e: KeyInfo, apps: readonly App[]): string | null {
 export function railWidth(open: boolean, rail = LOOK.screens.rail): number {
   return open ? rail.open : rail.collapsed;
 }
+
+/** Left edge of the "Desk view" button: the page's left padding, the rail, then the gap
+ * (the same numbers as `.page` in screenPage.css). */
+export function deskViewLeft(open: boolean): number {
+  return 14 + railWidth(open) + 18;
+}

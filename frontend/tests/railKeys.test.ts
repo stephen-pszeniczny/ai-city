@@ -4,7 +4,13 @@ import { test } from "node:test";
 
 import { appsFor } from "../src/desktop/apps.ts";
 import { mayLeaveApp } from "../src/desktop/openApp.ts";
-import { appForKey, railGroups, railWidth, shortcutLabel } from "../src/desktop/railKeys.ts";
+import {
+  appForKey,
+  deskViewLeft,
+  railGroups,
+  railWidth,
+  shortcutLabel,
+} from "../src/desktop/railKeys.ts";
 import { setDirty } from "../src/leaveGuard.ts";
 
 const apps = appsFor("planner"); // 4 ready + Projects (later)
@@ -35,4 +41,9 @@ test("rail switching asks before leaving unsaved changes", () => {
   setDirty(true);
   assert.equal(mayLeaveApp("todo", "plan", () => false), false);
   setDirty(false);
+});
+
+test("the Desk view button sits just right of the rail, open or closed", () => {
+  assert.equal(deskViewLeft(false), 96);
+  assert.equal(deskViewLeft(true), 280);
 });
