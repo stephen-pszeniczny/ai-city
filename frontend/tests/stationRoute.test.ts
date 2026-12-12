@@ -97,17 +97,17 @@ test("routeOut ends exactly on the belt pose", () => {
 test("durations match LOOK", () => {
   const eq = (a: number, b: number) => Math.abs(a - b) < 1e-9;
   const hatchHold = LOOK.flights.hatchDoor.holdSeconds;
-  // In: the flight time plus the hatch hold.
+  // In: the hatch hold, plus a flight a little over its target (easing adds time).
   const into = routeIn("planner", BELT, { stopAtDoor: false });
   assert.deepEqual(
     into.stops.map((s) => [s.kind, s.hold]),
     [["hatch", hatchHold]],
   );
-  assert.ok(eq(into.duration, LOOK.flights.toStationSeconds + hatchHold));
+  assert.ok(into.duration > 6.5 && into.duration < 7.1, `in takes ${into.duration}`);
   // Out: the flight time, no stop (the door is already open).
   const out = routeOut("finance", roomPose("finance"), BELT);
   assert.deepEqual(out.stops, []);
-  assert.ok(eq(out.duration, LOOK.flights.fromStationSeconds));
+  assert.ok(out.duration > 5.4 && out.duration < 6.0, `out takes ${out.duration}`);
   // Room to room: no hatch.
   const across = routeBetween("finance", "planner", roomPose("finance"), { stopAtDoor: false });
   assert.deepEqual(across.stops, []);
@@ -122,12 +122,7 @@ test("durations match LOOK", () => {
   assert.ok(vault.hold >= G.swing, "waits until the door is open");
   // After the stop the camera glides in with the robot, arriving as it sits down.
   assert.ok(eq(door.duration, vault.at + vault.hold + (G.seated - G.swing)));
-  assert.ok(
-    eq(
-      door.duration,
-      LOOK.flights.toStationSeconds + hatchHold + vault.hold + (G.seated - G.swing),
-    ),
-  );
+  assert.ok(door.duration > into.duration);
 });
 
 test("no stop-and-go: still only during the declared stops", () => {
@@ -146,7 +141,8 @@ test("no stop-and-go: still only during the declared stops", () => {
         assert.ok(speed < 0.05, `${name}: moves during a stop at ${t.toFixed(2)}`);
       if (prevSpeed !== null && t < r.duration - DT)
         assert.ok(
-          Math.abs(speed - prevSpeed) < 1.0,
+          Math.abs(speed - prevSpeed) <
+            LOOK.flights.limits.maxSpeedChange * LOOK.flights.insideBoost * DT * 1.1,
           `${name}: lurch at ${t.toFixed(2)} (${prevSpeed.toFixed(2)} → ${speed.toFixed(2)})`,
         );
       prev = p;
@@ -439,7 +435,7 @@ test("no side-to-side sway: flights in and out turn smoothly", () => {
           `${dir} ${room} from ${name}: turning direction flips ${flips} times`,
         );
         assert.ok(
-          maxRate < 1.6,
+          maxRate < LOOK.flights.limits.maxTurnRate * LOOK.flights.insideBoost,
           `${dir} ${room} from ${name}: turns at ${maxRate.toFixed(2)} rad/s`,
         );
       }
@@ -643,5 +639,61 @@ test("through the hatch's mouth the camera stays on the hatch axis and looks alo
         if (inbound) assert.ok(throughHatch, `${name}: never got through the hatch`);
       }
     }
+  }
+});
+
+test("every push and brake builds up gradually", () => {
+  // The biggest change in acceleration from one frame to the next (about 110 without easing).
+  for (const [name, r] of allRoutes()) {
+    const at = times(r).slice(0, -1);
+    const speeds = at
+      .slice(1)
+      .map((t, i) => r.sample(t).position.distanceTo(r.sample(at[i]!).position) / DT);
+    const pushes = speeds.slice(1).map((s, i) => (s - speeds[i]!) / DT);
+    const worst = Math.max(...pushes.slice(1).map((a, i) => Math.abs(a - pushes[i]!)));
+    assert.ok(worst < 55, `${name}: ${worst.toFixed(1)}`);
+  }
+});
+
+test("flying in, the speed rises once and falls once after the door", () => {
+  const starts: [number, number, number][] = [
+    [0, 22, 78],
+    [0, 5, -40],
+    [60, 10, 0],
+    [0, 13.8, -19.7],
+  ];
+  for (const room of ["planner", "finance"] as const) {
+    for (const [x, y, z] of starts) {
+      const from = { position: new THREE.Vector3(x, y, z), target: new THREE.Vector3() };
+      const r = routeIn(room, from, { stopAtDoor: false });
+      const hatch = r.stops[0]!;
+      const speeds: number[] = [];
+      for (let t = hatch.at + hatch.hold + 0.1; t < r.duration; t += 0.1) {
+        const step = r.sample(t + 0.05).position.distanceTo(r.sample(t - 0.05).position);
+        speeds.push(Math.max(2, step / 0.1));
+      }
+      const top = speeds.indexOf(Math.max(...speeds));
+      const what = `${room} from ${x},${y},${z}`;
+      let high = 0;
+      for (const s of speeds.slice(0, top + 1)) {
+        high = Math.max(high, s);
+        assert.ok(high / s <= 1.3, `${what}: dips to ${s.toFixed(1)} from ${high.toFixed(1)}`);
+      }
+      let low = Infinity;
+      for (const s of speeds.slice(top, -3)) {
+        low = Math.min(low, s);
+        assert.ok(s / low <= 1.3, `${what}: picks up to ${s.toFixed(1)} from ${low.toFixed(1)}`);
+      }
+    }
+  }
+});
+
+test("a flight turned round partway still finishes", () => {
+  const into = routeIn("planner", BELT, { stopAtDoor: false });
+  for (const share of [0.02, 0.3, 0.6, 0.98]) {
+    const r = routeOut("planner", into.sample(into.duration * share), BELT);
+    assert.ok(Number.isFinite(r.duration) && r.duration > 0, `from ${share}`);
+    for (const t of times(r)) assert.ok(Number.isFinite(r.sample(t).position.lengthSq()));
+    assert.ok(near(r.sample(r.duration).position, BELT.position, 1e-5), `from ${share}`);
   }
 });

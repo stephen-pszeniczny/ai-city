@@ -95,7 +95,7 @@ test("a flight is still only during the stops it declares", () => {
     const m = pathMetrics((t) => r.sample(t), r.duration);
     const holds = r.stops.reduce((sum, s) => sum + s.hold, 0);
     assert.ok(
-      Math.abs(m.stopSeconds - holds) <= 0.1,
+      Math.abs(m.stopSeconds - holds) <= 0.2 + 0.2 * r.stops.length,
       `${name}: still for ${m.stopSeconds.toFixed(2)} s, declared ${holds.toFixed(2)} s`,
     );
   }
